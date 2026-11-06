@@ -1,0 +1,59 @@
+{
+  "total": 3,
+  "results": [
+    {
+      "id": 1001,
+      "code": "GC9XKQ1",
+      "name": "Riverside Walk",
+      "geocacheType": 2,
+      "premiumOnly": false,
+      "difficulty": 1.5,
+      "terrain": 2.0,
+      "containerType": 2,
+      "favoritePoints": 12,
+      "cacheStatus": 0,
+      "country": "United Kingdom",
+      "region": "Bristol",
+      "postedCoordinates": { "latitude": 51.45451, "longitude": -2.58791 },
+      "userFound": false,
+      "userDidNotFind": false,
+      "trackableCount": 0
+    },
+    {
+      "id": 1002,
+      "code": "GC8MQR7J",
+      "name": "The Locked Box",
+      "geocacheType": 8,
+      "premiumOnly": true,
+      "difficulty": 3.0,
+      "terrain": 1.5,
+      "containerType": 3,
+      "favoritePoints": 44,
+      "cacheStatus": 0,
+      "country": "United Kingdom",
+      "region": "Bristol",
+      "postedCoordinates": { "latitude": 51.45902, "longitude": -2.59013 },
+      "userFound": false,
+      "userDidNotFind": false,
+      "trackableCount": 2
+    },
+    {
+      "id": 1003,
+      "code": "GC7T4PZ",
+      "name": "Riverside Meetup",
+      "geocacheType": 6,
+      "premiumOnly": false,
+      "difficulty": 1.0,
+      "terrain": 1.0,
+      "containerType": 6,
+      "favoritePoints": 3,
+      "cacheStatus": 0,
+      "country": "United Kingdom",
+      "region": "Bristol",
+      "postedCoordinates": { "latitude": 51.45003, "longitude": -2.58344 },
+      "userFound": false,
+      "userDidNotFind": false,
+      "trackableCount": 0
+    }
+  ]
+}

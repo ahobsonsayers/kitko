@@ -1,0 +1,379 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/auth/session_store.dart';
+import 'package:http/http.dart';
+import 'package:http/testing.dart';
+
+import 'support/in_memory_secure_storage.dart';
+import 'support/mock_client.dart';
+
+void main() {
+  final fixtureRaw = File('test/fixtures/search_response.json')
+      .readAsStringSync();
+  const box = SearchBox(maxLat: 51.5, minLon: -2.6, minLat: 51.4, maxLon: -2.5);
+  var tokenCalls = 0;
+  late List<Request> requests;
+
+  setUp(() {
+    tokenCalls = 0;
+    requests = [];
+  });
+
+  Future<GeocachingClient> clientWith({
+    String body = '',
+    int searchStatus = 200,
+    int tokenStatus = 200,
+  }) async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123', 'other': 'v'});
+    await store.saveUserAgent('TestUA/1.0');
+    return GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.contains('oauth/token')) {
+          tokenCalls++;
+          if (tokenStatus != 200) return Response('', tokenStatus);
+          return tokenResponse();
+        }
+        return Response(body.isEmpty ? fixtureRaw : body, searchStatus);
+      }),
+    );
+  }
+
+  /// `at-1` is cached and stale (search 401s); the refreshed token works.
+  Future<GeocachingClient> clientWithStale() async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    var tokenN = 0;
+    return GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.contains('oauth/token')) {
+          tokenN++;
+          tokenCalls++;
+          return tokenResponse('at-$tokenN');
+        }
+        return request.headers['Authorization'] == 'Bearer at-1'
+            ? Response('', 401)
+            : Response(fixtureRaw, 200);
+      }),
+    );
+  }
+
+  test(
+    'fetches token then searches with origin params and auth headers',
+    () async {
+      final client = await clientWith();
+
+      final caches = await client.searchViewport(
+        lat: 51.45,
+        lon: -2.59,
+        box: box,
+      );
+
+      final tokenReq = requests[0];
+      expect(
+        tokenReq.url.toString(),
+        'https://www.geocaching.com/account/oauth/token',
+      );
+      expect(tokenReq.headers['Cookie'], 'gspkauth=tok123; other=v');
+
+      final searchReq = requests[1];
+      expect(searchReq.url.host, 'www.geocaching.com');
+      expect(searchReq.url.path, '/api/proxy/web/search/v2');
+      expect(searchReq.url.queryParameters, {
+        'origin': '51.45,-2.59',
+        'box': '51.5,-2.6,51.4,-2.5',
+        'rad': '16000',
+        'take': '500',
+        'skip': '0',
+        'sort': 'distance',
+        'asc': 'true',
+        'app': 'geocache',
+      });
+      expect(searchReq.headers['Authorization'], 'Bearer at-1');
+
+      expect(caches.length, 3);
+      expect(caches.first.geocode, 'GC9XKQ1');
+    },
+  );
+
+  test('token and search requests carry the client identity headers', () async {
+    final client = await clientWith();
+
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+
+    expect(requests, hasLength(2));
+    for (final request in requests) {
+      expect(request.headers['User-Agent'], 'TestUA/1.0 geocache/1.0.0');
+      expect(
+        request.headers['Accept-Charset'],
+        'utf-8,iso-8859-1;q=0.8,utf-16;q=0.8,*;q=0.7',
+      );
+      expect(request.headers['Accept-Language'], 'en-US,*;q=0.9');
+      expect(request.headers['X-Requested-With'], 'XMLHttpRequest');
+    }
+  });
+
+  test('without a captured User-Agent the client still names itself', () async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.contains('oauth/token')) {
+          return tokenResponse('at-1');
+        }
+        return Response(fixtureRaw, 200);
+      }),
+    );
+
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+
+    expect(requests, hasLength(2));
+    for (final request in requests) {
+      expect(
+        request.headers['User-Agent'],
+        'Mozilla/5.0 (Android 16; Mobile; rv:149.0) Gecko/149.0 '
+        'geocache/1.0.0',
+      );
+    }
+  });
+
+  test('caches the token across searches', () async {
+    final client = await clientWith();
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    await client.searchViewport(lat: 51.46, lon: -2.60, box: box);
+    expect(tokenCalls, 1);
+  });
+
+  test('401 on search throws SessionExpiredException', () async {
+    final client = await clientWith(searchStatus: 401);
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      throwsA(isA<SessionExpiredException>()),
+    );
+  });
+
+  test(
+    'a stale cached token is refreshed once and the search retried',
+    () async {
+      final client = await clientWithStale();
+
+      final caches = await client.searchViewport(
+        lat: 51.45,
+        lon: -2.59,
+        box: box,
+      );
+
+      expect(caches.length, 3);
+      expect(tokenCalls, 2);
+    },
+  );
+
+  test('a token-endpoint 500 is not "session expired"', () async {
+    final client = await clientWith(tokenStatus: 500);
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      throwsA(isA<SearchFailedException>()),
+    );
+  });
+
+  test(
+    'a 200 token response without the token fields fails, not "expired"',
+    () async {
+      // The token endpoint answers 200 with an error-shaped body; the search
+      // only accepts the real bearer, so a bogus "null null" token 401s into
+      // the expired-loop. The client must fail fast instead.
+      final store = SessionStore(InMemorySecureStorage());
+      await store.save({'gspkauth': 'tok123'});
+      final client = GeocachingClient(
+        store,
+        client: MockClient((request) async {
+          if (request.url.path.contains('oauth/token')) {
+            tokenCalls++;
+            return Response(jsonEncode({'error': 'nope'}), 200);
+          }
+          return request.headers['Authorization'] == 'Bearer at-1'
+              ? Response(fixtureRaw, 200)
+              : Response('', 401);
+        }),
+      );
+      await expectLater(
+        client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+        throwsA(isA<SearchFailedException>()),
+      );
+    },
+  );
+
+  test('a missing longitude is skipped, not a pin at lon 0', () async {
+    final client = await clientWith(
+      body: jsonEncode({
+        'total': 2,
+        'results': [
+          {
+            'code': 'GCHALF',
+            'postedCoordinates': {'latitude': 51.5},
+          },
+          {
+            'code': 'GCFULL',
+            'postedCoordinates': {'latitude': 51.5, 'longitude': -2.6},
+          },
+        ],
+      }),
+    );
+    final caches = await client.searchViewport(
+      lat: 51.45,
+      lon: -2.59,
+      box: box,
+    );
+    expect(caches.map((c) => c.geocode), ['GCFULL']);
+  });
+
+  test('a non-map postedCoordinates is skipped, not a crash', () async {
+    final client = await clientWith(
+      body: jsonEncode({
+        'total': 2,
+        'results': [
+          {'code': 'GCSTRINGY', 'postedCoordinates': '51.45,-2.59'},
+          {
+            'code': 'GCOK2',
+            'postedCoordinates': {'latitude': 51.5, 'longitude': -2.6},
+          },
+        ],
+      }),
+    );
+    final caches = await client.searchViewport(
+      lat: 51.45,
+      lon: -2.59,
+      box: box,
+    );
+    expect(caches.map((c) => c.geocode), ['GCOK2']);
+  });
+
+  test('a non-finite coordinate is skipped, not a pin at infinity', () async {
+    final client = await clientWith(
+      body:
+          '{"total": 2, "results": ['
+          '{"code": "GCINF", "geocacheType": 2, '
+          '"postedCoordinates": {"latitude": 1e999, "longitude": -2.6}},'
+          '{"code": "GCOK3", '
+          '"postedCoordinates": {"latitude": 51.5, "longitude": -2.6}}]}',
+    );
+    final caches = await client.searchViewport(
+      lat: 51.45,
+      lon: -2.59,
+      box: box,
+    );
+    expect(caches.map((c) => c.geocode), ['GCOK3']);
+  });
+
+  test(
+    'a non-finite geocacheType keeps the cache with the fallback type',
+    () async {
+      final client = await clientWith(
+        body:
+            '{"total": 1, "results": ['
+            '{"code": "GCINF", "geocacheType": 1e999, '
+            '"postedCoordinates": {"latitude": 51.5, "longitude": -2.6}}]}',
+      );
+      final caches = await client.searchViewport(
+        lat: 51.45,
+        lon: -2.59,
+        box: box,
+      );
+      expect(caches.single.geocode, 'GCINF');
+      expect(caches.single.typeName, 'Cache');
+    },
+  );
+
+  test('a non-list results field returns an empty list, not a crash', () async {
+    final client = await clientWith(
+      body: jsonEncode({'total': 1, 'results': 'garbage'}),
+    );
+    final caches = await client.searchViewport(
+      lat: 51.45,
+      lon: -2.59,
+      box: box,
+    );
+    expect(caches, isEmpty);
+  });
+
+  test('retry that fails again 401s into SessionExpiredException', () async {
+    var searchCalls = 0;
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'x'});
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.contains('oauth/token')) {
+          tokenCalls++;
+          return tokenResponse('at-1');
+        }
+        searchCalls++;
+        return Response('', 401);
+      }),
+    );
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      throwsA(isA<SessionExpiredException>()),
+    );
+    expect(searchCalls, 2);
+  });
+
+  test('non-map response bodies return an empty list, not a crash', () async {
+    final client = await clientWith(body: '["garbage"]');
+    final caches = await client.searchViewport(
+      lat: 51.45,
+      lon: -2.59,
+      box: box,
+    );
+    expect(caches, isEmpty);
+  });
+
+  test('non-map result elements are skipped', () async {
+    final client = await clientWith(
+      body: '{"total": 2, "results": ["garbage", 42]}',
+    );
+    final caches = await client.searchViewport(
+      lat: 51.45,
+      lon: -2.59,
+      box: box,
+    );
+    expect(caches, isEmpty);
+  });
+
+  test('malformed results are skipped, valid ones kept', () async {
+    final client = await clientWith(
+      body: jsonEncode({
+        'total': 4,
+        'results': [
+          {
+            'code': 'GCBROKEN',
+            'postedCoordinates': {'latitude': 'not-a-number'},
+          },
+          {'no-coords-at-all': true},
+          {
+            'code': 'GCOK1',
+            'name': 'OK Cache',
+            'geocacheType': 3,
+            'postedCoordinates': {'latitude': 51.5, 'longitude': -2.6},
+          },
+        ],
+      }),
+    );
+    final caches = await client.searchViewport(
+      lat: 51.45,
+      lon: -2.59,
+      box: box,
+    );
+    expect(caches.map((c) => c.geocode), ['GCOK1']);
+  });
+}
