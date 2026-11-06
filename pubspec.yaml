@@ -1,0 +1,29 @@
+name: geocache
+description: "Android client for geocaching.com: sign in on the website, then see nearby geocaches on a map."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  flutter_map: ^8.3.2
+  latlong2: ^0.10.1
+  geolocator: ^14.1.2
+  flutter_secure_storage: ^11.2.0
+  http: ^1.6.0
+  webview_flutter: ^4.14.1
+  webview_cookie_manager_plus: ^2.0.18
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
