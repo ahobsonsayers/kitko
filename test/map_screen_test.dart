@@ -1,0 +1,562 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/auth/session_store.dart';
+import 'package:geocache/map/map_screen.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart';
+import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
+
+import 'support/fake_geolocator.dart';
+import 'support/in_memory_secure_storage.dart';
+import 'support/mock_client.dart';
+import 'support/tile_provider.dart';
+
+void main() {
+  final fixtureRaw = File('test/fixtures/search_response.json')
+      .readAsStringSync();
+
+  /// A client with a logged-in session behind the given HTTP client.
+  Future<GeocachingClient> clientWithHttp(MockClient httpClient) async {
+    final session = SessionStore(InMemorySecureStorage());
+    await session.save({'gspkauth': 'x'});
+    return GeocachingClient(session, client: httpClient);
+  }
+
+  Future<GeocachingClient> clientWith(
+    String body, {
+    int searchStatus = 200,
+    List<Request>? requests,
+  }) async => clientWithHttp(
+    mockClient(body: body, searchStatus: searchStatus, requests: requests),
+  );
+
+  /// The search requests of a client, without the token requests.
+  List<Request> searchRequests(List<Request> requests) =>
+      requests.where((r) => r.url.path.contains('/search/')).toList();
+
+  Future<void> pumpScreen(
+    WidgetTester tester, {
+    required GeocachingClient client,
+    Future<({double lat, double lon})> Function()? position,
+    required VoidCallback onSessionExpired,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: client,
+          onSessionExpired: onSessionExpired,
+          positionLoader: position ?? (() async => (lat: 51.45, lon: -2.59)),
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    // Let the client futures resolve and the marker layer build.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  MapController controllerOf(WidgetTester tester) =>
+      tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+
+  testWidgets('the placeholder centre is neutral, not a real place', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw),
+          onSessionExpired: () {},
+          // A position that never arrives leaves the placeholder centre.
+          positionLoader: () => Completer<({double lat, double lon})>().future,
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final options = tester.widget<FlutterMap>(find.byType(FlutterMap)).options;
+    expect(options.initialCenter, const LatLng(0, 0));
+  });
+
+  testWidgets('shows a pin for each fixture cache', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-GC8MQR7J')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-GC7T4PZ')), findsOneWidget);
+  });
+
+  testWidgets('empty results render the map with no error', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith('{"total": 0, "results": []}'),
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsNothing);
+    expect(find.byType(Card), findsNothing);
+  });
+
+  testWidgets('location denial shows an inline message, map stays', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      position: () async =>
+          throw LocationException('Location permission denied'),
+      onSessionExpired: () {},
+    );
+
+    expect(find.byType(Card), findsOneWidget);
+    expect(find.textContaining('permission'), findsOneWidget);
+  });
+
+  testWidgets('a location failure survives a successful search', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      position: () async =>
+          throw LocationException('Location permission denied'),
+      onSessionExpired: () {},
+    );
+    expect(find.textContaining('permission'), findsOneWidget);
+
+    // An unrelated search succeeds: it must not clear the location error.
+    controllerOf(tester).move(const LatLng(51.45, -2.59), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.textContaining('permission'), findsOneWidget);
+  });
+
+  testWidgets('retry asks for the position again and recovers', (tester) async {
+    var attempts = 0;
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      position: () async {
+        attempts++;
+        if (attempts == 1) {
+          throw LocationException('Location permission denied');
+        }
+        return (lat: 51.45, lon: -2.59);
+      },
+      onSessionExpired: () {},
+    );
+    expect(find.textContaining('permission'), findsOneWidget);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(attempts, 2);
+    expect(find.textContaining('permission'), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('session expiry invokes the onSessionExpired callback', (
+    tester,
+  ) async {
+    var expired = false;
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, searchStatus: 401),
+      onSessionExpired: () => expired = true,
+    );
+
+    expect(expired, true);
+  });
+
+  testWidgets('server error shows the message inline', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, searchStatus: 500),
+      onSessionExpired: () {},
+    );
+
+    expect(find.textContaining('HTTP'), findsOneWidget);
+  });
+
+  testWidgets('a failed search still centres the map on the user', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, searchStatus: 500),
+      onSessionExpired: () {},
+    );
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.45, 0.001));
+    expect(camera.center.longitude, closeTo(-2.59, 0.001));
+  });
+
+  testWidgets('the error card offers a retry that searches again', (
+    tester,
+  ) async {
+    var searchStatus = 500;
+    final client = await clientWithHttp(
+      mockSearchClient((_) => Response(fixtureRaw, searchStatus)),
+    );
+
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    expect(find.textContaining('HTTP'), findsOneWidget);
+
+    searchStatus = 200;
+    await tester.tap(find.text('Retry'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    expect(find.textContaining('HTTP'), findsNothing);
+  });
+
+  testWidgets('tapping a pin opens the popup without a position fix', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw),
+          onSessionExpired: () {},
+          // A position that never arrives: no fix, no centre.
+          positionLoader: () => Completer<({double lat, double lon})>().future,
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Panning searches the viewport, so pins are on the map anyway.
+    controllerOf(tester).move(const LatLng(51.45, -2.59), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    expect(find.text('Riverside Walk'), findsOneWidget);
+    expect(find.text('Traditional Cache'), findsOneWidget);
+    expect(find.textContaining(' m'), findsOneWidget);
+  });
+
+  testWidgets('retry re-searches the viewport the user chose', (tester) async {
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient((_) => Response(fixtureRaw, 500), requests: requests),
+    );
+
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    expect(find.textContaining('HTTP'), findsOneWidget);
+
+    // The user pans away from their position and searches that viewport.
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.text('Retry'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    // The camera stays where the user put it...
+    final camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(52.0, 0.001));
+    expect(camera.center.longitude, closeTo(-1.0, 0.001));
+    // ...and the retried search covers that viewport.
+    final origin = searchRequests(requests).last.url.queryParameters['origin']!;
+    final parts = origin.split(',');
+    expect(double.parse(parts[0]), closeTo(52.0, 0.001));
+    expect(double.parse(parts[1]), closeTo(-1.0, 0.001));
+  });
+
+  testWidgets('a stale failure does not cover good pins with an error', (
+    tester,
+  ) async {
+    final firstSearch = Completer<Response>();
+    var searches = 0;
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        searches++;
+        // The first search stalls and fails late; the second one succeeds.
+        if (searches == 1) return firstSearch.future;
+        return Response(fixtureRaw, 200);
+      }),
+    );
+
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    expect(searches, 1);
+
+    controllerOf(tester).move(const LatLng(51.46, -2.58), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+
+    firstSearch.complete(Response(fixtureRaw, 500));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    expect(find.textContaining('HTTP'), findsNothing);
+  });
+
+  testWidgets('a repeated geocode yields one pin, not a crash', (tester) async {
+    final body = jsonEncode({
+      'total': 2,
+      'results': [
+        {
+          'code': 'GCDUP',
+          'name': 'Duplicated',
+          'geocacheType': 2,
+          'postedCoordinates': {'latitude': 51.45, 'longitude': -2.59},
+        },
+        {
+          'code': 'GCDUP',
+          'name': 'Duplicated',
+          'geocacheType': 2,
+          'postedCoordinates': {'latitude': 51.45, 'longitude': -2.59},
+        },
+      ],
+    });
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(body),
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('pin-GCDUP')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tapping a pin opens the popup with name, type and distance', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    expect(find.text('Riverside Walk'), findsOneWidget);
+    expect(find.text('Traditional Cache'), findsOneWidget);
+    final meters = Geolocator.distanceBetween(51.45, -2.59, 51.45451, -2.58791);
+    expect(meters.round(), 523);
+    expect(find.text('${meters.round()} m'), findsOneWidget);
+  });
+
+  testWidgets('a broken element yields no pin and no spinner', (tester) async {
+    final body =
+        '{"total": 2, "results": ['
+        '{"code": "GCINF", "geocacheType": 1e999, '
+        '"postedCoordinates": {"latitude": 1e999, "longitude": -2.59}},'
+        '{"code": "GCOK", "name": "OK", "geocacheType": 2, '
+        '"postedCoordinates": {"latitude": 51.45, "longitude": -2.59}}]}';
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(body),
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('pin-GCINF')), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GCOK')), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a search that never answers times out into a plain error card', (
+    tester,
+  ) async {
+    final client = await clientWithHttp(stallingClient());
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: client,
+          onSessionExpired: () {},
+          positionLoader: () async => (lat: 51.45, lon: -2.59),
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 21));
+    await tester.pump();
+
+    expect(find.textContaining('timed out'), findsOneWidget);
+    expect(find.textContaining('TimeoutException'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('a position timeout shows a plain sentence, not exception text', (
+    tester,
+  ) async {
+    final original = GeolocatorPlatform.instance;
+    GeolocatorPlatform.instance = FakeGeolocator();
+    addTearDown(() => GeolocatorPlatform.instance = original);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw),
+          onSessionExpired: () {},
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('No position fix in 20s'), findsOneWidget);
+    expect(find.textContaining('TimeoutException'), findsNothing);
+  });
+
+  testWidgets('location services off says how to fix it', (tester) async {
+    final original = GeolocatorPlatform.instance;
+    GeolocatorPlatform.instance = FakeGeolocator(
+      positionError: const LocationServiceDisabledException(),
+    );
+    addTearDown(() => GeolocatorPlatform.instance = original);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw),
+          onSessionExpired: () {},
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('Location services are off'), findsOneWidget);
+    expect(find.textContaining('Something went wrong'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('a denied permission shows an inline message; Retry asks again', (
+    tester,
+  ) async {
+    final geo = FakeGeolocator(permission: LocationPermission.denied);
+    final original = GeolocatorPlatform.instance;
+    GeolocatorPlatform.instance = geo;
+    addTearDown(() => GeolocatorPlatform.instance = original);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw),
+          onSessionExpired: () {},
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('enable it'), findsOneWidget);
+    expect(geo.requestPermissionCalls, 1);
+
+    // The user grants the permission and retries.
+    geo.permissionOnRequest = LocationPermission.whileInUse;
+    geo.position = fakePosition(51.45, -2.59);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(geo.requestPermissionCalls, 2);
+    expect(find.textContaining('enable it'), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets(
+    'a dropped connection shows a plain sentence, not exception text',
+    (tester) async {
+      final client = await clientWithHttp(
+        mockSearchClient(
+          (_) => throw ClientException(
+            'Connection closed before full header was received',
+          ),
+        ),
+      );
+
+      await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+      expect(find.textContaining('No connection'), findsOneWidget);
+      expect(find.textContaining('ClientException'), findsNothing);
+    },
+  );
+
+  testWidgets('the search is bounded by the visible viewport', (tester) async {
+    final requests = <Request>[];
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+
+    final searches = searchRequests(requests);
+    expect(searches, isNotEmpty);
+    final params = searches.last.url.queryParameters;
+    expect(params['box'], isNotNull);
+    expect(params['rad'], '16000');
+    expect(params['origin'], isNotNull);
+    expect(params.containsKey('dorigin'), isFalse);
+  });
+
+  testWidgets('a camera move searches once, after the camera settles', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+
+    final before = searchRequests(requests).length;
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    controllerOf(tester).move(const LatLng(52.1, -1.1), 14);
+    controllerOf(tester).move(const LatLng(52.2, -1.2), 14);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // The camera has not settled yet: no request yet.
+    expect(searchRequests(requests).length, before);
+
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    // One search for the whole gesture, not one per camera change.
+    expect(searchRequests(requests).length, before + 1);
+  });
+}
