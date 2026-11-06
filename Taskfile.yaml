@@ -1,0 +1,35 @@
+version: '3'
+
+tasks:
+  run:
+    desc: Run on the connected device (user connects their own Android phone; no emulator)
+    cmds:
+      - |
+        id="$(flutter devices --machine | python3 -c 'import json,sys; ds=[d for d in json.load(sys.stdin) if d["targetPlatform"]=="android-arm64"]; print(ds[0]["id"] if ds else "")' 2>/dev/null || true)"
+        if [ -n "$id" ]; then
+          flutter run -d "$id"
+        else
+          echo "No android-arm64 device found; letting flutter pick the device."
+          flutter run
+        fi
+
+  test:
+    desc: Run host tests (fixtures and fakes only)
+    cmds:
+      - flutter test
+
+  analyze:
+    desc: Static analysis (must be clean)
+    cmds:
+      - flutter analyze
+
+  format:
+    desc: Format Dart sources
+    cmds:
+      - dart format lib test
+
+  build:apk:
+    desc: Build debug APK, split per ABI (one small APK per device architecture)
+    cmds:
+      - flutter build apk --debug --split-per-abi
+
