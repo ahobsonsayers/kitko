@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'login_detector.dart';
+import 'session_probe.dart';
 import 'session_store.dart';
 
 /// The login page: the geocaching.com sign-in WebView and the session it
@@ -74,20 +78,24 @@ class WebViewLoginPage implements LoginPage {
 
 /// Logs the user in on the real geocaching.com website in a WebView.
 ///
-/// Capture is explicit — the "Signed In!" button — because the site's login
-/// flow offers no completion callback. The WebView's cookies and its
-/// User-Agent existing at that moment are handed to the [SessionStore], and a
-/// capture without the login marker is rejected up front with a message.
+/// The session is captured as soon as the site confirms it: the cookie jar is
+/// polled, and the site's own token endpoint decides whether the cookies
+/// really are a live session. The capture then hands them to the
+/// [SessionStore] and returns the app to the map.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
     required this.sessionStore,
     required this.onLoggedIn,
+    required this.probe,
     this.loginPage,
   });
 
   final SessionStore sessionStore;
   final VoidCallback onLoggedIn;
+
+  /// Asks the site whether a candidate cookie set is a live session.
+  final SessionProbe probe;
 
   /// The login page; production uses the real WebView.
   final LoginPage? loginPage;
@@ -98,56 +106,96 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   late final LoginPage _page;
-  bool _busy = false;
+  late final LoginDetector _detector;
+  Timer? _poll;
+
+  /// A probe is running. It does not block the manual capture: the probe can
+  /// take its whole timeout when the site cannot be reached, and the escape
+  /// hatch must stay usable while it does.
+  bool _probing = false;
+
+  /// The manual capture is running, so the buttons are greyed out.
+  ///
+  /// The screen owns this flag and clears it when the attempt ends. The
+  /// detector's claim cannot stand in for it: the detector takes and gives
+  /// back that claim without the screen being rebuilt, so a button state
+  /// read from it can go stale.
+  bool _capturing = false;
 
   @override
   void initState() {
     super.initState();
     _page = widget.loginPage ?? WebViewLoginPage();
+    _detector = LoginDetector(
+      sessionStore: widget.sessionStore,
+      readCookies: _page.cookies,
+      readUserAgent: _page.userAgent,
+      probe: widget.probe,
+    );
+    _poll = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
-  Future<void> _capture() async {
-    if (_busy) return;
-    setState(() => _busy = true);
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  /// One look at the cookie jar: the site says the session is live, so take
+  /// it and go back to the map.
+  Future<void> _tick() async {
+    if (_probing || _detector.captured) return;
+    _probing = true;
     try {
-      final relevant = await _page.cookies();
-      if (kDebugMode) {
-        debugPrint(
-          'LOGIN-DEBUG capture: ${relevant.length} site cookie(s), names: '
-          '${relevant.keys.join(', ')}; '
-          'gspkauth: ${relevant.containsKey('gspkauth') ? 'present' : 'absent'}',
-        );
-      }
-      if (relevant.isEmpty || !SessionStore.hasLoginMarker(relevant)) {
-        if (mounted) {
-          setState(() => _busy = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                relevant.isEmpty
-                    ? 'No session found — sign in to geocaching.com first'
-                    : 'No session found (${relevant.length} site cookies, '
-                          'no auth cookie) — sign in to geocaching.com first',
-              ),
-            ),
-          );
-        }
+      final live = await _detector.poll();
+      if (!mounted || !live) return;
+      _report();
+    } finally {
+      _probing = false;
+    }
+  }
+
+  /// The manual capture: the user says they are signed in, so the cookies
+  /// are taken at their word.
+  Future<void> _capture() async {
+    if (_capturing || _detector.captured) return;
+    setState(() => _capturing = true);
+    try {
+      final captured = await _detector.captureNow();
+      if (!mounted) return;
+      if (!captured) {
+        // The poll may have taken the session while this one waited: it
+        // reports the sign-in itself.
+        final takenByPoll = _detector.captured;
+        // The attempt is over either way, so the link must stay usable.
+        setState(() => _capturing = false);
+        if (takenByPoll) return;
+        _notify('No session found — sign in to geocaching.com first');
         return;
       }
-      final userAgent = await _page.userAgent();
-      if (userAgent != null && userAgent.isNotEmpty) {
-        await widget.sessionStore.saveUserAgent(userAgent);
-      }
-      await widget.sessionStore.save(relevant);
-      if (mounted) widget.onLoggedIn();
+      _report();
     } on Exception {
       if (mounted) {
-        setState(() => _busy = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Cookie capture failed — try again')),
-        );
+        setState(() => _capturing = false);
+        _notify('Cookie capture failed — try again');
       }
     }
+  }
+
+  /// Tells the app that the user is signed in.
+  ///
+  /// Only the winning capture gets here: the detector's claim is taken
+  /// before the session is stored, so a second report - a second pop, taking
+  /// the app's home route with it - cannot happen.
+  void _report() {
+    _poll?.cancel();
+    setState(() {});
+    widget.onLoggedIn();
+  }
+
+  void _notify(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -159,18 +207,30 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             const Spacer(),
             TextButton(
-              onPressed: _busy ? null : _page.reload,
+              onPressed: _capturing ? null : _page.reload,
               child: const Text('Reload page'),
             ),
             const SizedBox(width: 8),
-            FilledButton(
-              onPressed: _busy ? null : _capture,
-              child: const Text('Signed In!'),
+            TextButton(
+              onPressed: _capturing ? null : _capture,
+              child: const Text("I've signed in"),
             ),
           ],
         ),
       ),
-      body: _page.widget(),
+      body: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text(
+              'Waiting for you to sign in on geocaching.com — this closes '
+              'itself.',
+              style: TextStyle(fontSize: 13),
+            ),
+          ),
+          Expanded(child: _page.widget()),
+        ],
+      ),
     );
   }
 }

@@ -42,17 +42,20 @@ class NeverCompletingWriteStorage implements SecureStorageGateway {
 }
 
 /// Test fake that records the writes it receives. Set [failing] to make every
-/// write fail, as a full or broken keystore does.
+/// write fail, as a full or broken keystore does. Set [gate] to hold every
+/// write open until it completes, as a slow keystore does.
 class RecordingSecureStorage implements SecureStorageGateway {
   final Map<String, String> data = {};
   int writes = 0;
   bool failing = false;
+  Completer<void>? gate;
 
   @override
   Future<String?> read(String key) async => data[key];
 
   @override
   Future<void> write(String key, String value) async {
+    await gate?.future;
     if (failing) throw Exception('write failed');
     writes++;
     data[key] = value;

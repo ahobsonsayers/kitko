@@ -100,6 +100,7 @@ class _GeocacheAppState extends State<GeocacheApp> {
                   (context, session, onLoggedIn) => LoginScreen(
                     sessionStore: session,
                     onLoggedIn: onLoggedIn,
+                    probe: _client.probeSession,
                   ),
             );
           }
