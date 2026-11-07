@@ -28,16 +28,19 @@ class FlutterSecureStorageGateway implements SecureStorageGateway {
 /// Domain filtering happens at capture time (cookies are queried per-URL);
 /// this class only stores the name→value map.
 class SessionStore {
-  SessionStore(this._storage);
+  SessionStore(this._storage, {this.storageTimeout = _defaultStorageTimeout});
 
   static const _key = 'gc_session_cookies';
   static const _uaKey = 'gc_user_agent';
 
-  /// A secure-storage read that never answers must not leave the app on a
-  /// spinner: the wait is bounded and a timeout counts as "nothing stored".
-  static const _readTimeout = Duration(seconds: 10);
+  /// A keystore that never answers must not hang the app: every wait on it
+  /// is bounded.
+  static const _defaultStorageTimeout = Duration(seconds: 10);
 
   final SecureStorageGateway _storage;
+
+  /// How long a read or write to the keystore may take.
+  final Duration storageTimeout;
 
   /// Whether a stored session counts as logged in.
   Future<bool> isLoggedIn() async => hasLoginMarker(await cookies());
@@ -62,12 +65,11 @@ class SessionStore {
   }
 
   Future<void> save(Map<String, String> cookies) =>
-      _storage.write(_key, jsonEncode(cookies));
+      _write(_key, jsonEncode(cookies));
 
   /// The WebView's own User-Agent, captured together with the cookies so the
   /// API presents the same identity the session was established with.
-  Future<void> saveUserAgent(String userAgent) =>
-      _storage.write(_uaKey, userAgent);
+  Future<void> saveUserAgent(String userAgent) => _write(_uaKey, userAgent);
 
   Future<String?> userAgent() async {
     final value = await _read(_uaKey);
@@ -75,17 +77,22 @@ class SessionStore {
   }
 
   Future<void> clear() async {
-    await _storage.write(_key, '');
-    await _storage.write(_uaKey, '');
+    await _write(_key, '');
+    await _write(_uaKey, '');
   }
 
-  /// A read that hangs (a stuck keystore) must not hang the app: past the
-  /// timeout there is simply nothing stored.
+  /// Past the timeout there is simply nothing stored.
   Future<String?> _read(String key) async {
     try {
-      return await _storage.read(key).timeout(_readTimeout);
+      return await _storage.read(key).timeout(storageTimeout);
     } on TimeoutException {
       return null;
     }
   }
+
+  /// A write that hangs must not hang the caller: the login screen waits on
+  /// this write, and a hang there would leave the user with no way in. A
+  /// write that fails is reported, not swallowed.
+  Future<void> _write(String key, String value) =>
+      _storage.write(key, value).timeout(storageTimeout);
 }

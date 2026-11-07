@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/auth/session_store.dart';
 
@@ -71,5 +73,28 @@ void main() {
     await session.saveUserAgent('TestUA/1.0');
     await session.clear();
     expect(await session.userAgent(), isNull);
+  });
+
+  test('a write that never answers is bounded, not a hang', () async {
+    // A stuck keystore must not wedge the caller: the login screen waits on
+    // this write, and a hang there would leave the user with no way in.
+    final store = SessionStore(
+      NeverCompletingWriteStorage(),
+      storageTimeout: const Duration(milliseconds: 50),
+    );
+
+    await expectLater(
+      store.save({'gspkauth': 'abc'}),
+      throwsA(isA<TimeoutException>()),
+    );
+  });
+
+  test('a write that fails is reported, not swallowed', () async {
+    final store = SessionStore(RecordingSecureStorage()..failing = true);
+
+    await expectLater(
+      store.save({'gspkauth': 'abc'}),
+      throwsA(isA<Exception>()),
+    );
   });
 }
