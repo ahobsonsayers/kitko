@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/auth/session_probe.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
@@ -375,5 +377,90 @@ void main() {
       box: box,
     );
     expect(caches.map((c) => c.geocode), ['GCOK1']);
+  });
+
+  /// A client whose probe talks to [handler] instead of the live site.
+  GeocachingClient probeClient(
+    Future<Response> Function(Request) handler, {
+    Duration? probeTimeout,
+  }) => GeocachingClient(
+    SessionStore(InMemorySecureStorage()),
+    client: MockClient(handler),
+    probeTimeout: probeTimeout ?? const Duration(seconds: 10),
+  );
+
+  test('a token body means the session is live', () async {
+    final client = await clientWith();
+
+    expect(
+      await client.probeSession({'gspkauth': 'tok123'}, 'TestUA/1.0'),
+      SessionProbeResult.live,
+    );
+  });
+
+  test(
+    'the probe sends the candidate cookies and the webview user agent',
+    () async {
+      final client = await clientWith();
+
+      await client.probeSession({'gspkauth': 'tok123'}, 'TestUA/1.0');
+
+      final req = requests[0];
+      expect(req.url.path, '/account/oauth/token');
+      expect(req.headers['Cookie'], 'gspkauth=tok123');
+      expect(req.headers['User-Agent'], 'TestUA/1.0 geocache/1.0.0');
+    },
+  );
+
+  test('a refused session is not live', () async {
+    final client = await clientWith(tokenStatus: 403);
+
+    expect(
+      await client.probeSession({'gspkauth': 'tok123'}, 'TestUA/1.0'),
+      SessionProbeResult.notLive,
+    );
+  });
+
+  test('a server error is unknown, not a refusal', () async {
+    final client = await clientWith(tokenStatus: 500);
+
+    expect(
+      await client.probeSession({'gspkauth': 'tok123'}, 'TestUA/1.0'),
+      SessionProbeResult.unknown,
+    );
+  });
+
+  test('a 200 that is not a token body is not live', () async {
+    // The token endpoint answers 302 -> the sign-in page for an anonymous
+    // call, and http follows redirects. The result is a 200 with HTML.
+    final client = probeClient(
+      (_) async => Response('<html>sign in</html>', 200),
+    );
+
+    expect(
+      await client.probeSession({'gspkauth': 'tok123'}, 'TestUA/1.0'),
+      SessionProbeResult.notLive,
+    );
+  });
+
+  test('a probe that never answers is unknown', () async {
+    final client = probeClient(
+      (_) => Completer<Response>().future,
+      probeTimeout: const Duration(milliseconds: 50),
+    );
+
+    expect(
+      await client.probeSession({'gspkauth': 'tok123'}, 'TestUA/1.0'),
+      SessionProbeResult.unknown,
+    );
+  });
+
+  test('a probe that cannot reach the site is unknown', () async {
+    final client = probeClient((_) async => throw ClientException('no route'));
+
+    expect(
+      await client.probeSession({'gspkauth': 'tok123'}, 'TestUA/1.0'),
+      SessionProbeResult.unknown,
+    );
   });
 }

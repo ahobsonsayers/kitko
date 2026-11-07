@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:geocache/api/cache.dart';
+import 'package:geocache/auth/session_probe.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:http/http.dart' as http;
 
@@ -33,8 +34,11 @@ class SearchBox {
 /// token from `/account/oauth/token` → `Authorization` header on the search
 /// call.
 class GeocachingClient {
-  GeocachingClient(this._session, {http.Client? client})
-    : _client = client ?? http.Client();
+  GeocachingClient(
+    this._session, {
+    http.Client? client,
+    this.probeTimeout = _defaultProbeTimeout,
+  }) : _client = client ?? http.Client();
 
   static const _base = 'https://www.geocaching.com';
   static const _tokenPath = '/account/oauth/token';
@@ -52,11 +56,17 @@ class GeocachingClient {
   /// A request that never gets an answer must not leave the map spinning.
   static const _timeout = Duration(seconds: 20);
 
+  /// How long a session probe waits before it gives up on the site.
+  static const _defaultProbeTimeout = Duration(seconds: 10);
+
   /// The radius the site expects next to a viewport box.
   static const _rad = '16000';
 
   final SessionStore _session;
   final http.Client _client;
+
+  /// How long [probeSession] waits for the site to answer.
+  final Duration probeTimeout;
 
   String? _token;
 
@@ -113,11 +123,17 @@ class GeocachingClient {
   /// The header set an established third-party client sends: the User-Agent
   /// the login WebView was captured with plus the client name, and the
   /// client's own charset, language and XHR markers.
-  Future<Map<String, String>> _headers() async {
-    final cookies = await _session.cookies();
-    final userAgent = await _session.userAgent() ?? _fallbackUserAgent;
+  Future<Map<String, String>> _headers() async =>
+      _headersFor(await _session.cookies(), await _session.userAgent());
+
+  /// The same header set for a *candidate* session: the cookies the login
+  /// WebView holds right now, not the ones already stored.
+  Map<String, String> _headersFor(
+    Map<String, String> cookies,
+    String? userAgent,
+  ) {
     final headers = <String, String>{
-      'User-Agent': '$userAgent $_clientName',
+      'User-Agent': '${userAgent ?? _fallbackUserAgent} $_clientName',
       'Accept-Charset': 'utf-8,iso-8859-1;q=0.8,utf-16;q=0.8,*;q=0.7',
       'Accept-Language': 'en-US,*;q=0.9',
       'X-Requested-With': 'XMLHttpRequest',
@@ -128,6 +144,51 @@ class GeocachingClient {
           .join('; ');
     }
     return headers;
+  }
+
+  /// Whether the website accepts [cookies] as a live session.
+  ///
+  /// The site's token endpoint is the authority: it issues a bearer token
+  /// only for a real session.
+  Future<SessionProbeResult> probeSession(
+    Map<String, String> cookies,
+    String? userAgent,
+  ) async {
+    final http.Response response;
+    try {
+      response = await _client
+          .get(
+            Uri.parse('$_base$_tokenPath'),
+            headers: _headersFor(cookies, userAgent),
+          )
+          .timeout(probeTimeout);
+    } on Exception {
+      // The site did not answer: the session's state is unknown.
+      return SessionProbeResult.unknown;
+    }
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      return SessionProbeResult.notLive;
+    }
+    if (response.statusCode != 200) return SessionProbeResult.unknown;
+    return _isToken(response.body)
+        ? SessionProbeResult.live
+        : SessionProbeResult.notLive;
+  }
+
+  /// Whether the body is a token.
+  ///
+  /// A 200 is not proof on its own: an anonymous call is redirected to the
+  /// sign-in page and comes back as 200 with HTML.
+  static bool _isToken(String body) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } on FormatException {
+      return false;
+    }
+    return decoded is Map<String, dynamic> &&
+        decoded['access_token'] is String &&
+        decoded['token_type'] is String;
   }
 
   Future<String> _authorization(Map<String, String> headers) async {
