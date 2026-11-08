@@ -6,7 +6,7 @@ Early milestone (M1): web login + nearby-caches map. Not affiliated with or endo
 
 ## What it does
 
-- Logs you in on the real geocaching.com website in a WebView (session cookies and the WebView's User-Agent are captured into secure storage when you press "Signed In!").
+- Logs you in on the real geocaching.com website in a WebView (the session cookies and the WebView's User-Agent are captured into secure storage as soon as the site confirms the sign-in, and the login screen closes itself).
 - Shows a map (flutter_map + OpenStreetMap) with a pin for each cache the site returns for the visible area.
 - Tapping a pin shows the cache's name, type and distance.
 - When your session expires, the app routes back to the welcome screen, where the "Log in to Geocaching" button opens the login screen with the website WebView.

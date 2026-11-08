@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/auth/login_detector.dart';
 import 'package:geocache/auth/session_probe.dart';
@@ -145,50 +143,17 @@ void main() {
     expect(probeCalls, 1);
   });
 
-  test('the poll does not capture after the manual capture did', () async {
-    // The user taps "I've signed in" while the poll's probe is still
-    // running. The poll's late answer must not store a second time - and
-    // must not overwrite the newer jar the manual capture stored.
-    jar = {'gspkauth': 'old'};
-    final probeGate = Completer<SessionProbeResult>();
-    final storage = RecordingSecureStorage();
-    final store = SessionStore(storage);
-    final detector = detectorWith(
-      probe: (cookies, ua) => probeGate.future,
-      store: store,
-    );
-
-    final poll = detector.poll();
-    jar = {'gspkauth': 'new'};
-    expect(await detector.captureNow(), true);
-
-    probeGate.complete(SessionProbeResult.live);
-    expect(await poll, false);
-    expect(await store.cookies(), {'gspkauth': 'new'});
-    expect(storage.writes, 2); // the user agent and the cookies, once
-  });
-
-  test('the manual capture does not capture after the poll did', () async {
-    jar = {'gspkauth': 'tok'};
-    final detector = detectorWith();
-
-    expect(await detector.poll(), true);
-    expect(await detector.captureNow(), false);
-    expect(await session.cookies(), {'gspkauth': 'tok'});
-    expect(detector.captured, true);
-  });
-
   test('a failed capture can be tried again', () async {
     // A keystore that refuses the write must not lock the user out for
-    // good: the claim is released so the next attempt can try again.
+    // good: the claim is released so the next poll can try again.
     jar = {'gspkauth': 'tok'};
     final storage = RecordingSecureStorage()..failing = true;
     final store = SessionStore(storage);
-    final detector = detectorWith(store: store);
+    final detector = detectorWith(store: store, reProbeAfter: Duration.zero);
 
     expect(await detector.poll(), false);
     storage.failing = false;
-    expect(await detector.captureNow(), true);
+    expect(await detector.poll(), true);
     expect(await store.cookies(), {'gspkauth': 'tok'});
   });
 
@@ -204,37 +169,6 @@ void main() {
     expect(await detectorWith().poll(), true);
     expect(await session.cookies(), {'gspkauth': 'tok'});
     expect(await session.userAgent(), isNull);
-  });
-
-  test('captureNow captures the jar without asking the site', () async {
-    jar = {'gspkauth': 'tok'};
-    final detector = detectorWith(result: SessionProbeResult.notLive);
-
-    expect(await detector.captureNow(), true);
-    expect(probeCalls, 0);
-    expect(await session.cookies(), {'gspkauth': 'tok'});
-  });
-
-  test('captureNow with nothing in the jar captures nothing', () async {
-    expect(await detectorWith().captureNow(), false);
-    expect(await session.cookies(), isEmpty);
-  });
-
-  test('captureNow reports a jar that cannot be read', () async {
-    // The manual capture has a human watching: it must say why it failed
-    // instead of pretending there was nothing to capture.
-    final detector = detectorWith(jarFails: true);
-
-    await expectLater(detector.captureNow(), throwsA(isA<Exception>()));
-  });
-
-  test('a storage that fails does not throw out of the poll', () async {
-    // The poll runs unattended: a keystore that refuses the write must
-    // leave the screen usable, not crash it.
-    jar = {'gspkauth': 'tok'};
-    final store = SessionStore(RecordingSecureStorage()..failing = true);
-
-    expect(await detectorWith(store: store).poll(), false);
   });
 
   test('a storage that never answers does not hang the poll', () async {

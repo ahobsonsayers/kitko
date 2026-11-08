@@ -109,18 +109,9 @@ class _LoginScreenState extends State<LoginScreen> {
   late final LoginDetector _detector;
   Timer? _poll;
 
-  /// A probe is running. It does not block the manual capture: the probe can
-  /// take its whole timeout when the site cannot be reached, and the escape
-  /// hatch must stay usable while it does.
+  /// A probe is running. The next tick waits for it: the probe can take its
+  /// whole timeout when the site cannot be reached.
   bool _probing = false;
-
-  /// The manual capture is running, so the buttons are greyed out.
-  ///
-  /// The screen owns this flag and clears it when the attempt ends. The
-  /// detector's claim cannot stand in for it: the detector takes and gives
-  /// back that claim without the screen being rebuilt, so a button state
-  /// read from it can go stale.
-  bool _capturing = false;
 
   @override
   void initState() {
@@ -155,33 +146,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  /// The manual capture: the user says they are signed in, so the cookies
-  /// are taken at their word.
-  Future<void> _capture() async {
-    if (_capturing || _detector.captured) return;
-    setState(() => _capturing = true);
-    try {
-      final captured = await _detector.captureNow();
-      if (!mounted) return;
-      if (!captured) {
-        // The poll may have taken the session while this one waited: it
-        // reports the sign-in itself.
-        final takenByPoll = _detector.captured;
-        // The attempt is over either way, so the link must stay usable.
-        setState(() => _capturing = false);
-        if (takenByPoll) return;
-        _notify('No session found — sign in to geocaching.com first');
-        return;
-      }
-      _report();
-    } on Exception {
-      if (mounted) {
-        setState(() => _capturing = false);
-        _notify('Cookie capture failed — try again');
-      }
-    }
-  }
-
   /// Tells the app that the user is signed in.
   ///
   /// Only the winning capture gets here: the detector's claim is taken
@@ -189,42 +153,28 @@ class _LoginScreenState extends State<LoginScreen> {
   /// the app's home route with it - cannot happen.
   void _report() {
     _poll?.cancel();
-    setState(() {});
     widget.onLoggedIn();
-  }
-
-  void _notify(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Sign in to geocaching.com')),
-      bottomNavigationBar: BottomAppBar(
-        child: Row(
-          children: [
-            const Spacer(),
-            TextButton(
-              onPressed: _capturing ? null : _page.reload,
-              child: const Text('Reload page'),
-            ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: _capturing ? null : _capture,
-              child: const Text("I've signed in"),
-            ),
-          ],
-        ),
+      appBar: AppBar(
+        title: const Text('Sign in'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Reload page',
+            onPressed: _page.reload,
+          ),
+        ],
       ),
       body: Column(
         children: [
           const Padding(
             padding: EdgeInsets.all(12),
             child: Text(
-              'Waiting for you to sign in on geocaching.com — this closes '
-              'itself.',
+              'Page will auto-close after log in',
               style: TextStyle(fontSize: 13),
             ),
           ),
