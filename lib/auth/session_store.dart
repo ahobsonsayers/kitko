@@ -45,9 +45,8 @@ class SessionStore {
   /// Whether a stored session counts as logged in.
   Future<bool> isLoggedIn() async => hasLoginMarker(await cookies());
 
-  /// Logged in = presence of cookie `gspkauth` for geocaching.com
-  /// Pure, so the capture gate
-  /// is host-testable.
+  /// Logged in = presence of cookie `gspkauth` for geocaching.com. Pure, so
+  /// the capture gate is host-testable.
   static bool hasLoginMarker(Map<String, String> cookies) =>
       cookies.containsKey('gspkauth');
 

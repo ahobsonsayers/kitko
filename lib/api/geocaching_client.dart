@@ -30,9 +30,8 @@ class SearchBox {
 
 /// Calls the geocaching.com website search API using a web session.
 ///
-/// Auth chain: session cookies → short-lived bearer
-/// token from `/account/oauth/token` → `Authorization` header on the search
-/// call.
+/// Auth chain: session cookies → short-lived bearer token from
+/// `/account/oauth/token` → `Authorization` header on the search call.
 class GeocachingClient {
   GeocachingClient(
     this._session, {
@@ -49,7 +48,7 @@ class GeocachingClient {
   static const _fallbackUserAgent =
       'Mozilla/5.0 (Android 16; Mobile; rv:149.0) Gecko/149.0';
 
-  /// The client name the site expects to repeat in the User-Agent token
+  /// The client name the site expects to repeat in the User-Agent token.
   /// Keep its version in step with pubspec.yaml.
   static const _clientName = 'geocache/1.0.0';
 
