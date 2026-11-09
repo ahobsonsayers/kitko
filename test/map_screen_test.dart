@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/map/map_screen.dart';
+import 'package:geocache/map/pin_popup.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
@@ -95,6 +96,92 @@ void main() {
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
     expect(find.byKey(const ValueKey('pin-GC8MQR7J')), findsOneWidget);
     expect(find.byKey(const ValueKey('pin-GC7T4PZ')), findsOneWidget);
+  });
+
+  testWidgets('each pin carries the glyph of its cache type', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    const expected = {
+      'GC9XKQ1': Icons.inventory_2,
+      'GC8MQR7J': Icons.question_mark,
+      'GC7T4PZ': Icons.event,
+    };
+    for (final MapEntry(key: code, value: icon) in expected.entries) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('pin-$code')),
+          matching: find.byIcon(icon),
+        ),
+        findsOneWidget,
+        reason: 'pin $code should show $icon',
+      );
+    }
+  });
+
+  testWidgets('a pin is a 48dp, tip-anchored marker and grows when selected', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    Marker markerFor(String code) => tester
+        .widget<MarkerLayer>(find.byType(MarkerLayer))
+        .markers
+        .firstWhere((marker) => marker.key == ValueKey('pin-$code'));
+
+    expect(markerFor('GC9XKQ1').width, 48);
+    expect(markerFor('GC9XKQ1').height, 48);
+    expect(markerFor('GC9XKQ1').alignment, Alignment.topCenter);
+
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    expect(markerFor('GC9XKQ1').width, 52);
+    expect(markerFor('GC9XKQ1').height, 52);
+  });
+
+  testWidgets('the whole pin box is tappable, not only the glyph', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    final pin = tester.getRect(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    // A corner of the box, outside the circle and the glyph.
+    await tester.tapAt(pin.topLeft + const Offset(2, 2));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    expect(find.text('Riverside Walk'), findsOneWidget);
+  });
+
+  testWidgets('the selected pin is drawn last, above its neighbours', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    // The first fixture cache is not last in the list, so selecting it must
+    // move it to the end.
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    final markers = tester
+        .widget<MarkerLayer>(find.byType(MarkerLayer))
+        .markers;
+    expect(markers.last.key, const ValueKey('pin-GC9XKQ1'));
   });
 
   testWidgets('empty results render the map with no error', (tester) async {
@@ -362,6 +449,13 @@ void main() {
 
     expect(find.text('Riverside Walk'), findsOneWidget);
     expect(find.text('Traditional Cache'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(PinPopup),
+        matching: find.byIcon(Icons.inventory_2),
+      ),
+      findsOneWidget,
+    );
     final meters = Geolocator.distanceBetween(51.45, -2.59, 51.45451, -2.58791);
     expect(meters.round(), 523);
     expect(find.text('${meters.round()} m'), findsOneWidget);

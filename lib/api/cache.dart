@@ -7,6 +7,7 @@ class Cache {
   const Cache({
     required this.geocode,
     required this.name,
+    required this.typeId,
     required this.typeName,
     required this.lat,
     required this.lon,
@@ -14,6 +15,9 @@ class Cache {
 
   final String geocode;
   final String name;
+
+  /// The site's numeric waypoint-type id, or null when unusable.
+  final int? typeId;
   final String typeName;
   final double lat;
   final double lon;
@@ -31,16 +35,14 @@ class Cache {
       throw const FormatException('missing or invalid postedCoordinates');
     }
     final rawType = json['geocacheType'];
+    final typeId = rawType is num && rawType.isFinite ? rawType.toInt() : null;
     final rawName = json['name'];
     final rawCode = json['code'];
     return Cache(
       geocode: rawCode is String ? rawCode : '',
       name: rawName is String ? rawName : '',
-      typeName:
-          typeNames[rawType is num && rawType.isFinite
-              ? rawType.toInt()
-              : -1] ??
-          'Cache',
+      typeId: typeId,
+      typeName: typeNames[typeId] ?? 'Cache',
       lat: rawLat.toDouble(),
       lon: rawLon.toDouble(),
     );
@@ -54,12 +56,16 @@ class Cache {
     5: 'Letterbox Hybrid',
     6: 'Event Cache',
     8: 'Unknown (Mystery)',
+    9: 'Project APE Cache',
     11: 'Webcam Cache',
-    13: 'Earthcache',
+    12: 'Locationless (Reverse)',
+    13: 'Cache In Trash Out Event',
+    137: 'Earthcache',
     453: 'Mega-Event',
-    1304: 'Locationless (Reverse)',
+    1304: 'GPS Adventures Exhibit',
     1306: 'Adventure Lab',
     1853: 'Lab Cache',
+    1858: 'Wherigo Cache',
     7005: 'Giga-Event',
   };
 }

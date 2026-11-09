@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
+import 'cache_pin.dart';
 import 'pin_popup.dart';
 
 /// Thrown by the position loader when the device position is unavailable
@@ -243,35 +244,51 @@ class _MapScreenState extends State<MapScreen> {
     _scheduleSearch();
   }
 
-  List<Marker> _markersFor(List<Cache> caches) => [
-    for (final c in caches)
-      Marker(
-        key: ValueKey('pin-${c.geocode}'),
-        point: LatLng(c.lat, c.lon),
-        child: GestureDetector(
-          onTap: () => _openPopup(c),
-          child: Semantics(
-            button: true,
-            selected: _isSelected(c),
-            label: '${c.name}, ${c.typeName}',
-            child: _pinFor(c),
+  List<Marker> _markersFor(List<Cache> caches) {
+    final markers = <Marker>[];
+    Cache? selectedCache;
+    for (final c in caches) {
+      if (_isSelected(c)) {
+        selectedCache = c;
+      } else {
+        markers.add(_markerFor(c, selected: false));
+      }
+    }
+    // Drawn last, so the selected pin sits above neighbours at the same spot.
+    if (selectedCache != null) {
+      markers.add(_markerFor(selectedCache, selected: true));
+    }
+    return markers;
+  }
+
+  Marker _markerFor(Cache c, {required bool selected}) {
+    final size = CachePin.sizeFor(selected);
+    return Marker(
+      key: ValueKey('pin-${c.geocode}'),
+      point: LatLng(c.lat, c.lon),
+      width: size,
+      height: size,
+      // The tail tip is the bottom of the box, so the box sits above the
+      // coordinate and the pin points at it.
+      alignment: Alignment.topCenter,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openPopup(c),
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: '${c.name}, ${c.typeName}',
+          child: CachePin(
+            key: selected ? ValueKey('pin-selected-${c.geocode}') : null,
+            typeId: c.typeId,
+            selected: selected,
           ),
         ),
       ),
-  ];
-
-  bool _isSelected(Cache c) => _selected?.cache.geocode == c.geocode;
-
-  Widget _pinFor(Cache c) {
-    if (!_isSelected(c)) return const Icon(Icons.location_on);
-    return Icon(
-      Icons.location_on,
-      key: ValueKey('pin-selected-${c.geocode}'),
-      size: 40,
-      color: Theme.of(context).colorScheme.primary,
-      shadows: const [Shadow(blurRadius: 6, offset: Offset(0, 2))],
     );
   }
+
+  bool _isSelected(Cache c) => _selected?.cache.geocode == c.geocode;
 
   void _retry() {
     setState(() {

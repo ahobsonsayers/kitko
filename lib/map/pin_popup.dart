@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/cache.dart';
+import 'cache_pin.dart';
 
 /// A non-modal card over the map: a small peek when a pin is tapped, which
 /// swipes up (or uses "More details") to the full height of the body.
@@ -123,6 +124,7 @@ class _PinPopupState extends State<PinPopup>
 
   Widget _buildSheet(BuildContext context, ScrollController scrollController) {
     final theme = Theme.of(context);
+    final typeStyle = pinStyleFor(widget.cache.typeId);
     return Material(
       elevation: 8,
       color: theme.colorScheme.surface,
@@ -163,7 +165,16 @@ class _PinPopupState extends State<PinPopup>
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [Text(widget.cache.typeName), Text(_distanceText)],
+                children: [
+                  Row(
+                    children: [
+                      Icon(typeStyle.icon, size: 18, color: typeStyle.color),
+                      const SizedBox(width: 6),
+                      Flexible(child: Text(widget.cache.typeName)),
+                    ],
+                  ),
+                  Text(_distanceText),
+                ],
               ),
             ),
             if (!_expanded)
