@@ -367,6 +367,199 @@ void main() {
     expect(find.text('${meters.round()} m'), findsOneWidget);
   });
 
+  testWidgets('the tapped pin is drawn as selected', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-selected-GC8MQR7J')), findsNothing);
+  });
+
+  /// Opens the card of the fixture's first cache.
+  Future<void> openFirstPin(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+  }
+
+  testWidgets('the card is not modal, so the map stays live', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+    final before = controllerOf(tester).camera.center;
+
+    // A pan above the card moves the map: the card is not a route.
+    await tester.dragFrom(const Offset(400, 200), const Offset(0, -120));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final after = controllerOf(tester).camera.center;
+    expect(after.latitude, isNot(closeTo(before.latitude, 1e-9)));
+    expect(find.text('Riverside Walk'), findsOneWidget);
+  });
+
+  testWidgets('the close button closes the card and clears the selection', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Riverside Walk'), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsNothing);
+  });
+
+  testWidgets(
+    'More details expands the card to show the code and coordinates',
+    (tester) async {
+      await pumpScreen(
+        tester,
+        client: await clientWith(fixtureRaw),
+        onSessionExpired: () {},
+      );
+      await openFirstPin(tester);
+
+      await tester.tap(find.text('More details'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Code'), findsOneWidget);
+      expect(find.text('GC9XKQ1'), findsOneWidget);
+      expect(find.text('Coordinates'), findsOneWidget);
+      expect(find.text('51.45451, -2.58791'), findsOneWidget);
+      expect(find.text('More details'), findsNothing);
+    },
+  );
+
+  testWidgets('dragging the card up expands it', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    await tester.drag(find.text('Riverside Walk'), const Offset(0, -400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Code'), findsOneWidget);
+  });
+
+  testWidgets('dragging the card down past the peek closes it', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    await tester.drag(find.text('Riverside Walk'), const Offset(0, 400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Riverside Walk'), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('tapping the map closes the card', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    // Well above the card, on empty map. The map confirms a tap only after
+    // its double-tap window, so advance the clock past it.
+    await tester.tapAt(const Offset(20, 100));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Riverside Walk'), findsNothing);
+  });
+
+  testWidgets('the Android back button closes the card before the screen', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Riverside Walk'), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('tapping another pin swaps the card without closing it', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    await tester.tap(find.byKey(const ValueKey('pin-GC8MQR7J')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('The Locked Box'), findsOneWidget);
+    expect(find.text('Riverside Walk'), findsNothing);
+    expect(find.byKey(const ValueKey('pin-selected-GC8MQR7J')), findsOneWidget);
+  });
+
+  testWidgets('a search failure while the card is open keeps Retry reachable', (
+    tester,
+  ) async {
+    var searchStatus = 200;
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, searchStatus),
+        requests: requests,
+      ),
+    );
+
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    await openFirstPin(tester);
+
+    // The live map is panned behind the card, and the search fails: the sheet
+    // must not swallow the error and its Retry.
+    searchStatus = 500;
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('HTTP'), findsOneWidget);
+
+    searchStatus = 200;
+    final before = searchRequests(requests).length;
+    await tester.tap(find.text('Retry'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(searchRequests(requests).length, before + 1);
+    expect(find.textContaining('HTTP'), findsNothing);
+  });
+
   testWidgets('a broken element yields no pin and no spinner', (tester) async {
     final body =
         '{"total": 2, "results": ['

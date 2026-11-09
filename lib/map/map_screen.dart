@@ -84,8 +84,11 @@ class _MapScreenState extends State<MapScreen> {
   final MapController _mapController = MapController();
 
   Timer? _idleTimer;
-  List<Marker> _markers = [];
+  List<Cache> _caches = [];
   ({double lat, double lon})? _center;
+
+  /// The tapped cache and its distance from the user: the card shows this.
+  ({Cache cache, double meters})? _selected;
 
   /// A failed search: retryable on its own.
   String? _searchError;
@@ -189,7 +192,7 @@ class _MapScreenState extends State<MapScreen> {
       // A slower, earlier search must not overwrite a newer one.
       if (!mounted || seq != _searchSeq) return;
       setState(() {
-        _markers = _markersFor(caches);
+        _caches = caches;
         _searchError = null;
         _loaded = true;
       });
@@ -249,12 +252,26 @@ class _MapScreenState extends State<MapScreen> {
           onTap: () => _openPopup(c),
           child: Semantics(
             button: true,
+            selected: _isSelected(c),
             label: '${c.name}, ${c.typeName}',
-            child: const Icon(Icons.location_on),
+            child: _pinFor(c),
           ),
         ),
       ),
   ];
+
+  bool _isSelected(Cache c) => _selected?.cache.geocode == c.geocode;
+
+  Widget _pinFor(Cache c) {
+    if (!_isSelected(c)) return const Icon(Icons.location_on);
+    return Icon(
+      Icons.location_on,
+      key: ValueKey('pin-selected-${c.geocode}'),
+      size: 40,
+      color: Theme.of(context).colorScheme.primary,
+      shadows: const [Shadow(blurRadius: 6, offset: Offset(0, 2))],
+    );
+  }
 
   void _retry() {
     setState(() {
@@ -289,56 +306,80 @@ class _MapScreenState extends State<MapScreen> {
       cache.lat,
       cache.lon,
     );
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (_) => PinPopup(cache: cache, distanceMeters: meters),
-    );
+    setState(() => _selected = (cache: cache, meters: meters));
+  }
+
+  void _closePopup() {
+    if (_selected == null) return;
+    setState(() => _selected = null);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          FlutterMap(
-            mapController: _mapController,
-            options: MapOptions(
-              initialCenter: _center != null
-                  ? LatLng(_center!.lat, _center!.lon)
-                  : const LatLng(0, 0),
-              initialZoom: 14,
-              onPositionChanged: _onCameraMoved,
-            ),
-            children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.ahobsonsayers.geocache',
-                tileProvider: widget.tileProvider,
+    return PopScope(
+      // Back closes the card first; with no card it leaves the map as before.
+      canPop: _selected == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closePopup();
+      },
+      child: Scaffold(
+        body: Stack(
+          children: [
+            FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: _center != null
+                    ? LatLng(_center!.lat, _center!.lon)
+                    : const LatLng(0, 0),
+                initialZoom: 14,
+                onPositionChanged: _onCameraMoved,
+                onTap: (_, _) => _closePopup(),
               ),
-              MarkerLayer(markers: _markers),
-            ],
-          ),
-          if (!_loaded) const Center(child: CircularProgressIndicator()),
-          if (_locationError != null || _searchError != null)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 24,
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      // The position error comes first: without a fix the map
-                      // cannot centre on the user at all.
-                      Expanded(child: Text(_locationError ?? _searchError!)),
-                      TextButton(onPressed: _retry, child: const Text('Retry')),
-                    ],
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.ahobsonsayers.geocache',
+                  tileProvider: widget.tileProvider,
+                ),
+                MarkerLayer(markers: _markersFor(_caches)),
+              ],
+            ),
+            if (!_loaded) const Center(child: CircularProgressIndicator()),
+            if (_selected != null)
+              Positioned.fill(
+                child: PinPopup(
+                  key: ValueKey('popup-${_selected!.cache.geocode}'),
+                  cache: _selected!.cache,
+                  distanceMeters: _selected!.meters,
+                  onClose: _closePopup,
+                ),
+              ),
+            // After the card: with the map live behind it, a failed search
+            // must still show its message and Retry above the sheet.
+            if (_locationError != null || _searchError != null)
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 24,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        // The position error comes first: without a fix the map
+                        // cannot centre on the user at all.
+                        Expanded(child: Text(_locationError ?? _searchError!)),
+                        TextButton(
+                          onPressed: _retry,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
