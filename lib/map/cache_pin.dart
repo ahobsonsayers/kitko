@@ -44,6 +44,61 @@ const _unknownStyle = CachePinStyle(color: _grey, icon: Icons.help_outline);
 
 CachePinStyle pinStyleFor(int? typeId) => _styles[typeId] ?? _unknownStyle;
 
+/// The type a cluster of caches is coloured by: the most common one, ties
+/// keeping the type that appears first (the API's nearest-first order).
+int? dominantTypeId(Iterable<int?> typeIds) {
+  final counts = <int, int>{};
+  for (final id in typeIds) {
+    if (id != null) counts[id] = (counts[id] ?? 0) + 1;
+  }
+  int? dominant;
+  var best = 0;
+  for (final entry in counts.entries) {
+    if (entry.value > best) {
+      best = entry.value;
+      dominant = entry.key;
+    }
+  }
+  return dominant;
+}
+
+/// A round count bubble for a group of caches, coloured by its dominant type.
+class ClusterPin extends StatelessWidget {
+  const ClusterPin({super.key, required this.count, required this.typeId});
+
+  /// The tap target, a little wider than a cache pin's shape.
+  static const size = 40.0;
+
+  final int count;
+  final int? typeId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: pinStyleFor(typeId).color,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
+      ),
+      child: FittedBox(
+        child: Text(
+          '$count',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A teardrop pin coloured by cache type.
 ///
 /// The tail tip is the bottom-centre of the box, so a marker aligned
@@ -51,18 +106,23 @@ CachePinStyle pinStyleFor(int? typeId) => _styles[typeId] ?? _unknownStyle;
 class CachePin extends StatelessWidget {
   const CachePin({super.key, required this.typeId, this.selected = false});
 
-  static const _tailHeight = 8.0;
+  static const _tailHeight = 6.0;
+
+  /// The visible shape; smaller than the tap box.
+  static const size = 34.0;
+
+  /// The transparent box the shape sits in: the tap target.
+  static const tapSize = 48.0;
+
+  /// The ring that marks the open cache's pin.
+  static const selectedOutline = Color(0xFFE53935);
 
   final int? typeId;
   final bool selected;
 
-  /// The box size, which is also the tap target.
-  static double sizeFor(bool selected) => selected ? 52 : 48;
-
   @override
   Widget build(BuildContext context) {
     final style = pinStyleFor(typeId);
-    final size = sizeFor(selected);
     final body = size - _tailHeight;
     final glyphSize = body * 0.52;
     return SizedBox.square(
@@ -115,13 +175,22 @@ class _PinPainter extends CustomPainter {
     canvas.drawShadow(shape, Colors.black, 3, false);
     canvas.drawPath(tail, Paint()..color = color);
     canvas.drawPath(circle, Paint()..color = color);
-    canvas.drawPath(
-      circle,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = selected ? 3 : 2,
-    );
+    // The selected pin gets a red ring with a thin white seam, so it stands
+    // out from any fill colour (including a red cache type).
+    final outline = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = selected ? CachePin.selectedOutline : Colors.white
+      ..strokeWidth = selected ? 4 : 2;
+    canvas.drawPath(circle, outline);
+    if (selected) {
+      canvas.drawPath(
+        circle,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..color = Colors.white
+          ..strokeWidth = 1.5,
+      );
+    }
   }
 
   @override

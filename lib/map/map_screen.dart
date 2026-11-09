@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -23,6 +24,21 @@ class LocationException implements Exception {
 }
 
 typedef PositionLoader = Future<({double lat, double lon})> Function();
+
+/// A pin marker that still knows its cache: the cluster bubble counts the
+/// types behind it.
+class _CacheMarker extends Marker {
+  const _CacheMarker({
+    required super.point,
+    required super.child,
+    required super.width,
+    required super.height,
+    super.alignment,
+    required this.cache,
+  });
+
+  final Cache cache;
+}
 
 /// Map with a pin for every nearby geocache, premium caches included and
 /// unmarked.
@@ -107,6 +123,14 @@ class _MapScreenState extends State<MapScreen> {
   /// Guards against a slow, earlier search overwriting a newer one: its
   /// pins and its error both belong to a viewport the user has left.
   int _searchSeq = 0;
+
+  /// The cluster layer rebuilds its index whenever this list's identity
+  /// changes, so it only changes with the caches or the selection.
+  List<Marker> _clusterMarkers = const [];
+  Marker? _selectedMarker;
+
+  /// Clusters exist only while quite zoomed out; the default zoom shows pins.
+  static const _clusterMaxZoom = 12;
 
   @override
   void initState() {
@@ -194,6 +218,7 @@ class _MapScreenState extends State<MapScreen> {
       if (!mounted || seq != _searchSeq) return;
       setState(() {
         _caches = caches;
+        _rebuildMarkers();
         _searchError = null;
         _loaded = true;
       });
@@ -244,51 +269,70 @@ class _MapScreenState extends State<MapScreen> {
     _scheduleSearch();
   }
 
-  List<Marker> _markersFor(List<Cache> caches) {
-    final markers = <Marker>[];
-    Cache? selectedCache;
-    for (final c in caches) {
-      if (_isSelected(c)) {
-        selectedCache = c;
-      } else {
-        markers.add(_markerFor(c, selected: false));
-      }
-    }
-    // Drawn last, so the selected pin sits above neighbours at the same spot.
-    if (selectedCache != null) {
-      markers.add(_markerFor(selectedCache, selected: true));
-    }
-    return markers;
+  /// Splits the caches into clusterable pins and the open card's pin, which
+  /// stays out of the clusters so a bubble cannot hide it.
+  void _rebuildMarkers() {
+    final selected = _selected?.cache;
+    _clusterMarkers = [
+      for (final c in _caches)
+        if (c.geocode != selected?.geocode) _markerFor(c, selected: false),
+    ];
+    _selectedMarker = selected == null
+        ? null
+        : _markerFor(selected, selected: true);
   }
 
-  Marker _markerFor(Cache c, {required bool selected}) {
-    final size = CachePin.sizeFor(selected);
-    return Marker(
-      key: ValueKey('pin-${c.geocode}'),
+  _CacheMarker _markerFor(Cache c, {required bool selected}) {
+    return _CacheMarker(
+      cache: c,
       point: LatLng(c.lat, c.lon),
-      width: size,
-      height: size,
+      width: CachePin.tapSize,
+      height: CachePin.tapSize,
       // The tail tip is the bottom of the box, so the box sits above the
       // coordinate and the pin points at it.
       alignment: Alignment.topCenter,
       child: GestureDetector(
+        // One key per pin: the marker itself stays keyless, because the
+        // cluster layer already wraps it in a keyed positioned widget.
+        key: ValueKey(
+          selected ? 'pin-selected-${c.geocode}' : 'pin-${c.geocode}',
+        ),
         behavior: HitTestBehavior.opaque,
         onTap: () => _openPopup(c),
         child: Semantics(
           button: true,
           selected: selected,
           label: '${c.name}, ${c.typeName}',
-          child: CachePin(
-            key: selected ? ValueKey('pin-selected-${c.geocode}') : null,
-            typeId: c.typeId,
-            selected: selected,
+          // The shape is smaller than the tap box: bottom-anchor it so the
+          // tip still points at the coordinate.
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: CachePin(typeId: c.typeId, selected: selected),
           ),
         ),
       ),
     );
   }
 
-  bool _isSelected(Cache c) => _selected?.cache.geocode == c.geocode;
+  /// The bubble for a group of pins: their count, coloured by the type most
+  /// of them share.
+  Widget _clusterBubble(List<Marker> markers) {
+    final caches = markers
+        .whereType<_CacheMarker>()
+        .map((marker) => marker.cache)
+        .toList();
+    return Semantics(
+      button: true,
+      label: '${caches.length} caches',
+      // The count text is already in the label; without this the node reads
+      // "3 caches, 3".
+      excludeSemantics: true,
+      child: ClusterPin(
+        count: caches.length,
+        typeId: dominantTypeId(caches.map((cache) => cache.typeId)),
+      ),
+    );
+  }
 
   void _retry() {
     setState(() {
@@ -323,12 +367,18 @@ class _MapScreenState extends State<MapScreen> {
       cache.lat,
       cache.lon,
     );
-    setState(() => _selected = (cache: cache, meters: meters));
+    setState(() {
+      _selected = (cache: cache, meters: meters);
+      _rebuildMarkers();
+    });
   }
 
   void _closePopup() {
     if (_selected == null) return;
-    setState(() => _selected = null);
+    setState(() {
+      _selected = null;
+      _rebuildMarkers();
+    });
   }
 
   @override
@@ -358,7 +408,29 @@ class _MapScreenState extends State<MapScreen> {
                   userAgentPackageName: 'com.ahobsonsayers.geocache',
                   tileProvider: widget.tileProvider,
                 ),
-                MarkerLayer(markers: _markersFor(_caches)),
+                MarkerClusterLayerWidget(
+                  options: MarkerClusterLayerOptions(
+                    // A cluster covers at most this radius on screen.
+                    maxClusterRadius: 60,
+                    size: const Size.square(ClusterPin.size),
+                    padding: const EdgeInsets.all(50),
+                    maxZoom: 17,
+                    // Clusters exist at this zoom and below.
+                    disableClusteringAtZoom: _clusterMaxZoom,
+                    zoomToBoundsOnClick: true,
+                    spiderfyCluster: false,
+                    showPolygon: false,
+                    centerMarkerOnClick: false,
+                    // The pin keeps its own tap handling and semantics.
+                    markerChildBehavior: true,
+                    markers: _clusterMarkers,
+                    onClusterTap: (_) => _closePopup(),
+                    builder: (_, markers) => _clusterBubble(markers),
+                  ),
+                ),
+                // Above the bubbles: an open card's pin must stay visible.
+                if (_selectedMarker != null)
+                  MarkerLayer(markers: [_selectedMarker!]),
               ],
             ),
             if (!_loaded) const Center(child: CircularProgressIndicator()),

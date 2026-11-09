@@ -4,9 +4,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
+import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:geolocator/geolocator.dart';
@@ -66,6 +68,18 @@ void main() {
   MapController controllerOf(WidgetTester tester) =>
       tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
 
+  /// The markers the cluster layer would draw.
+  List<Marker> clusterMarkersOf(WidgetTester tester) => tester
+      .widget<MarkerClusterLayerWidget>(find.byType(MarkerClusterLayerWidget))
+      .options
+      .markers;
+
+  Future<void> zoomTo(WidgetTester tester, double zoom) async {
+    controllerOf(tester).move(const LatLng(51.45, -2.59), zoom);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+  }
+
   testWidgets('the placeholder centre is neutral, not a real place', (
     tester,
   ) async {
@@ -122,7 +136,7 @@ void main() {
     }
   });
 
-  testWidgets('a pin is a 48dp, tip-anchored marker and grows when selected', (
+  testWidgets('a pin is a 34dp shape in a 48dp tip-anchored tap box', (
     tester,
   ) async {
     await pumpScreen(
@@ -131,20 +145,43 @@ void main() {
       onSessionExpired: () {},
     );
 
-    Marker markerFor(String code) => tester
-        .widget<MarkerLayer>(find.byType(MarkerLayer))
-        .markers
-        .firstWhere((marker) => marker.key == ValueKey('pin-$code'));
+    Marker markerFor(String code) =>
+        clusterMarkersOf(tester)
+            .firstWhere((marker) => marker.child.key == ValueKey('pin-$code'));
 
     expect(markerFor('GC9XKQ1').width, 48);
     expect(markerFor('GC9XKQ1').height, 48);
     expect(markerFor('GC9XKQ1').alignment, Alignment.topCenter);
+    expect(
+      tester.getSize(
+        find.descendant(
+          of: find.byKey(const ValueKey('pin-GC9XKQ1')),
+          matching: find.byType(CachePin),
+        ),
+      ),
+      const Size(34, 34),
+    );
 
     await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
     await tester.pumpAndSettle(const Duration(milliseconds: 300));
 
-    expect(markerFor('GC9XKQ1').width, 52);
-    expect(markerFor('GC9XKQ1').height, 52);
+    // The selected pin moves to its own layer above the clusters; its shape
+    // stays the same size, the red ring marks it.
+    final selected = tester
+        .widget<MarkerLayer>(find.byType(MarkerLayer))
+        .markers
+        .single;
+    expect(selected.width, 48);
+    expect(selected.height, 48);
+    expect(
+      tester.getSize(
+        find.descendant(
+          of: find.byKey(const ValueKey('pin-selected-GC9XKQ1')),
+          matching: find.byType(CachePin),
+        ),
+      ),
+      const Size(34, 34),
+    );
   });
 
   testWidgets('the whole pin box is tappable, not only the glyph', (
@@ -164,7 +201,7 @@ void main() {
     expect(find.text('Riverside Walk'), findsOneWidget);
   });
 
-  testWidgets('the selected pin is drawn last, above its neighbours', (
+  testWidgets('the selected pin is drawn outside the cluster layer', (
     tester,
   ) async {
     await pumpScreen(
@@ -173,15 +210,180 @@ void main() {
       onSessionExpired: () {},
     );
 
-    // The first fixture cache is not last in the list, so selecting it must
-    // move it to the end.
     await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
     await tester.pumpAndSettle(const Duration(milliseconds: 300));
 
-    final markers = tester
-        .widget<MarkerLayer>(find.byType(MarkerLayer))
-        .markers;
-    expect(markers.last.key, const ValueKey('pin-GC9XKQ1'));
+    // The selected cache leaves the cluster list, so no bubble can hide it.
+    expect(
+      clusterMarkersOf(tester).map((marker) => marker.child.key),
+      isNot(contains(const ValueKey('pin-GC9XKQ1'))),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(MarkerLayer),
+        matching: find.byKey(const ValueKey('pin-selected-GC9XKQ1')),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the default zoom keeps close caches as separate pins', (
+    tester,
+  ) async {
+    final body = jsonEncode({
+      'total': 2,
+      'results': [
+        for (final (code, lat) in [('GCNEAR1', 51.45), ('GCNEAR2', 51.451)])
+          {
+            'code': code,
+            'name': code,
+            'geocacheType': 2,
+            'postedCoordinates': {'latitude': lat, 'longitude': -2.59},
+          },
+      ],
+    });
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(body),
+      onSessionExpired: () {},
+    );
+
+    expect(find.byType(ClusterPin), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GCNEAR1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-GCNEAR2')), findsOneWidget);
+
+    // One step above the threshold still keeps them apart.
+    await zoomTo(tester, 13);
+    expect(find.byType(ClusterPin), findsNothing);
+  });
+
+  testWidgets('zoomed out, nearby caches collapse into one counted bubble', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    await zoomTo(tester, 12);
+
+    expect(find.byType(ClusterPin), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(ClusterPin), matching: find.text('3')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsNothing);
+  });
+
+  testWidgets('a bubble is announced once, with its count', (tester) async {
+    final semantics = tester.ensureSemantics();
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await zoomTo(tester, 12);
+
+    expect(find.bySemanticsLabel('3 caches'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('a bubble takes the colour of its most common cache type', (
+    tester,
+  ) async {
+    final body = jsonEncode({
+      'total': 3,
+      'results': [
+        for (final (code, type) in [('GCA', 8), ('GCB', 2), ('GCC', 2)])
+          {
+            'code': code,
+            'name': code,
+            'geocacheType': type,
+            'postedCoordinates': {'latitude': 51.45, 'longitude': -2.59},
+          },
+      ],
+    });
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(body),
+      onSessionExpired: () {},
+    );
+    await zoomTo(tester, 12);
+
+    final box = tester.widget<DecoratedBox>(
+      find.descendant(
+        of: find.byType(ClusterPin),
+        matching: find.byType(DecoratedBox),
+      ),
+    );
+    expect((box.decoration as BoxDecoration).color, pinStyleFor(2).color);
+  });
+
+  testWidgets('tapping a bubble zooms in until the pins separate', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await zoomTo(tester, 12);
+    expect(find.byType(ClusterPin), findsOneWidget);
+
+    await tester.tap(find.byType(ClusterPin));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(controllerOf(tester).camera.zoom, greaterThan(12));
+    expect(find.byType(ClusterPin), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('tapping a bubble closes an open card', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.text('Riverside Walk'), findsOneWidget);
+
+    await zoomTo(tester, 12);
+    // The card's own pin can overlap the bubble, so tap its exposed lower
+    // half rather than the centre.
+    final bubble = tester.getRect(find.byType(ClusterPin));
+    await tester.tapAt(bubble.center + const Offset(0, 14));
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Riverside Walk'), findsNothing);
+  });
+
+  testWidgets('an open card keeps its pin out of the bubble when zoomed out', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    await zoomTo(tester, 12);
+
+    expect(find.text('Riverside Walk'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(ClusterPin), matching: find.text('2')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('empty results render the map with no error', (tester) async {
