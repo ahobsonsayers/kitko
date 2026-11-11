@@ -2,18 +2,32 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_svg/flutter_svg.dart' hide Cache;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_tabler_icons/flutter_tabler_icons.dart';
+import 'package:geocache/api/cache.dart';
 import 'package:geocache/map/cache_pin.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 void main() {
   test('common type ids map to their glyphs', () {
-    expect(pinStyleFor(2).icon, Icons.inventory_2);
-    expect(pinStyleFor(3).icon, Icons.route);
-    expect(pinStyleFor(8).icon, Icons.question_mark);
-    expect(pinStyleFor(6).icon, Icons.event);
-    expect(pinStyleFor(13).icon, Icons.delete_sweep);
-    expect(pinStyleFor(137).icon, Icons.public);
-    expect(pinStyleFor(1858).icon, Icons.sports_esports);
+    expect(pinStyleFor(2).icon, PhosphorIconsFill.cube);
+    expect(pinStyleFor(3).asset, 'assets/icons/multi.svg');
+    expect(pinStyleFor(8).icon, PhosphorIconsFill.question);
+    expect(pinStyleFor(6).icon, PhosphorIconsFill.chatTeardrop);
+    expect(pinStyleFor(13).icon, PhosphorIconsFill.recycle);
+    expect(pinStyleFor(137).icon, PhosphorIconsFill.globeHemisphereWest);
+    expect(pinStyleFor(1858).icon, PhosphorIconsFill.compass);
+    expect(pinStyleFor(453).icon, TablerIcons.circle_letter_m_filled);
+    expect(pinStyleFor(7005).icon, TablerIcons.circle_letter_g_filled);
+  });
+
+  test('every known type has a glyph and a description', () {
+    final fallback = pinStyleFor(null);
+    for (final MapEntry(key: id, value: type) in Cache.types.entries) {
+      expect(pinStyleFor(id), isNot(fallback), reason: 'type $id');
+      expect(type.description, isNotEmpty, reason: 'type $id');
+    }
   });
 
   test('type groups share their colour', () {
@@ -27,7 +41,7 @@ void main() {
 
   test('unknown types share one grey fallback', () {
     final unknown = pinStyleFor(null);
-    expect(unknown.icon, Icons.help_outline);
+    expect(unknown.icon, PhosphorIconsFill.dotsThree);
     expect(unknown.color, const Color(0xFF616161));
     expect(pinStyleFor(999999).icon, unknown.icon);
     expect(pinStyleFor(999999).color, unknown.color);
@@ -70,12 +84,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('multi uses the committed three-cube asset', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Center(child: CachePin(typeId: 3))),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SvgPicture), findsOneWidget);
+  });
+
+  testWidgets('the multi asset decodes as an SVG', (tester) async {
+    final picture = await vg.loadPicture(
+      const SvgAssetLoader('assets/icons/multi.svg'),
+      null,
+    );
+
+    expect(picture.size, const Size(24, 24));
+    picture.picture.dispose();
+  });
+
   testWidgets('a pin shape is 34dp, in a 48dp tap box', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: Center(child: CachePin(typeId: 2))),
     );
 
-    expect(find.byIcon(Icons.inventory_2), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.cube), findsOneWidget);
     expect(tester.getSize(find.byType(CachePin)), const Size(34, 34));
 
     await tester.pumpWidget(
@@ -84,7 +117,7 @@ void main() {
       ),
     );
 
-    expect(find.byIcon(Icons.inventory_2), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.cube), findsOneWidget);
     expect(tester.getSize(find.byType(CachePin)), const Size(34, 34));
   });
 

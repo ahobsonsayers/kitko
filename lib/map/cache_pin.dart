@@ -1,12 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter_tabler_icons/flutter_tabler_icons.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 /// The colour and glyph a cache type is drawn with.
 @immutable
 class CachePinStyle {
-  const CachePinStyle({required this.color, required this.icon});
+  const CachePinStyle.icon({required this.color, required this.icon})
+    : asset = null;
+
+  const CachePinStyle.asset({required this.color, required this.asset})
+    : icon = null;
 
   final Color color;
-  final IconData icon;
+  final IconData? icon;
+  final String? asset;
 }
 
 // Every fill is dark enough for the white glyph to keep 3:1 contrast.
@@ -21,28 +29,69 @@ const _grey = Color(0xFF616161);
 
 /// The cache-type ids are the site's waypoint types.
 const _styles = <int, CachePinStyle>{
-  2: CachePinStyle(color: _green, icon: Icons.inventory_2),
-  3: CachePinStyle(color: _orange, icon: Icons.route),
-  4: CachePinStyle(color: _lightBlue, icon: Icons.visibility),
-  5: CachePinStyle(color: _blue, icon: Icons.mail),
-  6: CachePinStyle(color: _red, icon: Icons.event),
-  8: CachePinStyle(color: _blue, icon: Icons.question_mark),
-  9: CachePinStyle(color: _olive, icon: Icons.pets),
-  11: CachePinStyle(color: _lightBlue, icon: Icons.photo_camera),
-  12: CachePinStyle(color: _grey, icon: Icons.travel_explore),
-  13: CachePinStyle(color: _red, icon: Icons.delete_sweep),
-  137: CachePinStyle(color: _lightBlue, icon: Icons.public),
-  453: CachePinStyle(color: _red, icon: Icons.celebration),
-  1304: CachePinStyle(color: _olive, icon: Icons.explore),
-  1306: CachePinStyle(color: _purple, icon: Icons.science),
-  1853: CachePinStyle(color: _purple, icon: Icons.science),
-  1858: CachePinStyle(color: _blue, icon: Icons.sports_esports),
-  7005: CachePinStyle(color: _red, icon: Icons.stadium),
+  2: CachePinStyle.icon(color: _green, icon: PhosphorIconsFill.cube),
+  3: CachePinStyle.asset(color: _orange, asset: 'assets/icons/multi.svg'),
+  4: CachePinStyle.icon(color: _lightBlue, icon: PhosphorIconsFill.ghost),
+  5: CachePinStyle.icon(color: _blue, icon: PhosphorIconsFill.envelope),
+  6: CachePinStyle.icon(color: _red, icon: PhosphorIconsFill.chatTeardrop),
+  8: CachePinStyle.icon(color: _blue, icon: PhosphorIconsFill.question),
+  9: CachePinStyle.icon(color: _olive, icon: PhosphorIconsFill.pawPrint),
+  11: CachePinStyle.icon(color: _lightBlue, icon: PhosphorIconsFill.webcam),
+  12: CachePinStyle.icon(color: _grey, icon: PhosphorIconsFill.flag),
+  13: CachePinStyle.icon(color: _red, icon: PhosphorIconsFill.recycle),
+  137: CachePinStyle.icon(
+    color: _lightBlue,
+    icon: PhosphorIconsFill.globeHemisphereWest,
+  ),
+  453: CachePinStyle.icon(
+    color: _red,
+    icon: TablerIcons.circle_letter_m_filled,
+  ),
+  1304: CachePinStyle.icon(color: _olive, icon: PhosphorIconsFill.crosshair),
+  1306: CachePinStyle.icon(color: _purple, icon: PhosphorIconsFill.mapPin),
+  1853: CachePinStyle.icon(color: _purple, icon: PhosphorIconsFill.testTube),
+  1858: CachePinStyle.icon(color: _blue, icon: PhosphorIconsFill.compass),
+  7005: CachePinStyle.icon(
+    color: _red,
+    icon: TablerIcons.circle_letter_g_filled,
+  ),
 };
 
-const _unknownStyle = CachePinStyle(color: _grey, icon: Icons.help_outline);
+const _unknownStyle = CachePinStyle.icon(
+  color: _grey,
+  icon: PhosphorIconsFill.dotsThree,
+);
 
 CachePinStyle pinStyleFor(int? typeId) => _styles[typeId] ?? _unknownStyle;
+
+/// The glyph a pin or the detail card draws for a cache type.
+class CacheGlyph extends StatelessWidget {
+  const CacheGlyph({
+    super.key,
+    required this.style,
+    required this.size,
+    this.color = Colors.white,
+  });
+
+  final CachePinStyle style;
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final asset = style.asset;
+    if (asset != null) {
+      return SvgPicture.asset(
+        asset,
+        width: size,
+        height: size,
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+        excludeFromSemantics: true,
+      );
+    }
+    return Icon(style.icon, size: size, color: color);
+  }
+}
 
 /// The type a cluster of caches is coloured by: the most common one, ties
 /// keeping the type that appears first (the API's nearest-first order).
@@ -137,7 +186,7 @@ class CachePin extends StatelessWidget {
           Positioned(
             left: (size - glyphSize) / 2,
             top: (body - glyphSize) / 2,
-            child: Icon(style.icon, size: glyphSize, color: Colors.white),
+            child: CacheGlyph(style: style, size: glyphSize),
           ),
         ],
       ),

@@ -49,6 +49,7 @@ void main() {
     });
     expect(cache.typeName, 'Cache');
     expect(cache.typeId, 999999);
+    expect(cache.typeDescription, isNotEmpty);
   });
 
   test('a missing geocacheType yields no type id', () {

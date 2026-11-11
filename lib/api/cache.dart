@@ -42,30 +42,93 @@ class Cache {
       geocode: rawCode is String ? rawCode : '',
       name: rawName is String ? rawName : '',
       typeId: typeId,
-      typeName: typeNames[typeId] ?? 'Cache',
+      typeName: types[typeId]?.name ?? 'Cache',
       lat: rawLat.toDouble(),
       lon: rawLon.toDouble(),
     );
   }
 
-  /// Groundspeak public waypoint-type ids → display names.
-  static const typeNames = <int, String>{
-    2: 'Traditional Cache',
-    3: 'Multi-cache',
-    4: 'Virtual Cache',
-    5: 'Letterbox Hybrid',
-    6: 'Event Cache',
-    8: 'Unknown (Mystery)',
-    9: 'Project APE Cache',
-    11: 'Webcam Cache',
-    12: 'Locationless (Reverse)',
-    13: 'Cache In Trash Out Event',
-    137: 'Earthcache',
-    453: 'Mega-Event',
-    1304: 'GPS Adventures Exhibit',
-    1306: 'Adventure Lab',
-    1853: 'Lab Cache',
-    1858: 'Wherigo Cache',
-    7005: 'Giga-Event',
+  /// Groundspeak public waypoint-type ids → display name and a one-line
+  /// summary in our own words, from the site's cache-type guide.
+  static const types = <int, ({String name, String description})>{
+    2: (
+      name: 'Traditional Cache',
+      description: 'A hidden container at the posted coordinates, with a logbook inside.',
+    ),
+    3: (
+      name: 'Multi-cache',
+      description: 'A route through two or more stages before reaching the final container.',
+    ),
+    4: (
+      name: 'Virtual Cache',
+      description:
+          'Visit a place and complete a task or answer a question to log it.',
+    ),
+    5: (
+      name: 'Letterbox Hybrid',
+      description:
+          'A hybrid that uses clues and usually carries a stamp for visitors.',
+    ),
+    6: (
+      name: 'Event Cache',
+      description: 'A meet-up at a set time and place; you log attendance, not a container.',
+    ),
+    8: (
+      name: 'Unknown (Mystery)',
+      description: 'A puzzle or hidden information leads to the real coordinates or final.',
+    ),
+    9: (
+      name: 'Project APE Cache',
+      description:
+          'A rare legacy cache from the 2001 Planet of the Apes promotion.',
+    ),
+    11: (
+      name: 'Webcam Cache',
+      description: 'Stand in view of a public webcam and use its image as your log proof.',
+    ),
+    12: (
+      name: 'Locationless (Reverse)',
+      description: 'Find and photograph a specified kind of object, then report where it is.',
+    ),
+    13: (
+      name: 'Cache In Trash Out Event',
+      description:
+          'An outdoor clean-up event that improves the places we cache in.',
+    ),
+    137: (
+      name: 'Earthcache',
+      description: 'A geological site where observation answers the logging questions; no container.',
+    ),
+    453: (
+      name: 'Mega-Event',
+      description: 'A large event with at least 500 attendees, often with several days of activities.',
+    ),
+    1304: (
+      name: 'GPS Adventures Exhibit',
+      description: 'A travelling maze exhibit that teaches GPS and geocaching through play.',
+    ),
+    1306: (
+      name: 'Adventure Lab',
+      description: 'A location-based tour: visit places, answer questions, and collect the stages.',
+    ),
+    1853: (
+      name: 'Lab Cache',
+      description: 'A location-based lab cache; visit the spots and answer the questions.',
+    ),
+    1858: (
+      name: 'Wherigo Cache',
+      description:
+          'A GPS-driven adventure played with a cartridge in a Wherigo app.',
+    ),
+    7005: (
+      name: 'Giga-Event',
+      description: 'An enormous event with at least 5,000 attendees, usually drawing a global crowd.',
+    ),
   };
+
+  static const _unknownDescription =
+      'A cache whose type is not recognised by this app.';
+
+  String get typeDescription =>
+      types[typeId]?.description ?? _unknownDescription;
 }

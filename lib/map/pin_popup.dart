@@ -168,7 +168,11 @@ class _PinPopupState extends State<PinPopup>
                 children: [
                   Row(
                     children: [
-                      Icon(typeStyle.icon, size: 18, color: typeStyle.color),
+                      CacheGlyph(
+                        style: typeStyle,
+                        size: 18,
+                        color: typeStyle.color,
+                      ),
                       const SizedBox(width: 6),
                       Flexible(child: Text(widget.cache.typeName)),
                     ],
@@ -188,6 +192,11 @@ class _PinPopupState extends State<PinPopup>
               ),
             if (_expanded) ...[
               const Divider(height: 24),
+              _TypeDetail(
+                style: typeStyle,
+                name: widget.cache.typeName,
+                description: widget.cache.typeDescription,
+              ),
               _DetailRow(label: 'Code', value: widget.cache.geocode),
               _DetailRow(label: 'Coordinates', value: _coordinates),
               const SizedBox(height: 24),
@@ -215,6 +224,49 @@ class _DragHandle extends StatelessWidget {
             borderRadius: BorderRadius.all(Radius.circular(2)),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _TypeDetail extends StatelessWidget {
+  const _TypeDetail({
+    required this.style,
+    required this.name,
+    required this.description,
+  });
+
+  final CachePinStyle style;
+  final String name;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Type', style: theme.textTheme.labelMedium),
+          const SizedBox(height: 2),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CacheGlyph(style: style, size: 18, color: style.color),
+              const SizedBox(width: 6),
+              Expanded(child: Text(name, style: theme.textTheme.bodyLarge)),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            description,
+            key: const ValueKey('type-description'),
+            style: theme.textTheme.bodyMedium,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }

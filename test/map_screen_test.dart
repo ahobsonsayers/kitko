@@ -6,12 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
@@ -120,9 +122,9 @@ void main() {
     );
 
     const expected = {
-      'GC9XKQ1': Icons.inventory_2,
-      'GC8MQR7J': Icons.question_mark,
-      'GC7T4PZ': Icons.event,
+      'GC9XKQ1': PhosphorIconsFill.cube,
+      'GC8MQR7J': PhosphorIconsFill.question,
+      'GC7T4PZ': PhosphorIconsFill.chatTeardrop,
     };
     for (final MapEntry(key: code, value: icon) in expected.entries) {
       expect(
@@ -654,7 +656,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(PinPopup),
-        matching: find.byIcon(Icons.inventory_2),
+        matching: find.byIcon(PhosphorIconsFill.cube),
       ),
       findsOneWidget,
     );
@@ -734,6 +736,12 @@ void main() {
       await tester.tap(find.text('More details'));
       await tester.pumpAndSettle();
 
+      expect(find.text('Type'), findsOneWidget);
+      expect(find.text(Cache.types[2]!.description), findsOneWidget);
+      final description = tester.widget<Text>(
+        find.byKey(const ValueKey('type-description')),
+      );
+      expect(description.maxLines, 2);
       expect(find.text('Code'), findsOneWidget);
       expect(find.text('GC9XKQ1'), findsOneWidget);
       expect(find.text('Coordinates'), findsOneWidget);
