@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -131,6 +132,40 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Clusters exist only while quite zoomed out; the default zoom shows pins.
   static const _clusterMaxZoom = 12;
+
+  /// Two-finger gestures are handled here: Flutter's scale recogniser waits
+  /// for an 18 px or 5% movement, which reads as a dead zone. One-finger drag,
+  /// fling and double-tap zoom stay with flutter_map.
+  static const _mapInteractions = InteractionOptions(
+    flags:
+        InteractiveFlag.all &
+        ~InteractiveFlag.pinchZoom &
+        ~InteractiveFlag.pinchMove &
+        ~InteractiveFlag.rotate,
+  );
+
+  /// Twist that starts rotating, in degrees.
+  static const _pinchRotateStart = 5.0;
+
+  /// Span or centroid movement before zoom and pan start, in logical pixels.
+  /// The slop is discarded when a channel starts, so the map does not jump.
+  static const _pinchSlop = 8.0;
+
+  final Map<int, Offset> _fingers = {};
+  double? _pinchStartSpan;
+  double? _pinchStartAngle;
+  double? _pinchStartZoom;
+  double? _pinchStartRotation;
+  Offset? _pinchStartCentroid;
+  LatLng? _pinchAnchor;
+  bool _pinchStarted = false;
+  bool _pinchZooms = false;
+  bool _pinchRotates = false;
+  double _pinchLastTurn = 0;
+
+  /// Consecutive updates where the line turned further: a pan leaves the line
+  /// parallel once both fingers catch up, a twist keeps turning it.
+  int _pinchTurnSteps = 0;
 
   @override
   void initState() {
@@ -269,6 +304,168 @@ class _MapScreenState extends State<MapScreen> {
     _scheduleSearch();
   }
 
+  void _onPointerDown(PointerDownEvent event, LatLng _) {
+    _fingers[event.pointer] = event.localPosition;
+    if (_fingers.length == 2) _startPinch();
+  }
+
+  void _onPointerMove(PointerMoveEvent event, LatLng _) {
+    if (!_fingers.containsKey(event.pointer)) return;
+    _fingers[event.pointer] = event.localPosition;
+    if (_fingers.length == 2) _updatePinch();
+  }
+
+  void _onPointerUp(PointerUpEvent event, LatLng _) =>
+      _removeFinger(event.pointer);
+
+  void _onPointerCancel(PointerCancelEvent event, LatLng _) =>
+      _removeFinger(event.pointer);
+
+  void _removeFinger(int pointer) {
+    _fingers.remove(pointer);
+    if (_fingers.length == 2) {
+      _startPinch();
+    } else {
+      _stopPinch();
+    }
+  }
+
+  void _startPinch() {
+    final camera = _mapController.camera;
+    if (camera.size.width <= 0 || camera.size.height <= 0) return;
+    final points = _fingers.values.toList();
+    final line = points[1] - points[0];
+    if (line.distance < 1) {
+      _stopPinch();
+      return;
+    }
+    final span = line.distance;
+    final angle = math.atan2(line.dy, line.dx);
+    _capturePinch(span, angle, (points[0] + points[1]) / 2);
+    _pinchStarted = false;
+    _pinchZooms = false;
+    _pinchRotates = false;
+  }
+
+  void _stopPinch() {
+    _pinchStartSpan = null;
+    _pinchStartAngle = null;
+    _pinchStartCentroid = null;
+    _pinchAnchor = null;
+    _pinchStarted = false;
+    _pinchZooms = false;
+    _pinchRotates = false;
+  }
+
+  void _capturePinch(double span, double angle, Offset centroid) {
+    final camera = _mapController.camera;
+    _pinchStartSpan = span;
+    _pinchStartAngle = angle;
+    _pinchStartZoom = camera.zoom;
+    _pinchStartRotation = camera.rotation;
+    _pinchStartCentroid = centroid;
+    _pinchAnchor = camera.offsetToCrs(centroid);
+    _pinchLastTurn = 0;
+    _pinchTurnSteps = 0;
+  }
+
+  void _rebasePinch(
+    double span,
+    double angle,
+    Offset centroid, {
+    required bool zooms,
+    required bool rotates,
+  }) {
+    _capturePinch(span, angle, centroid);
+    _pinchStarted = true;
+    _pinchZooms = zooms;
+    _pinchRotates = rotates;
+  }
+
+  void _updatePinch() {
+    final startSpan = _pinchStartSpan;
+    final startAngle = _pinchStartAngle;
+    if (startSpan == null || startAngle == null) return;
+    final points = _fingers.values.toList();
+    final line = points[1] - points[0];
+    final span = line.distance;
+    if (span == 0) return;
+    final angle = math.atan2(line.dy, line.dx);
+    final centroid = (points[0] + points[1]) / 2;
+    final turn = _angleDelta(angle - startAngle);
+    final sameDirection =
+        _pinchLastTurn == 0 || turn.sign == _pinchLastTurn.sign;
+    _pinchTurnSteps = turn.abs() > _pinchLastTurn.abs() && sameDirection
+        ? _pinchTurnSteps + 1
+        : 0;
+    _pinchLastTurn = turn;
+
+    if (!_pinchStarted) {
+      final turning =
+          _pinchTurnSteps >= 2 &&
+          turn.abs() * 180 / math.pi >= _pinchRotateStart - 1e-9;
+      final spanMoved = (span - startSpan).abs() >= _pinchSlop;
+      final panMoved = (centroid - _pinchStartCentroid!).distance >= _pinchSlop;
+      if (!turning && !spanMoved && !panMoved) return;
+      _rebasePinch(
+        span,
+        angle,
+        centroid,
+        zooms: spanMoved && !turning,
+        rotates: turning,
+      );
+      if (turning) return;
+    }
+
+    var scale = span / _pinchStartSpan!;
+    var turned = _angleDelta(angle - _pinchStartAngle!);
+
+    if (!_pinchZooms && (span - _pinchStartSpan!).abs() >= _pinchSlop) {
+      // A late zoom drops its own slop instead of applying it as a jump.
+      _pinchStartSpan = span;
+      _pinchZooms = true;
+    }
+    if (!_pinchRotates &&
+        !_pinchZooms &&
+        _pinchTurnSteps >= 2 &&
+        turned.abs() * 180 / math.pi >= _pinchRotateStart - 1e-9) {
+      // A late rotation drops its own slop instead of applying it as a jump.
+      _pinchStartAngle = angle;
+      _pinchLastTurn = 0;
+      _pinchTurnSteps = 0;
+      _pinchRotates = true;
+    }
+    scale = span / _pinchStartSpan!;
+    turned = _angleDelta(angle - _pinchStartAngle!);
+
+    final camera = _mapController.camera;
+    final zoom = _pinchZooms
+        ? camera.clampZoom(_pinchStartZoom! + math.log(scale) / math.ln2)
+        : _pinchStartZoom!;
+    final rotation =
+        _pinchStartRotation! + (_pinchRotates ? turned * 180 / math.pi : 0);
+    // Keep the point grabbed at the start under the fingers as they move.
+    final fromCenter = centroid - camera.nonRotatedSize.center(Offset.zero);
+    final center = camera.unprojectAtZoom(
+      camera.projectAtZoom(_pinchAnchor!, zoom) -
+          _rotate(fromCenter, rotation * math.pi / 180),
+      zoom,
+    );
+    _mapController.moveAndRotate(center, zoom, rotation);
+  }
+
+  double _angleDelta(double radians) =>
+      (radians + math.pi) % (2 * math.pi) - math.pi;
+
+  Offset _rotate(Offset offset, double radians) {
+    final cos = math.cos(radians);
+    final sin = math.sin(radians);
+    return Offset(
+      cos * offset.dx + sin * offset.dy,
+      cos * offset.dy - sin * offset.dx,
+    );
+  }
+
   /// Splits the caches into clusterable pins and the open card's pin, which
   /// stays out of the clusters so a bubble cannot hide it.
   void _rebuildMarkers() {
@@ -399,7 +596,12 @@ class _MapScreenState extends State<MapScreen> {
                     ? LatLng(_center!.lat, _center!.lon)
                     : const LatLng(0, 0),
                 initialZoom: 14,
+                interactionOptions: _mapInteractions,
                 onPositionChanged: _onCameraMoved,
+                onPointerDown: _onPointerDown,
+                onPointerMove: _onPointerMove,
+                onPointerUp: _onPointerUp,
+                onPointerCancel: _onPointerCancel,
                 onTap: (_, _) => _closePopup(),
               ),
               children: [

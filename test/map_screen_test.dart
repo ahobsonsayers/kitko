@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -80,6 +81,47 @@ void main() {
     controllerOf(tester).move(const LatLng(51.45, -2.59), zoom);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 1));
+  }
+
+  /// A point [distance] from [center] at [degrees] around it.
+  Offset polar(Offset center, double distance, double degrees) {
+    final radians = degrees * math.pi / 180;
+    return center +
+        Offset(math.cos(radians) * distance, math.sin(radians) * distance);
+  }
+
+  /// Two fingers [distance] either side of [center], as a live gesture.
+  Future<({TestGesture first, TestGesture second})> startPinch(
+    WidgetTester tester,
+    Offset center,
+    double distance,
+  ) async {
+    final first = await tester.startGesture(polar(center, distance, 0));
+    final second = await tester.startGesture(polar(center, distance, 180));
+    await tester.pump();
+    return (first: first, second: second);
+  }
+
+  /// Moves the pair around [center], [distance] out and turned by [degrees].
+  Future<void> movePinch(
+    WidgetTester tester,
+    ({TestGesture first, TestGesture second}) fingers,
+    Offset center,
+    double distance,
+    double degrees,
+  ) async {
+    await fingers.first.moveTo(polar(center, distance, degrees));
+    await fingers.second.moveTo(polar(center, distance, 180 + degrees));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+
+  Future<void> endPinch(
+    WidgetTester tester,
+    ({TestGesture first, TestGesture second}) fingers,
+  ) async {
+    await fingers.first.up();
+    await fingers.second.up();
+    await tester.pump(const Duration(milliseconds: 400));
   }
 
   testWidgets('the placeholder centre is neutral, not a real place', (
@@ -1056,4 +1098,267 @@ void main() {
     // One search for the whole gesture, not one per camera change.
     expect(searchRequests(requests).length, before + 1);
   });
+
+  testWidgets('a pinch with a wobble zooms without rotating', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+
+    final fingers = await startPinch(tester, center, 50);
+    const angles = [2.0, -6.0, 6.0, -6.0, 0.0];
+    for (var i = 0; i < angles.length; i++) {
+      await movePinch(tester, fingers, center, 50 + 8.0 * (i + 1), angles[i]);
+    }
+    await endPinch(tester, fingers);
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.zoom, greaterThan(14));
+    expect(camera.rotation, closeTo(0, 1e-9));
+  });
+
+  testWidgets('a pinch locks rotation out for the rest of the gesture', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+
+    // A small pinch first: zoom wins the gesture.
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center, 50 + 7.5 * i / 5, 0);
+    }
+
+    // Twisting the same fingers afterwards must not rotate.
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center, 57.5, 25 * i / 5);
+    }
+    await endPinch(tester, fingers);
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.zoom, greaterThan(14));
+    expect(camera.rotation, closeTo(0, 1e-9));
+  });
+
+  testWidgets('a 10 px pinch zooms after the slop without a jump', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center, 50 + 1.0 * i, 0);
+    }
+    await endPinch(tester, fingers);
+
+    final zoom = controllerOf(tester).camera.zoom;
+    expect(zoom, greaterThan(14));
+    expect(zoom, lessThan(14.05));
+  });
+
+  testWidgets('two fingers pan the map', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final before = controllerOf(tester).camera.center;
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center + Offset(0, 4.0 * i), 50, 0);
+    }
+    await endPinch(tester, fingers);
+
+    expect(controllerOf(tester).camera.center, isNot(before));
+  });
+
+  testWidgets('a fast two-finger pan does not rotate or slide', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final grabbed = controllerOf(tester).camera.screenOffsetToLatLng(center);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center + Offset(0, 10.0 * i), 50, 0);
+    }
+    await endPinch(tester, fingers);
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.rotation, 0);
+    final screen = camera.latLngToScreenOffset(grabbed);
+    expect(screen.dx, closeTo(center.dx, 1));
+    expect(screen.dy, closeTo(center.dy + 40, 1));
+  });
+
+  testWidgets('a pan whose fingers move one at a time does not rotate', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      final moved = center + Offset(0, 10.0 * i);
+      await fingers.first.moveTo(polar(moved, 50, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(controllerOf(tester).camera.rotation, 0);
+      await fingers.second.moveTo(polar(moved, 50, 180));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(controllerOf(tester).camera.rotation, 0);
+    }
+    await endPinch(tester, fingers);
+  });
+
+  testWidgets('a fast twist rotates', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final grabbed = controllerOf(tester).camera.screenOffsetToLatLng(center);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center, 50, 5.0 * i);
+    }
+    await endPinch(tester, fingers);
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.rotation, closeTo(20, 1));
+    final screen = camera.latLngToScreenOffset(grabbed);
+    expect(screen.dx, closeTo(center.dx, 1));
+    expect(screen.dy, closeTo(center.dy, 1));
+  });
+
+  testWidgets('a twist with one planted finger rotates', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await fingers.second.moveTo(polar(center, 50, 180 + 3.0 * i));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await endPinch(tester, fingers);
+
+    expect(controllerOf(tester).camera.rotation.abs(), greaterThan(0));
+  });
+
+  testWidgets('a twist with an accidental zoom still rotates', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center, 48, 2.0 * i);
+    }
+    await endPinch(tester, fingers);
+
+    expect(controllerOf(tester).camera.rotation.abs(), greaterThan(0));
+  });
+
+  testWidgets('rotation starts without a jump after a pan', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+
+    // A pan first: it starts at the slop and does not turn the line.
+    await movePinch(tester, fingers, center + const Offset(0, 12), 50, 0);
+
+    var last = controllerOf(tester).camera.rotation;
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(
+        tester,
+        fingers,
+        center + const Offset(0, 12),
+        50,
+        2.0 * i,
+      );
+      final rotation = controllerOf(tester).camera.rotation;
+      expect((rotation - last).abs(), lessThan(3));
+      last = rotation;
+    }
+    await endPinch(tester, fingers);
+  });
+
+  testWidgets('zoom starts without a jump after a twist', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center, 50, 2.0 * i);
+    }
+
+    var last = controllerOf(tester).camera.zoom;
+    for (var i = 1; i <= 6; i++) {
+      await movePinch(tester, fingers, center, 50 + 1.0 * i, 10);
+      final zoom = controllerOf(tester).camera.zoom;
+      expect((zoom - last).abs(), lessThan(0.05));
+      last = zoom;
+    }
+    await endPinch(tester, fingers);
+  });
+
+  testWidgets(
+    'a deliberate twist rotates, and the same gesture can still zoom',
+    (tester) async {
+      await pumpScreen(
+        tester,
+        client: await clientWith(fixtureRaw),
+        onSessionExpired: () {},
+      );
+      final center = const Offset(600, 450);
+      final grabbed = controllerOf(tester).camera.screenOffsetToLatLng(center);
+      final fingers = await startPinch(tester, center, 50);
+
+      // A twist must rotate.
+      for (var i = 1; i <= 5; i++) {
+        await movePinch(tester, fingers, center, 50, 10 * i / 5);
+      }
+
+      // The same gesture still zooms once rotating.
+      for (var i = 1; i <= 5; i++) {
+        await movePinch(tester, fingers, center, 50 + 15 * i / 5, 10);
+      }
+      await endPinch(tester, fingers);
+
+      final camera = controllerOf(tester).camera;
+      expect(camera.rotation.abs(), greaterThan(0));
+      expect(camera.zoom, greaterThan(14));
+      final screen = camera.latLngToScreenOffset(grabbed);
+      expect(screen.dx, closeTo(center.dx, 2));
+      expect(screen.dy, closeTo(center.dy, 2));
+    },
+  );
 }
