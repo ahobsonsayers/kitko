@@ -4,7 +4,7 @@ import '../api/cache.dart';
 import 'cache_pin.dart';
 
 /// A non-modal card over the map: a small peek when a pin is tapped, which
-/// swipes up (or uses "More details") to the full height of the body.
+/// swipes up (or uses the header button) to the full height of the body.
 ///
 /// The card is not a route: the map stays live, and the screen decides when
 /// the card goes away through [onClose].
@@ -27,6 +27,14 @@ class PinPopup extends StatefulWidget {
 class _PinPopupState extends State<PinPopup>
     with SingleTickerProviderStateMixin {
   static const _maxSize = 0.92;
+  static const _slide = Duration(milliseconds: 250);
+
+  /// Finger travel below this is a tap, not a drag.
+  static const _dragSlop = 8.0;
+
+  /// Share of the body a downward drag needs before the card leaves full
+  /// height.
+  static const _collapseDrop = 0.05;
 
   final DraggableScrollableController _sheet = DraggableScrollableController();
   late final AnimationController _entrance;
@@ -39,8 +47,20 @@ class _PinPopupState extends State<PinPopup>
   );
 
   /// Built only when expanded: at the peek the rows would be off-screen but
-  /// still in the tree.
-  bool _expanded = false;
+  /// still in the tree. A notifier, not setState, because rebuilding the sheet
+  /// replaces its extent and leaves a running animation that cannot be cancelled.
+  final ValueNotifier<bool> _expanded = ValueNotifier(false);
+
+  double _peek = 0.2;
+
+  /// The extent at the last change: comparing it tells an upward drag from a
+  /// downward one when the finger lifts.
+  double _lastExtent = 0;
+  bool _draggingUp = false;
+
+  /// Finger travel since touch-down, so a tap is not read as a drag.
+  double _dragMoved = 0;
+  double _downY = 0;
 
   @override
   void initState() {
@@ -53,6 +73,7 @@ class _PinPopupState extends State<PinPopup>
 
   @override
   void dispose() {
+    _expanded.dispose();
     _entranceCurve.dispose();
     _entrance.dispose();
     _sheet.dispose();
@@ -72,6 +93,10 @@ class _PinPopupState extends State<PinPopup>
 
   /// Closing rebuilds the parent, which must not happen mid-layout.
   bool _onSheetChanged(DraggableScrollableNotification notification) {
+    if ((notification.extent - _lastExtent).abs() > 1e-6) {
+      _draggingUp = notification.extent > _lastExtent;
+      _lastExtent = notification.extent;
+    }
     if (notification.extent <= notification.minExtent + 0.001) {
       WidgetsBinding.instance.addPostFrameCallback((_) => widget.onClose());
       return true;
@@ -79,42 +104,111 @@ class _PinPopupState extends State<PinPopup>
     final expanded =
         notification.extent >
         (notification.minExtent + notification.maxExtent) / 2;
-    if (expanded != _expanded) setState(() => _expanded = expanded);
+    if (expanded != _expanded.value) _expanded.value = expanded;
     return false;
   }
 
-  void _expand() {
+  /// Rests the card where the finger left it: above the peek, an upward move
+  /// always means the details, however short.
+  void _settle() {
+    if (!_sheet.isAttached || _dragMoved < _dragSlop) return;
     _sheet.animateTo(
-      _maxSize,
-      duration: const Duration(milliseconds: 250),
+      _restingStop(_sheet.size),
+      duration: _slide,
       curve: Curves.easeOutCubic,
     );
+  }
+
+  double _restingStop(double size) {
+    if (_draggingUp && size > _peek) return _maxSize;
+    if (size >= _maxSize - _collapseDrop) return _maxSize;
+    if (size >= _peek / 2) return _peek;
+    return 0;
+  }
+
+  void _expand() {
+    _sheet.animateTo(_maxSize, duration: _slide, curve: Curves.easeOutCubic);
+  }
+
+  void _collapse() {
+    _sheet.animateTo(_peek, duration: _slide, curve: Curves.easeOutCubic);
+  }
+
+  /// The height of the peek's rows, measured with the font that will render
+  /// them: a fixed height under-sizes the card as soon as text wraps.
+  double _peekHeight(BuildContext context, double width) {
+    final theme = Theme.of(context);
+    final titleStyle = theme.textTheme.titleLarge ?? const TextStyle();
+    final bodyStyle = theme.textTheme.bodyMedium ?? const TextStyle();
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+
+    double textHeight(
+      String text,
+      TextStyle style,
+      double maxWidth, [
+      int? maxLines,
+    ]) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        maxLines: maxLines,
+        textDirection: direction,
+        textScaler: scaler,
+      )..layout(maxWidth: maxWidth);
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    // The title shares its row with two icon buttons and loses the row's
+    // padding; the type row carries the glyph and its gap.
+    final title = textHeight(widget.cache.name, titleStyle, width - 116, 2);
+    final type = textHeight(widget.cache.typeName, bodyStyle, width - 56);
+    final distance = textHeight(_distanceText, bodyStyle, width - 32);
+    // The title's top padding makes its row, unless the icon buttons are taller.
+    final row = title + 8 > 48 ? title + 8 : 48;
+    // Handle 16 and bottom room 8 sit outside the rows.
+    return 24 + row + type + distance;
   }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 176 dp of content plus the bottom system inset, which the sheet's
-        // own SafeArea would otherwise take out of the peek.
-        final peekPixels = 176 + MediaQuery.viewPaddingOf(context).bottom;
-        final peek = (peekPixels / constraints.maxHeight).clamp(0.18, 0.4);
+        final peekPixels =
+            _peekHeight(context, constraints.maxWidth) +
+            MediaQuery.viewPaddingOf(context).bottom;
+        final peek = (peekPixels / constraints.maxHeight).clamp(0.08, 0.4);
+        _peek = peek;
         return SlideTransition(
           position: Tween(
             begin: Offset(0, peek),
             end: Offset.zero,
           ).animate(_entranceCurve),
-          child: NotificationListener<DraggableScrollableNotification>(
-            onNotification: _onSheetChanged,
-            child: DraggableScrollableSheet(
-              controller: _sheet,
-              expand: true,
-              minChildSize: 0,
-              initialChildSize: peek,
-              maxChildSize: _maxSize,
-              snap: true,
-              snapSizes: [peek],
-              builder: _buildSheet,
+          child: Listener(
+            onPointerDown: (event) {
+              _downY = event.position.dy;
+              _dragMoved = 0;
+              _draggingUp = false;
+              _lastExtent = _sheet.isAttached ? _sheet.size : 0;
+            },
+            onPointerMove: (event) {
+              final moved = (event.position.dy - _downY).abs();
+              if (moved > _dragMoved) _dragMoved = moved;
+            },
+            onPointerUp: (_) => _settle(),
+            onPointerCancel: (_) => _settle(),
+            child: NotificationListener<DraggableScrollableNotification>(
+              onNotification: _onSheetChanged,
+              child: DraggableScrollableSheet(
+                controller: _sheet,
+                expand: true,
+                minChildSize: 0,
+                initialChildSize: peek,
+                maxChildSize: _maxSize,
+                snap: false,
+                builder: _buildSheet,
+              ),
             ),
           ),
         );
@@ -132,76 +226,79 @@ class _PinPopupState extends State<PinPopup>
       clipBehavior: Clip.antiAlias,
       child: SafeArea(
         top: false,
-        child: ListView(
-          controller: scrollController,
-          padding: EdgeInsets.zero,
-          children: [
-            const _DragHandle(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        widget.cache.name,
-                        style: theme.textTheme.titleLarge,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _expanded,
+          builder: (context, expanded, _) => ListView(
+            controller: scrollController,
+            padding: EdgeInsets.zero,
+            children: [
+              const _DragHandle(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          widget.cache.name,
+                          style: theme.textTheme.titleLarge,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: widget.onClose,
-                    tooltip: 'Close',
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      CacheGlyph(
-                        style: typeStyle,
-                        size: 18,
-                        color: typeStyle.color,
+                    IconButton(
+                      onPressed: expanded ? _collapse : _expand,
+                      tooltip: expanded ? 'Collapse' : 'Expand',
+                      icon: Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_down
+                            : Icons.keyboard_arrow_up,
                       ),
-                      const SizedBox(width: 6),
-                      Flexible(child: Text(widget.cache.typeName)),
-                    ],
-                  ),
-                  Text(_distanceText),
-                ],
-              ),
-            ),
-            if (!_expanded)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: TextButton.icon(
-                  onPressed: _expand,
-                  icon: const Icon(Icons.keyboard_arrow_up),
-                  label: const Text('More details'),
+                    ),
+                    IconButton(
+                      onPressed: widget.onClose,
+                      tooltip: 'Close',
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
                 ),
               ),
-            if (_expanded) ...[
-              const Divider(height: 24),
-              _TypeDetail(
-                style: typeStyle,
-                name: widget.cache.typeName,
-                description: widget.cache.typeDescription,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        CacheGlyph(
+                          style: typeStyle,
+                          size: 18,
+                          color: typeStyle.color,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(child: Text(widget.cache.typeName)),
+                      ],
+                    ),
+                    Text(_distanceText),
+                  ],
+                ),
               ),
-              _DetailRow(label: 'Code', value: widget.cache.geocode),
-              _DetailRow(label: 'Coordinates', value: _coordinates),
-              const SizedBox(height: 24),
+              if (expanded) ...[
+                const Divider(height: 24),
+                _TypeDetail(
+                  style: typeStyle,
+                  name: widget.cache.typeName,
+                  description: widget.cache.typeDescription,
+                ),
+                _DetailRow(label: 'Code', value: widget.cache.geocode),
+                _DetailRow(label: 'Coordinates', value: _coordinates),
+                const SizedBox(height: 24),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

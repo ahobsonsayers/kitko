@@ -765,32 +765,56 @@ void main() {
     expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsNothing);
   });
 
-  testWidgets(
-    'More details expands the card to show the code and coordinates',
-    (tester) async {
-      await pumpScreen(
-        tester,
-        client: await clientWith(fixtureRaw),
-        onSessionExpired: () {},
-      );
-      await openFirstPin(tester);
+  testWidgets('the expand button shows the code and coordinates', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
 
-      await tester.tap(find.text('More details'));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Expand'));
+    await tester.pumpAndSettle();
 
-      expect(find.text('Type'), findsOneWidget);
-      expect(find.text(Cache.types[2]!.description), findsOneWidget);
-      final description = tester.widget<Text>(
-        find.byKey(const ValueKey('type-description')),
-      );
-      expect(description.maxLines, 2);
-      expect(find.text('Code'), findsOneWidget);
-      expect(find.text('GC9XKQ1'), findsOneWidget);
-      expect(find.text('Coordinates'), findsOneWidget);
-      expect(find.text('51.45451, -2.58791'), findsOneWidget);
-      expect(find.text('More details'), findsNothing);
-    },
-  );
+    expect(find.text('Type'), findsOneWidget);
+    expect(find.text(Cache.types[2]!.description), findsOneWidget);
+    final description = tester.widget<Text>(
+      find.byKey(const ValueKey('type-description')),
+    );
+    expect(description.maxLines, 2);
+    expect(find.text('Code'), findsOneWidget);
+    expect(find.text('GC9XKQ1'), findsOneWidget);
+    expect(find.text('Coordinates'), findsOneWidget);
+    expect(find.text('51.45451, -2.58791'), findsOneWidget);
+    expect(find.byTooltip('Expand'), findsNothing);
+    expect(find.byTooltip('Collapse'), findsOneWidget);
+  });
+
+  testWidgets('a short stepwise swipe up expands the card over the map', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Riverside Walk')),
+    );
+    for (var moved = 0.0; moved < 150; moved += 10) {
+      await gesture.moveBy(const Offset(0, -10));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Code'), findsOneWidget);
+    expect(find.text('Riverside Walk'), findsOneWidget);
+  });
 
   testWidgets('dragging the card up expands it', (tester) async {
     await pumpScreen(
