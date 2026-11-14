@@ -11,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
 import 'cache_pin.dart';
+import 'map_compass.dart';
 import 'pin_popup.dart';
 
 /// Thrown by the position loader when the device position is unavailable
@@ -636,6 +637,14 @@ class _MapScreenState extends State<MapScreen> {
               ],
             ),
             if (!_loaded) const Center(child: CircularProgressIndicator()),
+            Positioned(
+              top: 0,
+              right: 0,
+              child: SafeArea(
+                minimum: const EdgeInsets.only(top: 12, right: 12),
+                child: MapCompass(controller: _mapController),
+              ),
+            ),
             if (_selected != null)
               Positioned.fill(
                 child: PinPopup(

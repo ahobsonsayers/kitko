@@ -1385,4 +1385,38 @@ void main() {
       expect(screen.dy, closeTo(center.dy, 2));
     },
   );
+
+  testWidgets('the compass sits at the top right of the map', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    final screen = tester.getSize(find.byType(Scaffold));
+    final compass = find.byKey(const ValueKey('map-compass'));
+    expect(tester.getTopRight(compass).dx, closeTo(screen.width - 12, 1));
+    expect(tester.getTopLeft(compass).dy, closeTo(12, 1));
+  });
+
+  testWidgets('a twist is reset to north from the compass', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center, 50, 5.0 * i);
+    }
+    await endPinch(tester, fingers);
+    expect(controllerOf(tester).camera.rotation.abs(), greaterThan(10));
+
+    await tester.tap(find.byKey(const ValueKey('map-compass')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(controllerOf(tester).camera.rotation % 360, closeTo(0, 1e-9));
+  });
 }
