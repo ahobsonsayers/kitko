@@ -463,4 +463,122 @@ void main() {
       SessionProbeResult.unknown,
     );
   });
+
+  /// A client whose search answers [search]; the token is always issued.
+  Future<GeocachingClient> clientAnsweringSearch(
+    Response Function() search,
+  ) async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    return GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        return search();
+      }),
+    );
+  }
+
+  Matcher isRateLimited(Duration retryAfter) => throwsA(
+    isA<RateLimitedException>().having(
+      (e) => e.retryAfter,
+      'retryAfter',
+      retryAfter,
+    ),
+  );
+
+  test('a 429 on search carries the server delay', () async {
+    final client = await clientAnsweringSearch(
+      () => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+    );
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      isRateLimited(const Duration(seconds: 30)),
+    );
+  });
+
+  test('a 429 without Retry-After falls back to a minute', () async {
+    final client = await clientAnsweringSearch(() => Response(fixtureRaw, 429));
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      isRateLimited(const Duration(seconds: 60)),
+    );
+  });
+
+  test('an absurd Retry-After is clamped to the allowed range', () async {
+    final huge = await clientAnsweringSearch(
+      () => Response(fixtureRaw, 429, headers: {'retry-after': '7200'}),
+    );
+    final zero = await clientAnsweringSearch(
+      () => Response(fixtureRaw, 429, headers: {'retry-after': '0'}),
+    );
+    await expectLater(
+      huge.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      isRateLimited(const Duration(seconds: 120)),
+    );
+    await expectLater(
+      zero.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      isRateLimited(const Duration(seconds: 5)),
+    );
+  });
+
+  test('a Retry-After date is honoured', () async {
+    final when = HttpDate.format(
+      DateTime.now().add(const Duration(seconds: 40)),
+    );
+    final client = await clientAnsweringSearch(
+      () => Response(fixtureRaw, 429, headers: {'retry-after': when}),
+    );
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      throwsA(
+        isA<RateLimitedException>().having(
+          (e) => e.retryAfter.inSeconds,
+          'retryAfter',
+          inInclusiveRange(35, 45),
+        ),
+      ),
+    );
+  });
+
+  test('a garbage Retry-After falls back to a minute', () async {
+    final client = await clientAnsweringSearch(
+      () => Response(fixtureRaw, 429, headers: {'retry-after': 'soon'}),
+    );
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      isRateLimited(const Duration(seconds: 60)),
+    );
+  });
+
+  test('a Retry-After in the past waits the minimum', () async {
+    final when = HttpDate.format(
+      DateTime.now().subtract(const Duration(minutes: 5)),
+    );
+    final client = await clientAnsweringSearch(
+      () => Response(fixtureRaw, 429, headers: {'retry-after': when}),
+    );
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      isRateLimited(const Duration(seconds: 5)),
+    );
+  });
+
+  test('a 429 on the token call is not retried', () async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        requests.add(request);
+        return Response('', 429, headers: {'retry-after': '10'});
+      }),
+    );
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      throwsA(isA<RateLimitedException>()),
+    );
+    expect(requests, hasLength(1));
+  });
 }

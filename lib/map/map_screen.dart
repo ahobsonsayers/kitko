@@ -13,6 +13,8 @@ import '../api/geocaching_client.dart';
 import 'cache_pin.dart';
 import 'map_compass.dart';
 import 'pin_popup.dart';
+import 'rate_limit_banner.dart';
+import 'search_cache.dart';
 
 /// Thrown by the position loader when the device position is unavailable
 /// (permission denied etc.). Its message is shown inline on the map.
@@ -51,12 +53,16 @@ class MapScreen extends StatefulWidget {
     required this.onSessionExpired,
     this.positionLoader,
     this.tileProvider,
+    this.idleDelay = const Duration(seconds: 3),
   });
 
   final GeocachingClient client;
   final VoidCallback onSessionExpired;
   final PositionLoader? positionLoader;
   final TileProvider? tileProvider;
+
+  /// How long the camera must be still before a search starts.
+  final Duration idleDelay;
 
   Future<({double lat, double lon})> devicePosition() async {
     var permission = await Geolocator.checkPermission();
@@ -96,10 +102,6 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  /// The camera has to settle before the viewport is searched again: a drag
-  /// moves it on every frame.
-  static const _idleDelay = Duration(milliseconds: 300);
-
   final MapController _mapController = MapController();
 
   Timer? _idleTimer;
@@ -112,15 +114,37 @@ class _MapScreenState extends State<MapScreen> {
   /// A failed search: retryable on its own.
   String? _searchError;
 
+  /// Whether the current error can be closed without retrying. Only a second
+  /// rate limit offers that: it is a wait, not a broken search.
+  bool _errorDismissible = false;
+
+  /// While set, the site refused searches and no request is sent.
+  DateTime? _rateLimitedUntil;
+
+  /// The one automatic retry of a rate-limit episode.
+  Timer? _rateLimitRetry;
+
+  /// Increases with every rate limit, so a fresh warning restarts its timer.
+  int _rateLimitEpisode = 0;
+
+  bool _showRateLimitBanner = false;
+
+  /// Whether the quiet retry of this episode has already been armed.
+  bool _autoRetryUsed = false;
+
   /// A failed position load. It has its own field: a successful search must
   /// not clear it, and only a new position request can.
   String? _locationError;
 
   bool _loaded = false;
 
-  /// The viewport of the last search: an unchanged viewport is not searched
-  /// again.
-  String? _searchedViewport;
+  /// Answers to recent viewport searches: a pan back over known ground costs
+  /// no request.
+  final SearchCache _cache = SearchCache();
+
+  /// A search asks for this many visible viewports: panning inside the
+  /// answer needs no new request.
+  static const _viewportScale = 3.0;
 
   /// Guards against a slow, earlier search overwriting a newer one: its
   /// pins and its error both belong to a viewport the user has left.
@@ -177,6 +201,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void dispose() {
     _idleTimer?.cancel();
+    _rateLimitRetry?.cancel();
     super.dispose();
   }
 
@@ -194,7 +219,10 @@ class _MapScreenState extends State<MapScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _mapController.move(LatLng(center.lat, center.lon), 14);
-        _scheduleSearch();
+        // The initial move is not a user pan: search now, not after the
+        // debounce.
+        _idleTimer?.cancel();
+        _searchViewport();
       });
     } on SessionExpiredException {
       if (!mounted) return;
@@ -234,16 +262,33 @@ class _MapScreenState extends State<MapScreen> {
       return;
     }
     final bounds = camera.visibleBounds;
-    final box = SearchBox(
+    final visible = SearchBox(
       maxLat: bounds.north,
       minLon: bounds.west,
       minLat: bounds.south,
       maxLon: bounds.east,
     );
-    final viewport = box.queryValue;
-    if (_searchedViewport == viewport) return;
-    _searchedViewport = viewport;
+    // Bumped before the cache check too: a cache hit replaces the pins just
+    // like a search does, so an older in-flight answer must not win.
     final seq = ++_searchSeq;
+    final cached = _cache.lookup(visible, DateTime.now());
+    if (cached != null) {
+      if (!mounted) return;
+      setState(() {
+        _caches = cached;
+        _rebuildMarkers();
+        _searchError = null;
+        _loaded = true;
+      });
+      return;
+    }
+    final box = visible.expanded(_viewportScale);
+    // Cached ground above still renders during a cool-down; only the network
+    // call is held back.
+    if (_rateLimitedUntil != null) {
+      if (!_loaded) setState(() => _loaded = true);
+      return;
+    }
     try {
       final caches = await widget.client.searchViewport(
         lat: camera.center.latitude,
@@ -252,20 +297,26 @@ class _MapScreenState extends State<MapScreen> {
       );
       // A slower, earlier search must not overwrite a newer one.
       if (!mounted || seq != _searchSeq) return;
+      _cache.store(box, caches, DateTime.now());
       setState(() {
         _caches = caches;
         _rebuildMarkers();
         _searchError = null;
+        _autoRetryUsed = false;
         _loaded = true;
       });
     } on SessionExpiredException {
       if (!mounted || seq != _searchSeq) return;
       setState(() => _loaded = true);
       widget.onSessionExpired();
+    } on RateLimitedException catch (e) {
+      if (!mounted || seq != _searchSeq) return;
+      _onRateLimited(e.retryAfter);
     } on http.ClientException {
       if (!mounted || seq != _searchSeq) return;
       setState(() {
         _searchError = 'No connection to geocaching.com — check your network';
+        _errorDismissible = false;
         _loaded = true;
       });
     } on SearchFailedException catch (e) {
@@ -274,27 +325,90 @@ class _MapScreenState extends State<MapScreen> {
         _searchError = e.statusCode < 0
             ? 'The website sent a reply we could not read — try again'
             : 'The site answered with an error (HTTP ${e.statusCode}) — try again';
+        _errorDismissible = false;
         _loaded = true;
       });
     } on TimeoutException {
       if (!mounted || seq != _searchSeq) return;
       setState(() {
         _searchError = 'The request timed out after 20s — try again';
+        _errorDismissible = false;
         _loaded = true;
       });
     } on Object {
       if (!mounted || seq != _searchSeq) return;
       setState(() {
         _searchError = 'Something went wrong — try again';
+        _errorDismissible = false;
         _loaded = true;
       });
     }
   }
 
+  /// The site refused the search.
+  ///
+  /// The first refusal of an episode gets a warning and one quiet retry; a
+  /// second one leaves a card the user can close, because waiting is the only
+  /// fix and the map must stay usable.
+  void _onRateLimited(Duration retryAfter) {
+    if (_autoRetryUsed) {
+      setState(() {
+        _showRateLimitBanner = false;
+        _searchError = 'Geocaching.com is still refusing searches — wait a minute, then retry';
+        _errorDismissible = true;
+        _loaded = true;
+      });
+      return;
+    }
+    setState(() {
+      _autoRetryUsed = true;
+      _searchError = null;
+      _errorDismissible = false;
+      _showRateLimitBanner = true;
+      _rateLimitEpisode++;
+      _rateLimitedUntil = DateTime.now().add(retryAfter);
+      _loaded = true;
+    });
+    _rateLimitRetry?.cancel();
+    _rateLimitRetry = Timer(retryAfter, () {
+      if (!mounted) return;
+      _rateLimitedUntil = null;
+      _searchViewport();
+    });
+  }
+
+  /// Closes the rate-limit card. A new episode starts on the next attempt.
+  void _dismissSearchError() {
+    setState(() {
+      _searchError = null;
+      _errorDismissible = false;
+      _autoRetryUsed = false;
+    });
+  }
+
+  void _showRateLimitDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Slow down'),
+        content: const Text(
+          'Geocaching.com is refusing searches for a short while. '
+          'The app will try again by itself.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Waits for the camera to settle, then searches the new viewport.
   void _scheduleSearch() {
     _idleTimer?.cancel();
-    _idleTimer = Timer(_idleDelay, () {
+    _idleTimer = Timer(widget.idleDelay, () {
       if (mounted) _searchViewport();
     });
   }
@@ -533,13 +647,15 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _retry() {
+    final reloadPosition = _center == null;
     setState(() {
       _searchError = null;
+      _errorDismissible = false;
+      _autoRetryUsed = false;
       _locationError = null;
       _loaded = false;
     });
-    _searchedViewport = null;
-    if (_center == null) {
+    if (reloadPosition) {
       // Without a fix the position is what is missing: ask for it again.
       // The camera keeps its place until a fix arrives.
       _load();
@@ -645,6 +761,18 @@ class _MapScreenState extends State<MapScreen> {
                 child: MapCompass(controller: _mapController),
               ),
             ),
+            if (_showRateLimitBanner)
+              Positioned(
+                top: 0,
+                left: 0,
+                child: SafeArea(
+                  minimum: const EdgeInsets.only(top: 12, left: 12),
+                  child: RateLimitBanner(
+                    key: ValueKey(_rateLimitEpisode),
+                    onTap: _showRateLimitDialog,
+                  ),
+                ),
+              ),
             if (_selected != null)
               Positioned.fill(
                 child: PinPopup(
@@ -669,6 +797,13 @@ class _MapScreenState extends State<MapScreen> {
                         // The position error comes first: without a fix the map
                         // cannot centre on the user at all.
                         Expanded(child: Text(_locationError ?? _searchError!)),
+                        if (_errorDismissible && _locationError == null)
+                          IconButton(
+                            key: const ValueKey('dismiss-search-error'),
+                            tooltip: 'Dismiss',
+                            onPressed: _dismissSearchError,
+                            icon: const Icon(Icons.close),
+                          ),
                         TextButton(
                           onPressed: _retry,
                           child: const Text('Retry'),

@@ -37,8 +37,10 @@ void main() {
         tileProvider: NullTileProvider(),
       ),
     );
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump(const Duration(seconds: 1));
+    // Let the app shell and the map mount before the debounce window.
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.byKey(const ValueKey('pin-GCZ1APP')), findsOneWidget);
@@ -72,8 +74,10 @@ void main() {
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
       ),
     );
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump(const Duration(seconds: 1));
+    // Let the app shell and the map mount before the debounce window.
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(seconds: 1));
 
     // Map tried to load with a dead session → welcome, then login.
@@ -85,9 +89,9 @@ void main() {
 
     searchStatus = 200;
     await tester.tap(find.text('STUB-LOGIN'));
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('STUB-LOGIN'), findsNothing);

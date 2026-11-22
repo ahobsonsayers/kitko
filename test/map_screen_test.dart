@@ -60,6 +60,7 @@ void main() {
           onSessionExpired: onSessionExpired,
           positionLoader: position ?? (() async => (lat: 51.45, lon: -2.59)),
           tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -135,6 +136,7 @@ void main() {
           // A position that never arrives leaves the placeholder centre.
           positionLoader: () => Completer<({double lat, double lon})>().future,
           tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -572,6 +574,7 @@ void main() {
           // A position that never arrives: no fix, no centre.
           positionLoader: () => Completer<({double lat, double lon})>().future,
           tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -962,6 +965,7 @@ void main() {
           onSessionExpired: () {},
           positionLoader: () async => (lat: 51.45, lon: -2.59),
           tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -988,6 +992,7 @@ void main() {
           client: await clientWith(fixtureRaw),
           onSessionExpired: () {},
           tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -1011,6 +1016,7 @@ void main() {
           client: await clientWith(fixtureRaw),
           onSessionExpired: () {},
           tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -1036,6 +1042,7 @@ void main() {
           client: await clientWith(fixtureRaw),
           onSessionExpired: () {},
           tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -1418,5 +1425,414 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(controllerOf(tester).camera.rotation % 360, closeTo(0, 1e-9));
+  });
+
+  testWidgets('a search asks for three times the visible viewport', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+
+    final bounds = controllerOf(tester).camera.visibleBounds;
+    // `.last`: the first camera settle can schedule one extra search for the
+    // same box, which the cache then answers.
+    final box = searchRequests(requests).last.url.queryParameters['box']!
+        .split(',')
+        .map(double.parse)
+        .toList();
+    expect(box[0], closeTo(2 * bounds.north - bounds.south, 1e-6));
+    expect(box[1], closeTo(2 * bounds.west - bounds.east, 1e-6));
+    expect(box[2], closeTo(2 * bounds.south - bounds.north, 1e-6));
+    expect(box[3], closeTo(2 * bounds.east - bounds.west, 1e-6));
+  });
+
+  testWidgets('panning back into a searched area reuses the pins', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    expect(searchRequests(requests).length, before + 1);
+
+    controllerOf(tester).move(const LatLng(51.45, -2.59), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(searchRequests(requests).length, before + 1);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('a camera move waits three seconds before it searches', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw, requests: requests),
+          onSessionExpired: () {},
+          positionLoader: () async => (lat: 51.45, lon: -2.59),
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    final before = searchRequests(requests).length;
+    expect(before, 1);
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 2900));
+    expect(searchRequests(requests).length, before);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(searchRequests(requests).length, before + 1);
+  });
+
+  /// Disposes the map so its timers are cancelled before the test ends.
+  Future<void> unmount(WidgetTester tester) =>
+      tester.pumpWidget(const SizedBox());
+
+  testWidgets('a rate limit shows a warning chip, not an error card', (
+    tester,
+  ) async {
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+      ),
+    );
+
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+    expect(find.text('Rate limited'), findsOneWidget);
+    expect(find.textContaining('HTTP'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('the rate-limit warning hides itself after five seconds', (
+    tester,
+  ) async {
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+      ),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsNothing);
+    expect(find.text('Rate limited'), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('tapping the warning explains the limit', (tester) async {
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+      ),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    await tester.tap(find.byKey(const ValueKey('rate-limit-banner')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Slow down'), findsOneWidget);
+    expect(
+      find.textContaining('Geocaching.com is refusing searches'),
+      findsOneWidget,
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('no search is sent while the cool-down runs', (tester) async {
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+        requests: requests,
+      ),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    final before = searchRequests(requests).length;
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(searchRequests(requests).length, before);
+    await unmount(tester);
+  });
+
+  testWidgets('one quiet retry runs when the cool-down ends', (tester) async {
+    var searches = 0;
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        searches++;
+        return searches == 1
+            ? Response(fixtureRaw, 429, headers: {'retry-after': '5'})
+            : Response(fixtureRaw, 200);
+      }),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(searches, 2);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('a second rate limit leaves a card the user can close', (
+    tester,
+  ) async {
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '5'}),
+      ),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.textContaining('still refusing'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('dismiss-search-error')));
+    await tester.pump();
+
+    expect(find.textContaining('still refusing'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('a rate limit leaves the pins already on the map', (
+    tester,
+  ) async {
+    var searches = 0;
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        searches++;
+        return searches == 1
+            ? Response(fixtureRaw, 200)
+            : Response(fixtureRaw, 429, headers: {'retry-after': '30'});
+      }),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    await tester.pump();
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+    // The pan moved the fixture pins off screen; the map must still hold them.
+    expect(clusterMarkersOf(tester), hasLength(3));
+    await unmount(tester);
+  });
+
+  testWidgets('a late 429 does not disturb a newer search', (tester) async {
+    final firstSearch = Completer<Response>();
+    var searches = 0;
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        searches++;
+        return searches == 1 ? firstSearch.future : Response(fixtureRaw, 200);
+      }),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(clusterMarkersOf(tester), hasLength(3));
+
+    firstSearch.complete(
+      Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsNothing);
+    expect(clusterMarkersOf(tester), hasLength(3));
+  });
+
+  testWidgets('a later rate limit shows the warning again', (tester) async {
+    var searches = 0;
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        searches++;
+        return searches == 2
+            ? Response(fixtureRaw, 200)
+            : Response(fixtureRaw, 429, headers: {'retry-after': '30'});
+      }),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsNothing);
+
+    // The quiet retry succeeds, ending the episode.
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+
+    // A later 429 starts a new episode, with a fresh warning.
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('cached ground still renders during the cool-down', (
+    tester,
+  ) async {
+    const otherBody = '''
+{"total":1,"results":[{"code":"GCB","name":"B","geocacheType":2,
+"postedCoordinates":{"latitude":52.0,"longitude":-1.0}}]}
+''';
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient((request) {
+        final origin = request.url.queryParameters['origin'] ?? '';
+        if (origin.startsWith('53.0')) {
+          return Response(fixtureRaw, 429, headers: {'retry-after': '30'});
+        }
+        if (origin.startsWith('52.0')) return Response(otherBody, 200);
+        return Response(fixtureRaw, 200);
+      }, requests: requests),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    // The first viewport is cached.
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('pin-GCB')), findsOneWidget);
+
+    // A 429 elsewhere starts the cool-down.
+    controllerOf(tester).move(const LatLng(53.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+    final before = searchRequests(requests).length;
+
+    // Panning back into the first area is answered from the cache.
+    controllerOf(tester).move(const LatLng(51.45, -2.59), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(searchRequests(requests).length, before);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the first search does not wait for the debounce', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw, requests: requests),
+          onSessionExpired: () {},
+          positionLoader: () async => (lat: 51.45, lon: -2.59),
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(searchRequests(requests), hasLength(1));
+    await unmount(tester);
+  });
+
+  testWidgets('Retry on the rate-limit card searches again', (tester) async {
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '5'}),
+        requests: requests,
+      ),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('still refusing'), findsOneWidget);
+
+    final before = searchRequests(requests).length;
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
+  });
+
+  testWidgets('Retry asks for the position again during a cool-down', (
+    tester,
+  ) async {
+    final geo = FakeGeolocator(permission: LocationPermission.denied);
+    final original = GeolocatorPlatform.instance;
+    GeolocatorPlatform.instance = geo;
+    addTearDown(() => GeolocatorPlatform.instance = original);
+
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: client,
+          onSessionExpired: () {},
+          tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('enable it'), findsOneWidget);
+
+    // With no fix the map still searches when panned, and the 429 starts a
+    // cool-down.
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+
+    final calls = geo.requestPermissionCalls;
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+
+    expect(geo.requestPermissionCalls, calls + 1);
+    await unmount(tester);
   });
 }

@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/auth/session_probe.dart';
@@ -26,6 +28,32 @@ class SearchBox {
   final double maxLon;
 
   String get queryValue => '$maxLat,$minLon,$minLat,$maxLon';
+
+  /// The same box around the same centre, with each span multiplied by
+  /// [factor].
+  ///
+  /// A search asks for more than the visible area so panning inside it needs
+  /// no new request. Latitude stops at the poles; longitude is left alone,
+  /// because an over-range box only widens the answer.
+  SearchBox expanded(double factor) {
+    final halfLat = (maxLat - minLat) / 2 * factor;
+    final halfLon = (maxLon - minLon) / 2 * factor;
+    final lat = (maxLat + minLat) / 2;
+    final lon = (maxLon + minLon) / 2;
+    return SearchBox(
+      maxLat: math.min(90, lat + halfLat),
+      minLon: lon - halfLon,
+      minLat: math.max(-90, lat - halfLat),
+      maxLon: lon + halfLon,
+    );
+  }
+
+  /// Whether [other] lies wholly inside this box.
+  bool contains(SearchBox other) =>
+      maxLat >= other.maxLat &&
+      minLat <= other.minLat &&
+      maxLon >= other.maxLon &&
+      minLon <= other.minLon;
 }
 
 /// Calls the geocaching.com website search API using a web session.
@@ -54,6 +82,13 @@ class GeocachingClient {
 
   /// A request that never gets an answer must not leave the map spinning.
   static const _timeout = Duration(seconds: 20);
+
+  /// Retry-After fallback when the site sends none.
+  static const _defaultRetryAfter = Duration(seconds: 60);
+
+  /// The wait is clamped to this range: shorter hammers, longer stalls.
+  static const _minRetryAfter = Duration(seconds: 5);
+  static const _maxRetryAfter = Duration(seconds: 120);
 
   /// How long a session probe waits before it gives up on the site.
   static const _defaultProbeTimeout = Duration(seconds: 10);
@@ -90,6 +125,9 @@ class GeocachingClient {
         _token = null;
         throw SessionExpiredException();
       }
+    }
+    if (response.statusCode == 429) {
+      throw RateLimitedException(_retryAfter(response));
     }
     if (response.statusCode != 200) {
       throw SearchFailedException(response.statusCode);
@@ -190,12 +228,40 @@ class GeocachingClient {
         decoded['token_type'] is String;
   }
 
+  /// How long the site asked us to wait. A missing or unreadable value falls
+  /// back to a minute. The result stays inside 5–120 s: a hostile header can
+  /// neither silence the app for an hour nor make it hammer.
+  static Duration _retryAfter(http.Response response) {
+    final raw = response.headers['retry-after']?.trim();
+    final wait = raw == null ? null : _parseRetryAfter(raw);
+    final seconds = (wait ?? _defaultRetryAfter).inSeconds;
+    return Duration(
+      seconds: seconds
+          .clamp(_minRetryAfter.inSeconds, _maxRetryAfter.inSeconds)
+          .toInt(),
+    );
+  }
+
+  /// A header that is neither seconds nor an HTTP date has no delay.
+  static Duration? _parseRetryAfter(String raw) {
+    final seconds = int.tryParse(raw);
+    if (seconds != null) return Duration(seconds: seconds);
+    try {
+      return HttpDate.parse(raw).difference(DateTime.now());
+    } on Exception {
+      return null;
+    }
+  }
+
   Future<String> _authorization(Map<String, String> headers) async {
     if (_token != null) return _token!;
     final response = await _client
         .get(Uri.parse('$_base$_tokenPath'), headers: headers)
         .timeout(_timeout);
     if (response.statusCode != 200) {
+      if (response.statusCode == 429) {
+        throw RateLimitedException(_retryAfter(response));
+      }
       _token = null;
       // 401/403 = the session is dead; anything else is a server hiccup the
       // map can show, not a reason to log the user out.
@@ -266,4 +332,14 @@ class SearchFailedException implements Exception {
   String toString() => statusCode < 0
       ? 'Search failed (invalid response)'
       : 'Search failed (HTTP $statusCode)';
+}
+
+/// The site is throttling us: wait [retryAfter] before asking again.
+class RateLimitedException implements Exception {
+  RateLimitedException(this.retryAfter);
+
+  final Duration retryAfter;
+
+  @override
+  String toString() => 'Rate limited (retry after ${retryAfter.inSeconds}s)';
 }
