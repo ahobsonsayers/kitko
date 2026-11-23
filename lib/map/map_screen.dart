@@ -13,6 +13,8 @@ import '../api/cache.dart';
 import '../api/geocaching_client.dart';
 import 'cache_pin.dart';
 import 'map_compass.dart';
+import 'map_focus.dart';
+import 'map_reference.dart';
 import 'map_view_store.dart';
 import 'pin_popup.dart';
 import 'rate_limit_banner.dart';
@@ -57,6 +59,8 @@ class MapScreen extends StatefulWidget {
     this.tileProvider,
     this.initialView,
     this.viewStore,
+    this.mapReference,
+    this.focus,
     this.idleDelay = const Duration(seconds: 3),
   });
 
@@ -70,6 +74,12 @@ class MapScreen extends StatefulWidget {
 
   /// Where the map centre is kept when the app goes to the background.
   final MapViewStore? viewStore;
+
+  /// The position shared with the search and account tabs.
+  final MapReference? mapReference;
+
+  /// Asks this map to show a cache chosen in another tab.
+  final MapFocusController? focus;
 
   /// How long the camera must be still before a search starts.
   final Duration idleDelay;
@@ -233,6 +243,11 @@ class _MapScreenState extends State<MapScreen>
     );
     // A stored view fills the map straight away: no spinner on top of it.
     _loaded = widget.initialView != null;
+    final view = widget.initialView;
+    if (view != null) {
+      widget.mapReference?.centre = (lat: view.lat, lon: view.lon);
+    }
+    widget.focus?.addListener(_onFocusRequested);
     WidgetsBinding.instance.addObserver(this);
     _load();
   }
@@ -240,6 +255,7 @@ class _MapScreenState extends State<MapScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.focus?.removeListener(_onFocusRequested);
     _idleTimer?.cancel();
     _rateLimitRetry?.cancel();
     _savedViewSearch?.cancel();
@@ -298,6 +314,7 @@ class _MapScreenState extends State<MapScreen>
         _center = center;
         _locationError = null;
       });
+      widget.mapReference?.user = center;
       // initialCenter is only honored at first build; move the real camera.
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
@@ -512,6 +529,10 @@ class _MapScreenState extends State<MapScreen>
   /// movement stops.
   void _onCameraMoved(MapCamera camera, bool hasGesture) {
     if (hasGesture) _cameraChosen = true;
+    widget.mapReference?.centre = (
+      lat: camera.center.latitude,
+      lon: camera.center.longitude,
+    );
     _scheduleSearch();
   }
 
@@ -794,6 +815,29 @@ class _MapScreenState extends State<MapScreen>
       _selected = null;
       _rebuildMarkers();
     });
+  }
+
+  /// Shows a cache chosen in the search or account tab.
+  void _onFocusRequested() {
+    final request = widget.focus?.value;
+    if (request == null) {
+      _closePopup();
+      return;
+    }
+    final cache = request.cache;
+    if (!_caches.any((item) => item.geocode == cache.geocode)) {
+      _caches = [..._caches, cache];
+    }
+    _idleTimer?.cancel();
+    if (_mapController.camera.size.width > 0) {
+      _animated.animateTo(
+        dest: LatLng(cache.lat, cache.lon),
+        zoom: _zoom,
+        duration: _panDuration,
+        curve: Curves.easeOutCubic,
+      );
+    }
+    _openPopup(cache);
   }
 
   /// The first frame: the stored view when there is one, else the fix once it

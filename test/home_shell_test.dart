@@ -1,0 +1,159 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/auth/session_store.dart';
+import 'package:geocache/home_shell.dart';
+import 'package:geocache/map/pin_popup.dart';
+import 'package:http/http.dart';
+import 'package:http/testing.dart';
+
+import 'support/in_memory_secure_storage.dart';
+import 'support/mock_client.dart';
+import 'support/tile_provider.dart';
+
+void main() {
+  final searchRaw = File('test/fixtures/search_response.json')
+      .readAsStringSync();
+  final foundRaw = File('test/fixtures/found_response.json').readAsStringSync();
+  const profileRaw = '''
+var serverParameters = {
+  "user:info": {
+    "username": "TestCacher",
+    "isLoggedIn": true,
+    "avatarUrl": null
+  }
+};
+''';
+
+  late List<Request> requests;
+  var loggedOut = false;
+
+  setUp(() {
+    requests = [];
+    loggedOut = false;
+  });
+
+  MockClient http() => MockClient((request) async {
+    requests.add(request);
+    if (request.url.path.contains('oauth/token')) return tokenResponse();
+    if (request.url.path.contains('serverparameters')) {
+      return Response(profileRaw, 200);
+    }
+    final query = request.url.queryParameters;
+    final userList =
+        query.containsKey('fb') ||
+        query.containsKey('hb') ||
+        query.containsKey('nfb');
+    return Response(userList ? foundRaw : searchRaw, 200);
+  });
+
+  Future<void> pump(WidgetTester tester) async {
+    final session = SessionStore(InMemorySecureStorage());
+    await session.save({'gspkauth': 'tok'});
+    final client = GeocachingClient(session, client: http());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeShell(
+          client: client,
+          onSessionExpired: () {},
+          onLogout: () => loggedOut = true,
+          positionLoader: () async => (lat: 51.45, lon: -2.59),
+          tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  List<Request> searchRequests() => requests
+      .where((request) => request.url.path.contains('/search/'))
+      .toList();
+
+  testWidgets('opens on the map with the three destinations', (tester) async {
+    await pump(tester);
+
+    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(bar.selectedIndex, 1);
+    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Map'), findsOneWidget);
+    expect(find.text('Account'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('a search result opens on the map with the card showing', (
+    tester,
+  ) async {
+    await pump(tester);
+
+    await tester.tap(find.text('Search'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Riverside');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.tap(find.text('Riverside Walk'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(bar.selectedIndex, 1);
+    expect(find.byType(PinPopup), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('a found cache not on the map is added and shown', (
+    tester,
+  ) async {
+    await pump(tester);
+
+    await tester.tap(find.text('Account'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('TestCacher'), findsOneWidget);
+
+    await tester.tap(find.text('A Found Cache'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(PinPopup), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-selected-GC7FND1')), findsOneWidget);
+  });
+
+  testWidgets('logout from the account tab reports back', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.text('Account'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.tap(find.byTooltip('Log out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
+    await tester.pumpAndSettle();
+
+    expect(loggedOut, isTrue);
+  });
+
+  testWidgets('the map keeps its pins when tabs change', (tester) async {
+    await pump(tester);
+    final searchesBefore = searchRequests().length;
+
+    await tester.tap(find.text('Search'));
+    await tester.pump();
+    await tester.tap(find.text('Map'));
+    await tester.pump();
+
+    expect(searchRequests().length, searchesBefore);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+}

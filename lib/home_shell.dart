@@ -1,0 +1,150 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+
+import 'account/account_screen.dart';
+import 'api/cache.dart';
+import 'api/geocaching_client.dart';
+import 'map/map_focus.dart';
+import 'map/map_reference.dart';
+import 'map/map_screen.dart';
+import 'map/map_view_store.dart';
+import 'search/search_screen.dart';
+
+/// The app after login: search, map and account in one bottom bar.
+///
+/// The map stays mounted in an [IndexedStack], so switching tabs never loses
+/// its position or pins. The other tabs are built the first time they open.
+class HomeShell extends StatefulWidget {
+  const HomeShell({
+    super.key,
+    required this.client,
+    required this.onSessionExpired,
+    required this.onLogout,
+    this.positionLoader,
+    this.tileProvider,
+    this.initialView,
+    this.viewStore,
+    this.idleDelay = const Duration(seconds: 3),
+  });
+
+  final GeocachingClient client;
+  final VoidCallback onSessionExpired;
+  final VoidCallback onLogout;
+  final PositionLoader? positionLoader;
+  final TileProvider? tileProvider;
+  final MapView? initialView;
+  final MapViewStore? viewStore;
+  final Duration idleDelay;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  static const _mapTab = 1;
+
+  int _tab = _mapTab;
+  final _visited = {_mapTab};
+  final _reference = MapReference();
+  late final MapFocusController _focus;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus = MapFocusController();
+    final view = widget.initialView;
+    if (view != null) {
+      _reference.centre = (lat: view.lat, lon: view.lon);
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _selectTab(int index) {
+    if (index == _tab) return;
+    // A popup left open on the hidden map would block Android back.
+    if (_tab == _mapTab) _focus.close();
+    setState(() {
+      _tab = index;
+      _visited.add(index);
+    });
+  }
+
+  void _showOnMap(Cache cache) {
+    setState(() {
+      _tab = _mapTab;
+      _visited.add(_mapTab);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.show(cache);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      // Back on another tab returns to the map; on the map itself the map
+      // screen closes an open card first.
+      canPop: _tab == _mapTab,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _selectTab(_mapTab);
+      },
+      child: Scaffold(
+        body: IndexedStack(
+          index: _tab,
+          children: [
+            _visited.contains(0)
+                ? SearchScreen(
+                    client: widget.client,
+                    mapReference: _reference,
+                    onShowOnMap: _showOnMap,
+                    onSessionExpired: widget.onSessionExpired,
+                  )
+                : const SizedBox.shrink(),
+            MapScreen(
+              client: widget.client,
+              onSessionExpired: widget.onSessionExpired,
+              positionLoader: widget.positionLoader,
+              tileProvider: widget.tileProvider,
+              initialView: widget.initialView,
+              viewStore: widget.viewStore,
+              mapReference: _reference,
+              focus: _focus,
+              idleDelay: widget.idleDelay,
+            ),
+            _visited.contains(2)
+                ? AccountScreen(
+                    client: widget.client,
+                    mapReference: _reference,
+                    onShowOnMap: _showOnMap,
+                    onSessionExpired: widget.onSessionExpired,
+                    onLogout: widget.onLogout,
+                  )
+                : const SizedBox.shrink(),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: _selectTab,
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
+            NavigationDestination(
+              icon: Icon(Icons.map_outlined),
+              selectedIcon: Icon(Icons.map),
+              label: 'Map',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Account',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

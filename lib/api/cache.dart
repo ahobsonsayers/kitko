@@ -132,3 +132,9 @@ class Cache {
   String get typeDescription =>
       types[typeId]?.description ?? _unknownDescription;
 }
+
+final _gcCodePattern = RegExp(r'^GC[0-9A-HJKMNP-TV-Z]{1,5}$');
+
+/// Whether [text] has the shape of a geocaching.com GC code.
+bool isGcCode(String text) =>
+    _gcCodePattern.hasMatch(text.trim().toUpperCase());

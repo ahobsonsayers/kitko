@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/cache.dart';
+import '../format/distance.dart';
 import 'cache_pin.dart';
 
 /// A non-modal card over the map: a small peek when a pin is tapped, which
@@ -80,12 +81,7 @@ class _PinPopupState extends State<PinPopup>
     super.dispose();
   }
 
-  String get _distanceText {
-    if (widget.distanceMeters < 1000) {
-      return '${widget.distanceMeters.round()} m';
-    }
-    return '${(widget.distanceMeters / 1000).toStringAsFixed(1)} km';
-  }
+  String get _distanceText => formatDistance(widget.distanceMeters);
 
   String get _coordinates =>
       '${widget.cache.lat.toStringAsFixed(5)}, '

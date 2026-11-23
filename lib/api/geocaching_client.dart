@@ -3,8 +3,10 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/coordinate_parser.dart';
 import 'package:geocache/auth/session_probe.dart';
 import 'package:geocache/auth/session_store.dart';
+import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
 /// Throws when the website session is refused — the UI listens for this to
@@ -54,6 +56,33 @@ class SearchBox {
       minLat <= other.minLat &&
       maxLon >= other.maxLon &&
       minLon <= other.minLon;
+}
+
+/// One answer from the site's search: the caches and how many exist in total.
+class SearchPage {
+  const SearchPage({required this.caches, required this.total});
+
+  final List<Cache> caches;
+  final int total;
+}
+
+/// The signed-in user as the website reports them.
+class UserProfile {
+  const UserProfile({required this.username, this.avatarUrl});
+
+  final String username;
+  final String? avatarUrl;
+}
+
+/// A GC code that cannot be turned into a cache (missing, premium, or an
+/// unreadable page).
+class CacheLookupException implements Exception {
+  CacheLookupException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 /// Calls the geocaching.com website search API using a web session.
@@ -115,39 +144,120 @@ class GeocachingClient {
     required SearchBox box,
     int take = 500,
   }) async {
-    var response = await _search(_searchUri(lat, lon, take, box));
+    final page = await _searchPage(
+      _searchUri(lat: lat, lon: lon, box: box, take: take),
+    );
+    return page.caches;
+  }
+
+  /// Searches cache names around [lat],[lon], with no viewport limit.
+  Future<SearchPage> searchByName({
+    required String query,
+    required double lat,
+    required double lon,
+    int take = 50,
+    int skip = 0,
+  }) => _searchPage(
+    _searchUri(lat: lat, lon: lon, cn: query, take: take, skip: skip),
+  );
+
+  /// The caches this user found, newest first.
+  Future<SearchPage> foundCaches({
+    required String username,
+    int take = 50,
+    int skip = 0,
+  }) => _searchPage(
+    _searchUri(
+      fb: username,
+      hf: '0',
+      sa: true,
+      sort: 'foundDate',
+      asc: false,
+      take: take,
+      skip: skip,
+    ),
+  );
+
+  /// The caches this user hid, newest first.
+  Future<SearchPage> ownedCaches({
+    required String username,
+    int take = 50,
+    int skip = 0,
+  }) => _searchPage(
+    _searchUri(
+      hb: username,
+      sa: true,
+      sort: 'placeDate',
+      asc: false,
+      take: take,
+      skip: skip,
+    ),
+  );
+
+  /// The caches this user logged a Did Not Find on.
+  Future<SearchPage> dnfCaches({
+    required String username,
+    int take = 50,
+    int skip = 0,
+  }) => _searchPage(
+    _searchUri(
+      nfb: username,
+      sa: true,
+      sort: 'foundDate',
+      asc: false,
+      take: take,
+      skip: skip,
+    ),
+  );
+
+  Uri _searchUri({
+    double? lat,
+    double? lon,
+    SearchBox? box,
+    String? cn,
+    String? fb,
+    String? hb,
+    String? nfb,
+    String? hf,
+    bool sa = false,
+    int take = 500,
+    int skip = 0,
+    String sort = 'distance',
+    bool asc = true,
+  }) => Uri.parse('$_base$_searchPath').replace(
+    queryParameters: {
+      if (lat != null && lon != null) 'origin': '$lat,$lon',
+      if (box != null) 'box': box.queryValue,
+      if (box != null) 'rad': _rad,
+      'cn': ?cn,
+      'fb': ?fb,
+      'hb': ?hb,
+      'nfb': ?nfb,
+      'hf': ?hf,
+      if (sa) 'sa': '1',
+      'take': '$take',
+      'skip': '$skip',
+      'sort': sort,
+      'asc': '$asc',
+      'app': 'geocache',
+    },
+  );
+
+  Future<SearchPage> _searchPage(Uri uri) async {
+    var response = await _search(uri);
     // A cached token can go stale while the website session is still fine:
     // refresh it once and retry before giving up.
     if (_authFailed(response.statusCode)) {
       _token = null;
-      response = await _search(_searchUri(lat, lon, take, box));
+      response = await _search(uri);
       if (_authFailed(response.statusCode)) {
         _token = null;
         throw SessionExpiredException();
       }
     }
-    if (response.statusCode == 429) {
-      throw RateLimitedException(_retryAfter(response));
-    }
-    if (response.statusCode != 200) {
-      throw SearchFailedException(response.statusCode);
-    }
-    return _parseResults(response.body);
+    _checkStatus(response);
+    return _parsePage(response.body);
   }
-
-  Uri _searchUri(double lat, double lon, int take, SearchBox box) =>
-      Uri.parse('$_base$_searchPath').replace(
-        queryParameters: {
-          'origin': '$lat,$lon',
-          'box': box.queryValue,
-          'rad': _rad,
-          'take': '$take',
-          'skip': '0',
-          'sort': 'distance',
-          'asc': 'true',
-          'app': 'geocache',
-        },
-      );
 
   Future<http.Response> _search(Uri uri) async {
     final headers = await _headers();
@@ -210,6 +320,145 @@ class GeocachingClient {
     return _isToken(response.body)
         ? SessionProbeResult.live
         : SessionProbeResult.notLive;
+  }
+
+  /// The signed-in user's name and avatar.
+  ///
+  /// The site answers with a JS assignment, not JSON; an anonymous response is
+  /// still a 200, so `isLoggedIn` decides whether the session is alive.
+  Future<UserProfile> profile() async {
+    final response = await _client
+        .get(
+          Uri.parse('$_base/play/serverparameters/params'),
+          headers: await _headers(),
+        )
+        .timeout(_timeout);
+    _checkStatus(response);
+    final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+    final start = body.indexOf('{');
+    final end = body.lastIndexOf('}');
+    if (start < 0 || end <= start) throw SearchFailedException(-1);
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(body.substring(start, end + 1));
+    } on FormatException {
+      throw SearchFailedException(-1);
+    }
+    if (decoded is! Map<String, dynamic>) throw SearchFailedException(-1);
+    final user = decoded['user:info'];
+    if (user is! Map<String, dynamic> || user['isLoggedIn'] != true) {
+      throw SessionExpiredException();
+    }
+    final username = user['username'];
+    if (username is! String || username.isEmpty) {
+      throw SessionExpiredException();
+    }
+    final avatar = user['avatarUrl'];
+    return UserProfile(
+      username: username,
+      avatarUrl: _normalizeAvatar(avatar is String ? avatar : null),
+    );
+  }
+
+  /// Resolves a GC code to a cache.
+  ///
+  /// The JSON search is tried first; if it does not know the code, the cache
+  /// page is read the same way the site presents it.
+  Future<Cache> lookupCode(String code, {double? lat, double? lon}) async {
+    final normalized = code.trim().toUpperCase();
+    if (!isGcCode(normalized)) {
+      throw CacheLookupException('"$code" is not a GC code');
+    }
+    try {
+      final page = await _searchPage(
+        _searchUri(cn: normalized, lat: lat, lon: lon, take: 5),
+      );
+      for (final cache in page.caches) {
+        if (cache.geocode.toUpperCase() == normalized) return cache;
+      }
+    } on SessionExpiredException {
+      rethrow;
+    } on RateLimitedException {
+      rethrow;
+    } on Object {
+      // The search could not answer: the cache page is the fallback.
+    }
+    return _lookupCodePage(normalized);
+  }
+
+  Future<Cache> _lookupCodePage(String code) async {
+    final response = await _client
+        .get(
+          Uri.parse('$_base/geocache/$code')
+              .replace(queryParameters: {'decrypt': 'y'}),
+          headers: await _headers(),
+        )
+        .timeout(_timeout);
+    if (response.statusCode == 404) {
+      throw CacheLookupException('No cache with code $code');
+    }
+    _checkStatus(response);
+
+    final document = html_parser.parse(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    if (document.querySelector('.lock-icon') != null) {
+      throw CacheLookupException('Cache $code is for Premium members only');
+    }
+    final name =
+        document.querySelector('#ctl00_ContentBody_CacheName')?.text.trim() ??
+        document.querySelector('h1.heading-3')?.text.trim();
+    final coordinates = document.querySelector('#uxLatLon')?.text.trim();
+    if (name == null ||
+        name.isEmpty ||
+        coordinates == null ||
+        coordinates.isEmpty) {
+      throw CacheLookupException('Could not read cache $code');
+    }
+    final ({double lat, double lon}) point;
+    try {
+      point = parseGcCoordinate(coordinates);
+    } on FormatException {
+      throw CacheLookupException('Could not read the coordinates of $code');
+    }
+    final typeHrefs = <String?>[
+      for (final use in document.querySelectorAll('use'))
+        use.attributes['href'] ?? use.attributes['xlink:href'],
+    ];
+    final typeId = _typeIdFromIcon(typeHrefs);
+    final pageCode = document.querySelector('.CoordInfoCode')?.text.trim();
+    return Cache(
+      geocode: pageCode == null || pageCode.isEmpty ? code : pageCode,
+      name: name,
+      typeId: typeId,
+      typeName: Cache.types[typeId]?.name ?? 'Cache',
+      lat: point.lat,
+      lon: point.lon,
+    );
+  }
+
+  static String? _normalizeAvatar(String? url) {
+    if (url == null || url.isEmpty) return null;
+    final large = url.replaceFirst('/avatar/', '/user/large/');
+    if (large.startsWith('//')) return 'https:$large';
+    if (large.startsWith('/')) return '$_base$large';
+    return large;
+  }
+
+  static final _typeIcon = RegExp(r'cache-types\.svg#icon-([0-9a-f]+)');
+
+  static int? _typeIdFromIcon(Iterable<String?> hrefs) {
+    for (final href in hrefs) {
+      if (href == null) continue;
+      final match = _typeIcon.firstMatch(href);
+      if (match == null) continue;
+      final raw = match.group(1)!;
+      final decimal = int.tryParse(raw);
+      if (decimal != null && Cache.types.containsKey(decimal)) return decimal;
+      final hex = int.tryParse(raw, radix: 16);
+      if (hex != null && Cache.types.containsKey(hex)) return hex;
+    }
+    return null;
   }
 
   /// Whether the body is a token.
@@ -291,18 +540,31 @@ class GeocachingClient {
   static bool _authFailed(int statusCode) =>
       statusCode == 401 || statusCode == 403;
 
+  /// Turns the common HTTP failures into the exceptions the UI knows.
+  void _checkStatus(http.Response response) {
+    if (_authFailed(response.statusCode)) throw SessionExpiredException();
+    if (response.statusCode == 429) {
+      throw RateLimitedException(_retryAfter(response));
+    }
+    if (response.statusCode != 200) {
+      throw SearchFailedException(response.statusCode);
+    }
+  }
+
   /// Skips anything unusable: non-map payloads, elements without code or
   /// without parseable coordinates ([Cache.fromJson] rejects those), and
   /// repeated codes. A broken element or drifted shape must never crash —
   /// worst case it returns fewer or no pins.
-  List<Cache> _parseResults(String body) {
+  SearchPage _parsePage(String body) {
     final Object? json;
     try {
       json = jsonDecode(body);
     } on FormatException {
-      return [];
+      return const SearchPage(caches: [], total: 0);
     }
-    if (json is! Map<String, dynamic>) return [];
+    if (json is! Map<String, dynamic>) {
+      return const SearchPage(caches: [], total: 0);
+    }
     final raw = json['results'];
     final results = raw is List ? raw : const [];
     final caches = <Cache>[];
@@ -319,7 +581,11 @@ class GeocachingClient {
         continue;
       }
     }
-    return caches;
+    final rawTotal = json['total'];
+    final total = rawTotal is num && rawTotal.isFinite
+        ? rawTotal.toInt()
+        : caches.length;
+    return SearchPage(caches: caches, total: total);
   }
 }
 

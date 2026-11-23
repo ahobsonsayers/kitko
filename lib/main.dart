@@ -4,6 +4,7 @@ import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/login_screen.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/auth/welcome_screen.dart';
+import 'package:geocache/home_shell.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/map_view_store.dart';
 import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
@@ -122,9 +123,10 @@ class _GeocacheAppState extends State<GeocacheApp> {
                   ),
             );
           }
-          return MapScreen(
+          return HomeShell(
             client: _client,
             onSessionExpired: _goToLogin,
+            onLogout: _goToLogin,
             positionLoader: widget.positionLoader,
             tileProvider: widget.tileProvider,
             initialView: _initialView,

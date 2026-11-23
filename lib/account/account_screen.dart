@@ -1,0 +1,240 @@
+import 'package:flutter/material.dart';
+
+import '../api/cache.dart';
+import '../api/error_message.dart';
+import '../api/geocaching_client.dart';
+import '../map/map_reference.dart';
+import '../widgets/error_card.dart';
+import 'paged_cache_list.dart';
+
+/// The three lists on the account tab.
+enum AccountListKind { found, owned, dnf }
+
+/// The signed-in user's avatar and their own cache lists.
+class AccountScreen extends StatefulWidget {
+  const AccountScreen({
+    super.key,
+    required this.client,
+    required this.mapReference,
+    required this.onShowOnMap,
+    required this.onSessionExpired,
+    required this.onLogout,
+  });
+
+  final GeocachingClient client;
+  final MapReference mapReference;
+  final ValueChanged<Cache> onShowOnMap;
+  final VoidCallback onSessionExpired;
+  final VoidCallback onLogout;
+
+  @override
+  State<AccountScreen> createState() => _AccountScreenState();
+}
+
+class _AccountScreenState extends State<AccountScreen> {
+  UserProfile? _profile;
+  String? _profileError;
+  bool _profileLoading = true;
+
+  AccountListKind _selected = AccountListKind.found;
+  final _visited = {AccountListKind.found};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    setState(() {
+      _profileLoading = true;
+      _profileError = null;
+    });
+    try {
+      final profile = await widget.client.profile();
+      if (!mounted) return;
+      setState(() {
+        _profile = profile;
+        _profileLoading = false;
+      });
+    } on SessionExpiredException {
+      if (!mounted) return;
+      setState(() => _profileLoading = false);
+      widget.onSessionExpired();
+    } on Object catch (error) {
+      _profileFailed(
+        requestErrorMessage(
+          error,
+          fallback: 'Could not load your profile — try again',
+        ),
+      );
+    }
+  }
+
+  void _profileFailed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _profileError = message;
+      _profileLoading = false;
+    });
+  }
+
+  Future<void> _confirmLogout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log out?'),
+        content: const Text(
+          'The stored geocaching.com session will be removed from this device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) widget.onLogout();
+  }
+
+  Future<SearchPage> Function(int skip) _fetcher(
+    AccountListKind kind,
+    String username,
+  ) => switch (kind) {
+    AccountListKind.found => (skip) => widget.client.foundCaches(
+      username: username,
+      skip: skip,
+    ),
+    AccountListKind.owned => (skip) => widget.client.ownedCaches(
+      username: username,
+      skip: skip,
+    ),
+    AccountListKind.dnf => (skip) => widget.client.dnfCaches(
+      username: username,
+      skip: skip,
+    ),
+  };
+
+  String _emptyText(AccountListKind kind) => switch (kind) {
+    AccountListKind.found => 'No finds yet',
+    AccountListKind.owned => 'No caches hidden',
+    AccountListKind.dnf => 'No DNFs',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final profile = _profile;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Account'),
+        actions: [
+          IconButton(
+            tooltip: 'Log out',
+            onPressed: _confirmLogout,
+            icon: const Icon(Icons.logout),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: theme.colorScheme.secondaryContainer,
+                  foregroundImage: profile?.avatarUrl == null
+                      ? null
+                      : NetworkImage(profile!.avatarUrl!),
+                  onForegroundImageError: profile?.avatarUrl == null
+                      ? null
+                      : (_, _) {},
+                  child: Text(
+                    _initial(profile?.username),
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    profile?.username ?? 'Signed in',
+                    style: theme.textTheme.titleLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SegmentedButton<AccountListKind>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: AccountListKind.found,
+                  label: Text('Found'),
+                ),
+                ButtonSegment(
+                  value: AccountListKind.owned,
+                  label: Text('Owned'),
+                ),
+                ButtonSegment(value: AccountListKind.dnf, label: Text('DNF')),
+              ],
+              selected: {_selected},
+              onSelectionChanged: (selection) => setState(() {
+                _selected = selection.first;
+                _visited.add(_selected);
+              }),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(child: _body()),
+        ],
+      ),
+    );
+  }
+
+  Widget _body() {
+    if (_profileLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_profileError != null) {
+      return ErrorCard(message: _profileError!, onRetry: _loadProfile);
+    }
+    final profile = _profile;
+    if (profile == null) {
+      return const Center(child: Text('Not signed in'));
+    }
+    final username = profile.username;
+    return IndexedStack(
+      index: _selected.index,
+      children: [
+        for (final kind in AccountListKind.values)
+          _visited.contains(kind)
+              ? PagedCacheList(
+                  key: ValueKey(kind),
+                  fetch: _fetcher(kind, username),
+                  emptyText: _emptyText(kind),
+                  mapReference: widget.mapReference,
+                  onShowOnMap: widget.onShowOnMap,
+                  onSessionExpired: widget.onSessionExpired,
+                )
+              : const SizedBox.shrink(),
+      ],
+    );
+  }
+
+  String _initial(String? username) {
+    final name = username?.trim() ?? '';
+    if (name.isEmpty) return '?';
+    return String.fromCharCode(name.runes.first).toUpperCase();
+  }
+}

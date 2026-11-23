@@ -1,0 +1,19 @@
+{
+  "total": 120,
+  "results": [
+    {
+      "code": "GC7FND1",
+      "name": "A Found Cache",
+      "geocacheType": 2,
+      "postedCoordinates": { "latitude": 51.4501, "longitude": -2.5901 },
+      "userFound": true
+    },
+    {
+      "code": "GC7FND2",
+      "name": "Another Found Cache",
+      "geocacheType": 3,
+      "postedCoordinates": { "latitude": 51.4602, "longitude": -2.6002 },
+      "userFound": true
+    }
+  ]
+}

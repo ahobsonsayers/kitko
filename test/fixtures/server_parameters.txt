@@ -1,0 +1,19 @@
+var serverParameters = {
+  "user:info": {
+    "username": "TestCacher",
+    "referenceCode": "PR12345",
+    "userType": "Premium",
+    "isLoggedIn": true,
+    "dateFormat": "MM/dd/yyyy",
+    "unitSetName": "Metric",
+    "roles": ["User"],
+    "publicGuid": "11111111-2222-3333-4444-555555555555",
+    "avatarUrl": "https://img.geocaching.com/avatar/abc.jpg",
+    "homeLocation": null
+  },
+  "app:options": {
+    "localRegion": "en-GB",
+    "coordInfoUrl": "https://coord.info",
+    "paymentUrl": "https://payments.geocaching.com"
+  }
+};
