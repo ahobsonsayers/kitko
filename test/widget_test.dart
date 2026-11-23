@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
@@ -6,7 +9,9 @@ import 'package:geocache/main.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 
+import 'support/fake_view_store.dart';
 import 'support/in_memory_secure_storage.dart';
 import 'support/mock_client.dart';
 import 'support/tile_provider.dart';
@@ -174,6 +179,38 @@ void main() {
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('Log in to Geocaching'), findsOneWidget);
+  });
+
+  testWidgets('a stored view opens the map there before a fix', (tester) async {
+    final gateway = InMemorySecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'tok'});
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) {
+          return tokenResponse();
+        }
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+
+    await tester.pumpWidget(
+      GeocacheApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        // A fix that never arrives must not move the map off the stored view.
+        positionLoader: () => Completer<({double lat, double lon})>().future,
+        tileProvider: NullTileProvider(),
+        viewStore: FakeViewStore((lat: 48.86, lon: 2.35)),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(map.options.initialCenter, const LatLng(48.86, 2.35));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 }
 

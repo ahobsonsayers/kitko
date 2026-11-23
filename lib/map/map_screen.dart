@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_map_animations/flutter_map_animations.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +13,7 @@ import '../api/cache.dart';
 import '../api/geocaching_client.dart';
 import 'cache_pin.dart';
 import 'map_compass.dart';
+import 'map_view_store.dart';
 import 'pin_popup.dart';
 import 'rate_limit_banner.dart';
 import 'search_cache.dart';
@@ -53,6 +55,8 @@ class MapScreen extends StatefulWidget {
     required this.onSessionExpired,
     this.positionLoader,
     this.tileProvider,
+    this.initialView,
+    this.viewStore,
     this.idleDelay = const Duration(seconds: 3),
   });
 
@@ -60,6 +64,12 @@ class MapScreen extends StatefulWidget {
   final VoidCallback onSessionExpired;
   final PositionLoader? positionLoader;
   final TileProvider? tileProvider;
+
+  /// Where the map was last left; the map opens here before any fix.
+  final MapView? initialView;
+
+  /// Where the map centre is kept when the app goes to the background.
+  final MapViewStore? viewStore;
 
   /// How long the camera must be still before a search starts.
   final Duration idleDelay;
@@ -101,8 +111,26 @@ class MapScreen extends StatefulWidget {
   State<MapScreen> createState() => _MapScreenState();
 }
 
-class _MapScreenState extends State<MapScreen> {
-  final MapController _mapController = MapController();
+class _MapScreenState extends State<MapScreen>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
+  late final AnimatedMapController _animated;
+
+  MapController get _mapController => _animated.mapController;
+
+  /// The one zoom the map opens and follows the fix at.
+  static const _zoom = 14.0;
+
+  /// The flight to a new fix: short enough to read as a pan, not a loading
+  /// state.
+  static const _panDuration = Duration(milliseconds: 300);
+
+  /// A head start for the tiles of a stored view before its caches are asked
+  /// for. flutter_map has no tile-load-complete callback, and a fix that
+  /// arrives first cancels the wait.
+  static const _tileHeadStart = Duration(milliseconds: 700);
+
+  /// The pending stored-view search, cancelled once a fix takes over.
+  Timer? _savedViewSearch;
 
   Timer? _idleTimer;
   List<Cache> _caches = [];
@@ -137,6 +165,10 @@ class _MapScreenState extends State<MapScreen> {
   String? _locationError;
 
   bool _loaded = false;
+
+  /// Whether the user moved the camera themselves; their view is worth
+  /// saving even before any fix has arrived.
+  bool _cameraChosen = false;
 
   /// Answers to recent viewport searches: a pan back over known ground costs
   /// no request.
@@ -195,14 +227,65 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
+    _animated = AnimatedMapController(
+      vsync: this,
+      cancelPreviousAnimations: true,
+    );
+    // A stored view fills the map straight away: no spinner on top of it.
+    _loaded = widget.initialView != null;
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _idleTimer?.cancel();
     _rateLimitRetry?.cancel();
+    _savedViewSearch?.cancel();
+    _animated.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _saveView();
+    }
+  }
+
+  /// Keeps the centre for the next launch. Zoom and rotation are not stored.
+  void _saveView() {
+    final store = widget.viewStore;
+    if (store == null) return;
+    try {
+      final camera = _mapController.camera;
+      if (camera.size.width <= 0) return;
+      // The camera still sits on the neutral placeholder: there is no view to
+      // keep. `_center` alone is not enough — a fix that resolves while the app
+      // is backgrounded has not moved the camera yet.
+      if (widget.initialView == null &&
+          !_cameraChosen &&
+          camera.center == const LatLng(0, 0)) {
+        return;
+      }
+      unawaited(
+        store.save((lat: camera.center.latitude, lon: camera.center.longitude)),
+      );
+    } on Object {
+      // Not rendered yet: there is nothing to remember.
+    }
+  }
+
+  void _onMapReady() {
+    // Let the stored view's tiles paint before asking for its caches: if the
+    // fix lands first, its search replaces this one.
+    if (widget.initialView == null) return;
+    _savedViewSearch?.cancel();
+    _savedViewSearch = Timer(_tileHeadStart, () {
+      if (mounted) _searchViewport();
+    });
   }
 
   Future<void> _load() async {
@@ -216,9 +299,21 @@ class _MapScreenState extends State<MapScreen> {
         _locationError = null;
       });
       // initialCenter is only honored at first build; move the real camera.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        _mapController.move(LatLng(center.lat, center.lon), 14);
+        // The fix wins: no caches for the view the map is about to leave.
+        _savedViewSearch?.cancel();
+        if (widget.initialView != null) {
+          await _animated.animateTo(
+            dest: LatLng(center.lat, center.lon),
+            zoom: _zoom,
+            duration: _panDuration,
+            curve: Curves.easeOutCubic,
+          );
+          if (!mounted) return;
+        } else {
+          _mapController.move(LatLng(center.lat, center.lon), _zoom);
+        }
         // The initial move is not a user pan: search now, not after the
         // debounce.
         _idleTimer?.cancel();
@@ -230,24 +325,24 @@ class _MapScreenState extends State<MapScreen> {
       widget.onSessionExpired();
     } on LocationException catch (e) {
       if (!mounted) return;
-      setState(() {
-        _locationError = e.message;
-        _loaded = true;
-      });
+      _reportLocationError(e.message);
     } on TimeoutException {
       if (!mounted) return;
-      setState(() {
-        _locationError =
-            'No position fix in 20s — try again with a clear view of the sky';
-        _loaded = true;
-      });
+      _reportLocationError(
+        'No position fix in 20s — try again with a clear view of the sky',
+      );
     } on Object {
       if (!mounted) return;
-      setState(() {
-        _locationError = 'Something went wrong — try again';
-        _loaded = true;
-      });
+      _reportLocationError('Something went wrong — try again');
     }
+  }
+
+  /// A failed fix is only worth a card when the map has nowhere to sit.
+  void _reportLocationError(String message) {
+    setState(() {
+      if (widget.initialView == null) _locationError = message;
+      _loaded = true;
+    });
   }
 
   /// Searches the caches inside the visible viewport.
@@ -416,6 +511,7 @@ class _MapScreenState extends State<MapScreen> {
   /// The camera moved: look for the caches of the new viewport once the
   /// movement stops.
   void _onCameraMoved(MapCamera camera, bool hasGesture) {
+    if (hasGesture) _cameraChosen = true;
     _scheduleSearch();
   }
 
@@ -495,6 +591,9 @@ class _MapScreenState extends State<MapScreen> {
     _pinchStarted = true;
     _pinchZooms = zooms;
     _pinchRotates = rotates;
+    // The pinch moves the camera through the controller, so it reports no
+    // gesture; this is where a two-finger pan becomes a view the user chose.
+    _cameraChosen = true;
   }
 
   void _updatePinch() {
@@ -647,7 +746,9 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   void _retry() {
-    final reloadPosition = _center == null;
+    // Only a location error means the position is what failed; a search error
+    // is retried as a search, even with no fix on a stored view.
+    final reloadPosition = _locationError != null;
     setState(() {
       _searchError = null;
       _errorDismissible = false;
@@ -695,6 +796,16 @@ class _MapScreenState extends State<MapScreen> {
     });
   }
 
+  /// The first frame: the stored view when there is one, else the fix once it
+  /// lands, else the neutral placeholder.
+  LatLng get _initialCenter {
+    final view = widget.initialView;
+    if (view != null) return LatLng(view.lat, view.lon);
+    final center = _center;
+    if (center != null) return LatLng(center.lat, center.lon);
+    return const LatLng(0, 0);
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -709,10 +820,9 @@ class _MapScreenState extends State<MapScreen> {
             FlutterMap(
               mapController: _mapController,
               options: MapOptions(
-                initialCenter: _center != null
-                    ? LatLng(_center!.lat, _center!.lon)
-                    : const LatLng(0, 0),
-                initialZoom: 14,
+                initialCenter: _initialCenter,
+                initialZoom: _zoom,
+                onMapReady: _onMapReady,
                 interactionOptions: _mapInteractions,
                 onPositionChanged: _onCameraMoved,
                 onPointerDown: _onPointerDown,

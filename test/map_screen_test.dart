@@ -12,6 +12,7 @@ import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/map_screen.dart';
+import 'package:geocache/map/map_view_store.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
@@ -20,6 +21,7 @@ import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'support/fake_geolocator.dart';
+import 'support/fake_view_store.dart';
 import 'support/in_memory_secure_storage.dart';
 import 'support/mock_client.dart';
 import 'support/tile_provider.dart';
@@ -52,6 +54,8 @@ void main() {
     required GeocachingClient client,
     Future<({double lat, double lon})> Function()? position,
     required VoidCallback onSessionExpired,
+    MapView? initialView,
+    MapViewStore? viewStore,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -61,6 +65,8 @@ void main() {
           positionLoader: position ?? (() async => (lat: 51.45, lon: -2.59)),
           tileProvider: NullTileProvider(),
           idleDelay: const Duration(milliseconds: 300),
+          initialView: initialView,
+          viewStore: viewStore,
         ),
       ),
     );
@@ -1833,6 +1839,285 @@ void main() {
     await tester.pump();
 
     expect(geo.requestPermissionCalls, calls + 1);
+    await unmount(tester);
+  });
+
+  testWidgets('opens at the stored view before a fix arrives', (tester) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      // A fix that never arrives must not replace the stored view.
+      position: () => Completer<({double lat, double lon})>().future,
+      onSessionExpired: () {},
+      initialView: (lat: 48.86, lon: 2.35),
+    );
+
+    final options = tester.widget<FlutterMap>(find.byType(FlutterMap)).options;
+    expect(options.initialCenter, const LatLng(48.86, 2.35));
+    expect(controllerOf(tester).camera.zoom, 14);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(searchRequests(requests), hasLength(1));
+    expect(
+      searchRequests(requests).single.url.queryParameters['origin'],
+      '48.86,2.35',
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('pans to the fix over a short animation and searches there', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    final fix = Completer<({double lat, double lon})>();
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      position: () => fix.future,
+      onSessionExpired: () {},
+      initialView: (lat: 48.86, lon: 2.35),
+    );
+
+    fix.complete((lat: 51.45, lon: -2.59));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Still flying: a jump would already be at the destination.
+    expect(
+      controllerOf(tester).camera.center,
+      isNot(const LatLng(51.45, -2.59)),
+    );
+
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(seconds: 1));
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.45, 1e-6));
+    expect(camera.center.longitude, closeTo(-2.59, 1e-6));
+    expect(camera.zoom, 14);
+    final searches = searchRequests(requests);
+    // The stored view had its grace period before the fix: two searches.
+    expect(searches, hasLength(2));
+    expect(searches.last.url.queryParameters['origin'], '51.45,-2.59');
+    await unmount(tester);
+  });
+
+  testWidgets('the stored view waits for its tiles before loading caches', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw, requests: requests),
+          onSessionExpired: () {},
+          positionLoader: () => Completer<({double lat, double lon})>().future,
+          tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
+          initialView: (lat: 48.86, lon: 2.35),
+        ),
+      ),
+    );
+
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(searchRequests(requests), isEmpty);
+
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(searchRequests(requests), hasLength(1));
+    expect(
+      searchRequests(requests).single.url.queryParameters['origin'],
+      '48.86,2.35',
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('a fix that lands first cancels the stored-view search', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    final session = SessionStore(InMemorySecureStorage());
+    await session.save({'gspkauth': 'x'});
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        // Slow enough that the fix's search has not filled the cache when an
+        // uncancelled stored-view search would fire.
+        await Future<void>.delayed(const Duration(seconds: 1));
+        return Response(fixtureRaw, 200);
+      }),
+    );
+    final fix = Completer<({double lat, double lon})>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: client,
+          onSessionExpired: () {},
+          positionLoader: () => fix.future,
+          tileProvider: NullTileProvider(),
+          idleDelay: const Duration(milliseconds: 300),
+          initialView: (lat: 48.86, lon: 2.35),
+        ),
+      ),
+    );
+
+    fix.complete((lat: 51.45, lon: -2.59));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    final searches = searchRequests(requests);
+    expect(searches, hasLength(1));
+    expect(searches.single.url.queryParameters['origin'], '51.45,-2.59');
+    await unmount(tester);
+  });
+
+  testWidgets('keeps the stored view and no error when the fix fails', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      position: () async =>
+          throw LocationException('Location permission denied'),
+      onSessionExpired: () {},
+      initialView: (lat: 48.86, lon: 2.35),
+    );
+
+    expect(find.textContaining('Location permission denied'), findsNothing);
+    expect(controllerOf(tester).camera.center, const LatLng(48.86, 2.35));
+    await unmount(tester);
+  });
+
+  testWidgets('retry with a stored view retries the failed search', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(
+        fixtureRaw,
+        searchStatus: 500,
+        requests: requests,
+      ),
+      position: () async =>
+          throw LocationException('Location permission denied'),
+      onSessionExpired: () {},
+      initialView: (lat: 48.86, lon: 2.35),
+    );
+
+    expect(find.textContaining('HTTP 500'), findsOneWidget);
+    expect(searchRequests(requests), hasLength(1));
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(controllerOf(tester).camera.center, const LatLng(48.86, 2.35));
+    expect(searchRequests(requests), hasLength(2));
+    await unmount(tester);
+  });
+
+  testWidgets(
+    'a fix that lands while backgrounded does not store the placeholder',
+    (tester) async {
+      final store = FakeViewStore();
+      final fix = Completer<({double lat, double lon})>();
+      await pumpScreen(
+        tester,
+        client: await clientWith(fixtureRaw),
+        position: () => fix.future,
+        onSessionExpired: () {},
+        viewStore: store,
+      );
+
+      fix.complete((lat: 51.45, lon: -2.59));
+      // Let _load resume without a frame: the camera never leaves (0,0).
+      await Future<void>.microtask(() {});
+      expect(controllerOf(tester).camera.center, const LatLng(0, 0));
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
+      expect(store.saves, 0);
+      await unmount(tester);
+    },
+  );
+
+  testWidgets('the neutral placeholder is not saved as a stored view', (
+    tester,
+  ) async {
+    final store = FakeViewStore();
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      position: () => Completer<({double lat, double lon})>().future,
+      onSessionExpired: () {},
+      viewStore: store,
+    );
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    expect(store.saves, 0);
+    expect(store.stored, isNull);
+    await unmount(tester);
+  });
+
+  testWidgets('a pan before any fix is still saved', (tester) async {
+    final store = FakeViewStore();
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      position: () async =>
+          throw LocationException('Location permission denied'),
+      onSessionExpired: () {},
+      viewStore: store,
+    );
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(FlutterMap)),
+    );
+    await gesture.moveBy(const Offset(-80, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(-80, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 400));
+    final panned = controllerOf(tester).camera.center;
+    expect(panned, isNot(const LatLng(0, 0)));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    expect(store.stored, (lat: panned.latitude, lon: panned.longitude));
+    await unmount(tester);
+  });
+
+  testWidgets('saves the map centre when the app goes to the background', (
+    tester,
+  ) async {
+    final store = FakeViewStore();
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      initialView: (lat: 48.86, lon: 2.35),
+      viewStore: store,
+    );
+
+    // Let the launch flight to the fix finish before the user pans.
+    await tester.pump(const Duration(milliseconds: 400));
+    controllerOf(tester).move(const LatLng(52.37, 4.89), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(store.saves, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    expect(store.stored, (lat: 52.37, lon: 4.89));
     await unmount(tester);
   });
 }

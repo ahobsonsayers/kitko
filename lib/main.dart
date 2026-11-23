@@ -5,9 +5,10 @@ import 'package:geocache/auth/login_screen.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/auth/welcome_screen.dart';
 import 'package:geocache/map/map_screen.dart';
+import 'package:geocache/map/map_view_store.dart';
 import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
 
-void main() => runApp(const GeocacheApp());
+void main() => runApp(GeocacheApp(viewStore: SharedPreferencesMapViewStore()));
 
 typedef ClientBuilder = GeocachingClient Function(SessionStore session);
 
@@ -22,6 +23,7 @@ class GeocacheApp extends StatefulWidget {
     this.loginBuilder,
     this.positionLoader,
     this.tileProvider,
+    this.viewStore,
   });
 
   final SecureStorageGateway? sessionGateway;
@@ -29,6 +31,7 @@ class GeocacheApp extends StatefulWidget {
   final LoginBuilder? loginBuilder;
   final PositionLoader? positionLoader;
   final TileProvider? tileProvider;
+  final MapViewStore? viewStore;
 
   @override
   State<GeocacheApp> createState() => _GeocacheAppState();
@@ -37,6 +40,7 @@ class GeocacheApp extends StatefulWidget {
 class _GeocacheAppState extends State<GeocacheApp> {
   late final SessionStore _session;
   late final GeocachingClient _client;
+  MapView? _initialView;
   late Future<bool> _hasSession;
   bool _forceLogin = false;
 
@@ -49,7 +53,21 @@ class _GeocacheAppState extends State<GeocacheApp> {
     _client = (widget.clientBuilder ?? (session) => GeocachingClient(session))(
       _session,
     );
-    _hasSession = _session.isLoggedIn();
+    _hasSession = _start();
+  }
+
+  /// A stored view is read before the map builds: the first frame is already
+  /// the right place, never 0,0. An unreadable view is simply none.
+  Future<bool> _start() async {
+    final store = widget.viewStore;
+    if (store != null) {
+      try {
+        _initialView = await store.read();
+      } on Object {
+        _initialView = null;
+      }
+    }
+    return _session.isLoggedIn();
   }
 
   void _goToLogin() {
@@ -109,6 +127,8 @@ class _GeocacheAppState extends State<GeocacheApp> {
             onSessionExpired: _goToLogin,
             positionLoader: widget.positionLoader,
             tileProvider: widget.tileProvider,
+            initialView: _initialView,
+            viewStore: widget.viewStore,
           );
         },
       ),
