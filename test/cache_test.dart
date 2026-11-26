@@ -114,6 +114,46 @@ void main() {
     );
   });
 
+  test('parses the user found and did-not-find flags', () {
+    final dnf = Cache.fromJson({
+      'code': 'GCDNF',
+      'name': 'A DNF',
+      'geocacheType': 2,
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+      'userFound': false,
+      'userDidNotFind': true,
+    });
+    expect(dnf.userFound, isFalse);
+    expect(dnf.userDidNotFind, isTrue);
+
+    final found = Cache.fromJson({
+      'code': 'GCFOUND',
+      'name': 'Found',
+      'geocacheType': 2,
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+      'userFound': true,
+      'userDidNotFind': true,
+    });
+    expect(found.userFound, isTrue);
+    expect(found.userDidNotFind, isTrue);
+  });
+
+  test('missing status flags default to false', () {
+    final cache = Cache.fromJson({
+      'code': 'GCNONE',
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+    });
+    expect(cache.userFound, isFalse);
+    expect(cache.userDidNotFind, isFalse);
+  });
+
+  test('an unresolved cache carries a name but no map position', () {
+    final cache = Cache.unresolved('GCDNF', name: 'A DNF');
+    expect(cache.geocode, 'GCDNF');
+    expect(cache.name, 'A DNF');
+    expect(cache.hasCoordinates, isFalse);
+  });
+
   test('a non-finite geocacheType falls back to "Cache"', () {
     final cache = Cache.fromJson({
       'code': 'GCTEST3',

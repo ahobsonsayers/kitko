@@ -51,6 +51,43 @@ void main() {
     expect(skips, contains(20));
   });
 
+  testWidgets('shows log dates and leaves unresolved rows inert', (
+    tester,
+  ) async {
+    var shown = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PagedCacheList(
+            fetch: (skip) async => SearchPage(
+              caches: [
+                cache(1),
+                Cache.unresolved('GCX', name: 'Gone Cache'),
+              ],
+              total: 2,
+              logDates: {'GC1': '11/20/2026', 'GCX': '11/18/2026'},
+            ),
+            emptyText: 'Nothing',
+            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
+            onShowOnMap: (_) => shown++,
+            onSessionExpired: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Logged 11/20/2026'), findsOneWidget);
+    expect(find.text('Logged 11/18/2026'), findsOneWidget);
+
+    await tester.tap(find.text('Gone Cache'));
+    expect(shown, 0);
+
+    await tester.tap(find.text('Cache 1'));
+    expect(shown, 1);
+  });
+
   testWidgets('stops at the site cap when more pages exist', (tester) async {
     final skips = <int>[];
     await tester.pumpWidget(

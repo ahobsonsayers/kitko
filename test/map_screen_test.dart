@@ -188,6 +188,43 @@ void main() {
     }
   });
 
+  testWidgets('pins carry the found and DNF status badges', (tester) async {
+    final data = jsonDecode(fixtureRaw) as Map<String, dynamic>;
+    final results = data['results'] as List<dynamic>;
+    final found = results.first as Map<String, dynamic>;
+    found['userFound'] = true;
+    final dnf = results[1] as Map<String, dynamic>;
+    dnf['userDidNotFind'] = true;
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(jsonEncode(data)),
+      onSessionExpired: () {},
+    );
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('pin-GC9XKQ1')),
+        matching: find.byIcon(PhosphorIconsFill.smiley),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('pin-GC8MQR7J')),
+        matching: find.byIcon(PhosphorIconsFill.smileySad),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('pin-GC7T4PZ')),
+        matching: find.byIcon(PhosphorIconsFill.smiley),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('a pin is a 34dp shape in a 48dp tip-anchored tap box', (
     tester,
   ) async {

@@ -17,6 +17,7 @@ void main() {
   final searchRaw = File('test/fixtures/search_response.json')
       .readAsStringSync();
   final foundRaw = File('test/fixtures/found_response.json').readAsStringSync();
+  final foundLogs = File('test/fixtures/my_logs_found.html').readAsStringSync();
   const profileRaw = '''
 var serverParameters = {
   "user:info": {
@@ -41,11 +42,11 @@ var serverParameters = {
     if (request.url.path.contains('serverparameters')) {
       return Response(profileRaw, 200);
     }
+    if (request.url.path == '/my/logs.aspx') {
+      return Response(foundLogs, 200);
+    }
     final query = request.url.queryParameters;
-    final userList =
-        query.containsKey('fb') ||
-        query.containsKey('hb') ||
-        query.containsKey('nfb');
+    final userList = query.containsKey('fb') || query.containsKey('hb');
     return Response(userList ? foundRaw : searchRaw, 200);
   });
 

@@ -715,6 +715,15 @@ class _MapScreenState extends State<MapScreen>
   }
 
   _CacheMarker _markerFor(Cache c, {required bool selected}) {
+    String? status;
+    if (c.userFound) {
+      status = 'found';
+    } else if (c.userDidNotFind) {
+      status = 'did not find';
+    }
+    final label = status == null
+        ? '${c.name}, ${c.typeName}'
+        : '${c.name}, ${c.typeName}, $status';
     return _CacheMarker(
       cache: c,
       point: LatLng(c.lat, c.lon),
@@ -734,12 +743,17 @@ class _MapScreenState extends State<MapScreen>
         child: Semantics(
           button: true,
           selected: selected,
-          label: '${c.name}, ${c.typeName}',
+          label: label,
           // The shape is smaller than the tap box: bottom-anchor it so the
           // tip still points at the coordinate.
           child: Align(
             alignment: Alignment.bottomCenter,
-            child: CachePin(typeId: c.typeId, selected: selected),
+            child: CachePin(
+              typeId: c.typeId,
+              selected: selected,
+              userFound: c.userFound,
+              userDidNotFind: c.userDidNotFind,
+            ),
           ),
         ),
       ),

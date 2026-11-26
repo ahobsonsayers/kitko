@@ -8,7 +8,7 @@ import '../widgets/error_card.dart';
 import 'paged_cache_list.dart';
 
 /// The three lists on the account tab.
-enum AccountListKind { found, owned, dnf }
+enum AccountListKind { found, dnf, owned }
 
 /// The signed-in user's avatar and their own cache lists.
 class AccountScreen extends StatefulWidget {
@@ -109,12 +109,10 @@ class _AccountScreenState extends State<AccountScreen> {
     AccountListKind.found => (skip) => widget.client.foundCaches(
       username: username,
       skip: skip,
+      includeLogDates: true,
     ),
+    AccountListKind.dnf => (skip) => widget.client.dnfCaches(skip: skip),
     AccountListKind.owned => (skip) => widget.client.ownedCaches(
-      username: username,
-      skip: skip,
-    ),
-    AccountListKind.dnf => (skip) => widget.client.dnfCaches(
       username: username,
       skip: skip,
     ),
@@ -122,8 +120,8 @@ class _AccountScreenState extends State<AccountScreen> {
 
   String _emptyText(AccountListKind kind) => switch (kind) {
     AccountListKind.found => 'No finds yet',
+    AccountListKind.dnf => 'No Did Not Find (DNF) logs',
     AccountListKind.owned => 'No caches hidden',
-    AccountListKind.dnf => 'No DNFs',
   };
 
   @override
@@ -177,16 +175,24 @@ class _AccountScreenState extends State<AccountScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: SegmentedButton<AccountListKind>(
               showSelectedIcon: false,
+              style: const ButtonStyle(
+                padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
               segments: const [
                 ButtonSegment(
                   value: AccountListKind.found,
                   label: Text('Found'),
                 ),
                 ButtonSegment(
+                  value: AccountListKind.dnf,
+                  label: Text('Did Not Find (DNF)'),
+                ),
+                ButtonSegment(
                   value: AccountListKind.owned,
                   label: Text('Owned'),
                 ),
-                ButtonSegment(value: AccountListKind.dnf, label: Text('DNF')),
               ],
               selected: {_selected},
               onSelectionChanged: (selection) => setState(() {
@@ -226,6 +232,9 @@ class _AccountScreenState extends State<AccountScreen> {
                   mapReference: widget.mapReference,
                   onShowOnMap: widget.onShowOnMap,
                   onSessionExpired: widget.onSessionExpired,
+                  loadingText: kind == AccountListKind.dnf
+                      ? 'Checking DNFs…'
+                      : null,
                 )
               : const SizedBox.shrink(),
       ],

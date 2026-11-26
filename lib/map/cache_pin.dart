@@ -153,7 +153,13 @@ class ClusterPin extends StatelessWidget {
 /// The tail tip is the bottom-centre of the box, so a marker aligned
 /// [Alignment.topCenter] points exactly at the cache's coordinate.
 class CachePin extends StatelessWidget {
-  const CachePin({super.key, required this.typeId, this.selected = false});
+  const CachePin({
+    super.key,
+    required this.typeId,
+    this.selected = false,
+    this.userFound = false,
+    this.userDidNotFind = false,
+  });
 
   static const _tailHeight = 6.0;
 
@@ -168,12 +174,19 @@ class CachePin extends StatelessWidget {
 
   final int? typeId;
   final bool selected;
+  final bool userFound;
+  final bool userDidNotFind;
 
   @override
   Widget build(BuildContext context) {
     final style = pinStyleFor(typeId);
     final body = size - _tailHeight;
     final glyphSize = body * 0.52;
+    final showStatus = userFound || userDidNotFind;
+    final statusIcon = userFound
+        ? PhosphorIconsFill.smiley
+        : PhosphorIconsFill.smileySad;
+    final statusColor = userFound ? _green : _blue;
     return SizedBox.square(
       dimension: size,
       child: Stack(
@@ -188,6 +201,27 @@ class CachePin extends StatelessWidget {
             top: (body - glyphSize) / 2,
             child: CacheGlyph(style: style, size: glyphSize),
           ),
+          if (showStatus)
+            Positioned(
+              right: 0,
+              top: 0,
+              child: ExcludeSemantics(
+                child: Container(
+                  width: 14,
+                  height: 14,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.black12),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black26, blurRadius: 2),
+                    ],
+                  ),
+                  child: Icon(statusIcon, size: 11, color: statusColor),
+                ),
+              ),
+            ),
         ],
       ),
     );

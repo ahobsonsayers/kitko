@@ -75,6 +75,39 @@ void main() {
     expect((box.decoration as BoxDecoration).color, pinStyleFor(8).color);
   });
 
+  testWidgets('a found pin shows the smiley badge, not the sad face', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(child: CachePin(typeId: 2, userFound: true)),
+      ),
+    );
+
+    expect(find.byIcon(PhosphorIconsFill.smiley), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.smileySad), findsNothing);
+  });
+
+  testWidgets('a DNF pin shows the sad-face badge', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(child: CachePin(typeId: 2, userDidNotFind: true)),
+      ),
+    );
+
+    expect(find.byIcon(PhosphorIconsFill.smileySad), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.smiley), findsNothing);
+  });
+
+  testWidgets('an unknown status pin has no badge', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: Center(child: CachePin(typeId: 2))),
+    );
+
+    expect(find.byIcon(PhosphorIconsFill.smiley), findsNothing);
+    expect(find.byIcon(PhosphorIconsFill.smileySad), findsNothing);
+  });
+
   testWidgets('a cluster bubble fits three digits', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: Center(child: ClusterPin(count: 128, typeId: 2))),

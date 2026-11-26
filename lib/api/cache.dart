@@ -1,8 +1,8 @@
 /// A geocache as returned by the geocaching.com search API.
 ///
-/// Field values come from the site's search API; premium-only information
-/// (flags, membership gating) is intentionally not modeled and never shown
-/// in the UI.
+/// Field values come from the site's search API; premium cache-attribute
+/// information is intentionally not modeled. The user's own log status is
+/// kept so the map and the account lists agree.
 class Cache {
   const Cache({
     required this.geocode,
@@ -11,7 +11,22 @@ class Cache {
     required this.typeName,
     required this.lat,
     required this.lon,
+    this.userFound = false,
+    this.userDidNotFind = false,
+    this.hasCoordinates = true,
   });
+
+  /// A row whose cache page could not be read: shown in a list, never on the
+  /// map or in a distance calculation.
+  factory Cache.unresolved(String geocode, {String? name}) => Cache(
+    geocode: geocode,
+    name: name == null || name.isEmpty ? geocode : name,
+    typeId: null,
+    typeName: 'Cache',
+    lat: 0,
+    lon: 0,
+    hasCoordinates: false,
+  );
 
   final String geocode;
   final String name;
@@ -21,6 +36,16 @@ class Cache {
   final String typeName;
   final double lat;
   final double lon;
+
+  /// Whether any find log exists. This wins over [userDidNotFind], matching
+  /// the site's search result and map marker rule.
+  final bool userFound;
+
+  /// Whether a Did Not Find log exists.
+  final bool userDidNotFind;
+
+  /// Whether [lat] and [lon] point at a real cache.
+  final bool hasCoordinates;
 
   /// Throws [FormatException] when the coordinates are missing, not numeric
   /// or not finite: callers skip such entries rather than pin at lat/lon 0.
@@ -38,6 +63,8 @@ class Cache {
     final typeId = rawType is num && rawType.isFinite ? rawType.toInt() : null;
     final rawName = json['name'];
     final rawCode = json['code'];
+    final rawFound = json['userFound'];
+    final rawDidNotFind = json['userDidNotFind'];
     return Cache(
       geocode: rawCode is String ? rawCode : '',
       name: rawName is String ? rawName : '',
@@ -45,6 +72,8 @@ class Cache {
       typeName: types[typeId]?.name ?? 'Cache',
       lat: rawLat.toDouble(),
       lon: rawLon.toDouble(),
+      userFound: rawFound is bool && rawFound,
+      userDidNotFind: rawDidNotFind is bool && rawDidNotFind,
     );
   }
 

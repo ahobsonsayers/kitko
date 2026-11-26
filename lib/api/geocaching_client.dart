@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -6,6 +7,7 @@ import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/coordinate_parser.dart';
 import 'package:geocache/auth/session_probe.dart';
 import 'package:geocache/auth/session_store.dart';
+import 'package:html/dom.dart' show Document, Element;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
@@ -60,10 +62,17 @@ class SearchBox {
 
 /// One answer from the site's search: the caches and how many exist in total.
 class SearchPage {
-  const SearchPage({required this.caches, required this.total});
+  const SearchPage({
+    required this.caches,
+    required this.total,
+    this.logDates = const {},
+  });
 
   final List<Cache> caches;
   final int total;
+
+  /// Raw My Logs date text keyed by GC code.
+  final Map<String, String> logDates;
 }
 
 /// The signed-in user as the website reports them.
@@ -94,6 +103,7 @@ class GeocachingClient {
     this._session, {
     http.Client? client,
     this.probeTimeout = _defaultProbeTimeout,
+    this.logDateTimeout = _defaultLogDateTimeout,
   }) : _client = client ?? http.Client();
 
   static const _base = 'https://www.geocaching.com';
@@ -122,6 +132,9 @@ class GeocachingClient {
   /// How long a session probe waits before it gives up on the site.
   static const _defaultProbeTimeout = Duration(seconds: 10);
 
+  /// Found dates are best-effort: the list must not wait on legacy HTML.
+  static const _defaultLogDateTimeout = Duration(seconds: 6);
+
   /// The radius the site expects next to a viewport box.
   static const _rad = '16000';
 
@@ -131,7 +144,29 @@ class GeocachingClient {
   /// How long [probeSession] waits for the site to answer.
   final Duration probeTimeout;
 
+  /// How long found dates may delay the found list.
+  final Duration logDateTimeout;
+
   String? _token;
+
+  /// The DNF list is built lazily from My Logs and cached per refresh.
+  _UserLogsPager? _dnfPager;
+  Map<String, String>? _dnfHeaders;
+  final _dnfEntries = <_LogEntry>[];
+  int _dnfResolved = 0;
+  final _dnfKept = <Cache>[];
+  final _dnfDates = <String, String>{};
+  bool _dnfExhausted = false;
+
+  static const _dnfPageCap = 1000;
+
+  /// My Logs pagers for found dates, one per found log type.
+  final _foundLogs = <int, _UserLogsPager>{};
+  final _foundDates = <String, String>{};
+
+  /// Lab log dates from the Labs site, rebuilt on refresh. Lab finds are not
+  /// in My Logs, so they need their own source.
+  Map<String, String>? _labDates;
 
   /// Searches the caches inside a viewport.
   ///
@@ -162,21 +197,190 @@ class GeocachingClient {
   );
 
   /// The caches this user found, newest first.
+  ///
+  /// The search result has no user log date, so [includeLogDates] reads the
+  /// My Logs found page and attaches the newest matching raw date.
   Future<SearchPage> foundCaches({
     required String username,
     int take = 50,
     int skip = 0,
-  }) => _searchPage(
-    _searchUri(
-      fb: username,
-      hf: '0',
-      sa: true,
-      sort: 'foundDate',
-      asc: false,
-      take: take,
-      skip: skip,
-    ),
+    bool includeLogDates = false,
+  }) async {
+    final page = await _searchPage(
+      _searchUri(
+        fb: username,
+        hf: '0',
+        sa: true,
+        sort: 'foundDate',
+        asc: false,
+        take: take,
+        skip: skip,
+      ),
+    );
+    if (!includeLogDates) return page;
+    if (skip == 0) {
+      _foundLogs.clear();
+      _foundDates.clear();
+      _labDates = null;
+    }
+    if (page.caches.isEmpty) return page;
+
+    try {
+      await _fillFoundDates(page).timeout(logDateTimeout);
+    } on TimeoutException {
+      // The list must still load; the abandoned pass keeps only dates.
+      _foundLogs.clear();
+    }
+
+    final dates = <String, String>{};
+    for (final cache in page.caches) {
+      final date = _foundDates[cache.geocode];
+      if (date != null) dates[cache.geocode] = date;
+    }
+    return SearchPage(caches: page.caches, total: page.total, logDates: dates);
+  }
+
+  Future<void> _fillFoundDates(SearchPage page) async {
+    final deadline = DateTime.now().add(logDateTimeout);
+    // Found it, Attended and Webcam Photo Taken are the log types the site
+    // counts as finds. Each has its own My Logs filter.
+    const foundLts = [2, 10, 11];
+    const pageBudget = 10;
+    bool allDated() => page.caches.every(
+      (cache) => _isLab(cache) || _foundDates.containsKey(cache.geocode),
+    );
+
+    final headers = await _htmlHeaders();
+    for (final lt in foundLts) {
+      if (allDated() || !DateTime.now().isBefore(deadline)) break;
+      try {
+        final pager = _foundLogs.putIfAbsent(
+          lt,
+          () => _UserLogsPager(this, lt: lt),
+        );
+        var pagesRead = 0;
+        while (pager.hasMore &&
+            pagesRead < pageBudget &&
+            !allDated() &&
+            DateTime.now().isBefore(deadline)) {
+          await pager.readNext(headers);
+          pagesRead++;
+          for (final entry in pager.entries) {
+            _foundDates.putIfAbsent(entry.geocode, () => entry.date);
+          }
+        }
+      } on SessionExpiredException {
+        rethrow;
+      } on Object {
+        // Dates are additive; a broken My Logs list must not hide the finds.
+      }
+    }
+
+    // Lab finds are logged as Found it but are not in My Logs. The Labs site
+    // has its own list; read it once per refresh and match by code or name.
+    final labCaches = page.caches
+        .where((cache) => !_foundDates.containsKey(cache.geocode))
+        .where(_isLab)
+        .toList();
+    if (labCaches.isEmpty || !DateTime.now().isBefore(deadline)) return;
+
+    final remaining = deadline.difference(DateTime.now());
+    final labDates = _labDates ?? await _readLabDates(remaining);
+    _labDates = labDates;
+    for (final cache in labCaches) {
+      final date =
+          labDates['code:${cache.geocode}'] ??
+          labDates['name:${_normalizeLabName(cache.name)}'];
+      if (date != null) _foundDates[cache.geocode] = date;
+    }
+  }
+
+  static const _labLogsUrl = 'https://labs.geocaching.com/logs';
+  static const _labLoginUrl =
+      'https://labs.geocaching.com/LoginGeocaching/GeocachingLogin'
+      '?returnUrl=%2Flogs';
+  static final _labDate = RegExp(
+    r'\d{1,2}/\d{1,2}/\d{4}'
+    r'|\d{4}-\d{2}-\d{2}'
+    r'|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},\s+\d{4}\b'
+    r'|\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}\b',
+    caseSensitive: false,
   );
+  static final _labCode = RegExp(
+    r'\b(?:AL|GC)[0-9A-Z]{2,}\b',
+    caseSensitive: false,
+  );
+
+  bool _isLab(Cache cache) => cache.typeId == 1306 || cache.typeId == 1853;
+
+  Future<Map<String, String>> _readLabDates(Duration timeout) async {
+    if (timeout <= Duration.zero) return const {};
+    try {
+      final headers = await _htmlHeaders();
+      var response = await _client
+          .get(Uri.parse(_labLogsUrl), headers: headers)
+          .timeout(timeout);
+      var document = _labDocument(response);
+      if (_isLabSignIn(document)) {
+        response = await _client
+            .get(Uri.parse(_labLoginUrl), headers: headers)
+            .timeout(timeout);
+        document = _labDocument(response);
+      }
+      if (response.statusCode != 200 || _isLabSignIn(document)) {
+        return const {};
+      }
+      return _parseLabDates(document);
+    } on Object {
+      // Dates are additive; a Labs failure must not hide the finds.
+      return const {};
+    }
+  }
+
+  Document _labDocument(http.Response response) =>
+      html_parser.parse(utf8.decode(response.bodyBytes, allowMalformed: true));
+
+  bool _isLabSignIn(Document document) =>
+      document.querySelector('input[name=UsernameOrEmail]') != null ||
+      document.querySelector('form[action*=signin]') != null;
+
+  Map<String, String> _parseLabDates(Document document) {
+    final dates = <String, String>{};
+    final seen = <Element>{};
+    final containers = <Element>[
+      ...document.querySelectorAll('tr'),
+      ...document.querySelectorAll('li, article, .card, .log, .log-item'),
+    ];
+    for (final container in containers) {
+      if (!seen.add(container)) continue;
+      final text = container.text;
+      final date = _labDate.firstMatch(text)?.group(0);
+      if (date == null) continue;
+      final code = _labCode.firstMatch(text)?.group(0);
+      if (code != null) dates['code:${code.toUpperCase()}'] = date;
+      final name = _labName(container);
+      if (name.isNotEmpty) dates['name:${_normalizeLabName(name)}'] = date;
+    }
+    return dates;
+  }
+
+  String _labName(Element container) {
+    var best = '';
+    for (final anchor in container.querySelectorAll('a')) {
+      final text = anchor.text.trim();
+      if (text.length > best.length) best = text;
+    }
+    if (best.isNotEmpty) return best;
+    for (final selector in ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) {
+      final text = container.querySelector(selector)?.text.trim() ?? '';
+      if (text.isNotEmpty) return text;
+    }
+    final text = container.text.replaceAll(_labDate, ' ').trim();
+    return text.split(RegExp(r'\s{2,}|\n')).first.trim();
+  }
+
+  String _normalizeLabName(String name) =>
+      name.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
 
   /// The caches this user hid, newest first.
   Future<SearchPage> ownedCaches({
@@ -194,21 +398,92 @@ class GeocachingClient {
     ),
   );
 
-  /// The caches this user logged a Did Not Find on.
-  Future<SearchPage> dnfCaches({
-    required String username,
-    int take = 50,
-    int skip = 0,
-  }) => _searchPage(
-    _searchUri(
-      nfb: username,
-      sa: true,
-      sort: 'foundDate',
-      asc: false,
-      take: take,
-      skip: skip,
-    ),
-  );
+  /// The caches this user logged a Did Not Find on and has not found.
+  ///
+  /// The search API cannot filter by DNF logs, so My Logs is the source of the
+  /// codes and dates. Each code is then resolved through the JSON search to
+  /// get its current status and position.
+  Future<SearchPage> dnfCaches({int take = 50, int skip = 0}) async {
+    if (skip == 0) {
+      _dnfPager = null;
+      _dnfHeaders = null;
+      _dnfEntries.clear();
+      _dnfResolved = 0;
+      _dnfKept.clear();
+      _dnfDates.clear();
+      _dnfExhausted = false;
+    }
+    final wanted = (skip + take).clamp(0, _dnfPageCap).toInt();
+    await _resolveDnfUntil(wanted);
+    final start = skip.clamp(0, _dnfKept.length).toInt();
+    final end = (start + take).clamp(0, _dnfKept.length).toInt();
+    final slice = _dnfKept.sublist(start, end);
+    final dates = <String, String>{};
+    for (final cache in slice) {
+      final date = _dnfDates[cache.geocode];
+      if (date != null) dates[cache.geocode] = date;
+    }
+    final total = _dnfExhausted ? _dnfKept.length : _dnfPageCap;
+    return SearchPage(caches: slice, total: total, logDates: dates);
+  }
+
+  Future<void> _resolveDnfUntil(int wanted) async {
+    while (_dnfKept.length < wanted) {
+      if (_dnfResolved < _dnfEntries.length) {
+        await _resolveDnfChunk(wanted - _dnfKept.length);
+        continue;
+      }
+      if (_dnfExhausted) return;
+      await _readDnfPage();
+    }
+  }
+
+  Future<void> _readDnfPage() async {
+    final pager = _dnfPager ??= _UserLogsPager(this, lt: 3);
+    final headers = _dnfHeaders ??= await _htmlHeaders();
+    if (!pager.hasMore) {
+      _dnfExhausted = true;
+      return;
+    }
+    final before = pager.entries.length;
+    await pager.readNext(headers);
+    for (var i = before; i < pager.entries.length; i++) {
+      final entry = pager.entries[i];
+      _dnfEntries.add(entry);
+      _dnfDates[entry.geocode] = entry.date;
+    }
+    if (!pager.hasMore && _dnfResolved >= _dnfEntries.length) {
+      _dnfExhausted = true;
+    }
+  }
+
+  Future<void> _resolveDnfChunk(int maxEntries) async {
+    const workers = 4;
+    final count = math.min(
+      math.min(workers, maxEntries),
+      _dnfEntries.length - _dnfResolved,
+    );
+    if (count <= 0) return;
+    final end = _dnfResolved + count;
+    final chunk = _dnfEntries.sublist(_dnfResolved, end);
+    final answers = await Future.wait(
+      chunk.map((entry) async {
+        try {
+          return (entry, await lookupCode(entry.geocode));
+        } on SessionExpiredException {
+          rethrow;
+        } on RateLimitedException {
+          rethrow;
+        } on Object {
+          return (entry, Cache.unresolved(entry.geocode, name: entry.name));
+        }
+      }),
+    );
+    for (final (_, cache) in answers) {
+      if (!cache.userFound) _dnfKept.add(cache);
+    }
+    _dnfResolved = end;
+  }
 
   Uri _searchUri({
     double? lat,
@@ -217,7 +492,6 @@ class GeocachingClient {
     String? cn,
     String? fb,
     String? hb,
-    String? nfb,
     String? hf,
     bool sa = false,
     int take = 500,
@@ -232,7 +506,6 @@ class GeocachingClient {
       'cn': ?cn,
       'fb': ?fb,
       'hb': ?hb,
-      'nfb': ?nfb,
       'hf': ?hf,
       if (sa) 'sa': '1',
       'take': '$take',
@@ -272,6 +545,14 @@ class GeocachingClient {
   /// client's own charset, language and XHR markers.
   Future<Map<String, String>> _headers() async =>
       _headersFor(await _session.cookies(), await _session.userAgent());
+
+  /// The header set for the legacy HTML pages: the site treats them as normal
+  /// page loads, not XHR calls.
+  Future<Map<String, String>> _htmlHeaders() async {
+    final headers = await _headers();
+    headers.remove('X-Requested-With');
+    return headers;
+  }
 
   /// The same header set for a *candidate* session: the cookies the login
   /// WebView holds right now, not the ones already stored.
@@ -608,4 +889,166 @@ class RateLimitedException implements Exception {
 
   @override
   String toString() => 'Rate limited (retry after ${retryAfter.inSeconds}s)';
+}
+
+class _LogEntry {
+  const _LogEntry(this.geocode, this.name, this.date);
+
+  final String geocode;
+  final String name;
+  final String date;
+}
+
+/// Reads one My Logs list, following the ASP.NET pager one page at a time.
+class _UserLogsPager {
+  _UserLogsPager(this._client, {required this.lt});
+
+  static const _maxPages = 100;
+  static final _gcCode = RegExp(r'GC[0-9A-HJKMNP-TV-Z]{1,5}');
+  static final _postback = RegExp(r"__doPostBack\('([^']+)'");
+  static final _date = RegExp(r'\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}');
+
+  final GeocachingClient _client;
+  final int lt;
+
+  final entries = <_LogEntry>[];
+  final _seen = <String>{};
+  final _form = <String, String>{};
+
+  Uri? _uri;
+  String? _eventTarget;
+  bool _started = false;
+  bool _finished = false;
+  int _pages = 0;
+
+  bool get hasMore => !_finished;
+
+  Future<void> readNext(Map<String, String> headers) async {
+    if (_finished) return;
+    if (!_started) {
+      _started = true;
+      _uri = Uri.parse('${GeocachingClient._base}/my/logs.aspx')
+          .replace(queryParameters: {'s': '1', 'lt': '$lt'});
+      final response = await _client._client
+          .get(_uri!, headers: headers)
+          .timeout(GeocachingClient._timeout);
+      _consume(response);
+      return;
+    }
+
+    final target = _eventTarget;
+    if (target == null) {
+      _finished = true;
+      return;
+    }
+    final body = {..._form, '__EVENTTARGET': target, '__EVENTARGUMENT': ''};
+    final response = await _client._client
+        .post(
+          _uri!,
+          headers: {
+            ...headers,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: body,
+        )
+        .timeout(GeocachingClient._timeout);
+    _consume(response);
+  }
+
+  void _consume(http.Response response) {
+    _client._checkStatus(response);
+    final document = html_parser.parse(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    if (_isSignIn(document)) throw SessionExpiredException();
+
+    final form = document.querySelector('#aspnetForm');
+    if (form != null) {
+      _form.clear();
+      for (final input in form.querySelectorAll('input[type=hidden]')) {
+        final name = input.attributes['name'];
+        if (name == null || name.isEmpty) continue;
+        _form[name] = input.attributes['value'] ?? '';
+      }
+    }
+
+    var rows = document.querySelectorAll('table.Table tbody tr');
+    if (rows.isEmpty) rows = document.querySelectorAll('table tbody tr');
+    if (form == null && rows.isEmpty) throw SearchFailedException(-1);
+    final before = entries.length;
+    for (final row in rows) {
+      final entry = _entry(row);
+      if (entry == null) continue;
+      if (!_seen.add(entry.geocode)) continue;
+      entries.add(entry);
+    }
+
+    _eventTarget = _nextTarget(document);
+    _pages++;
+    if (_eventTarget == null ||
+        _pages >= _maxPages ||
+        entries.length == before) {
+      _finished = true;
+    }
+  }
+
+  _LogEntry? _entry(Element row) {
+    final link = row.querySelector('a[href*="/geocache/"]');
+    if (link == null) return null;
+    final href = link.attributes['href'] ?? '';
+    final match = _gcCode.firstMatch(href.toUpperCase());
+    if (match == null) return null;
+    final geocode = match.group(0)!;
+
+    var name = '';
+    for (final anchor in row.querySelectorAll('a[href*="/geocache/"]')) {
+      final text = anchor.text.trim();
+      if (text.isEmpty || isGcCode(text)) continue;
+      name = text;
+      break;
+    }
+    if (name.isEmpty) name = geocode;
+
+    final cells = row.querySelectorAll('td');
+    var date = '';
+    if (cells.length > 2) date = cells[2].text.trim();
+    if (date.isEmpty) {
+      for (final cell in cells) {
+        final found = _date.firstMatch(cell.text);
+        if (found != null) {
+          date = found.group(0)!;
+          break;
+        }
+      }
+    }
+    return _LogEntry(geocode, name, date);
+  }
+
+  String? _nextTarget(Document document) {
+    for (final link in document.querySelectorAll('a')) {
+      final href = link.attributes['href'] ?? '';
+      if (!href.contains('__doPostBack')) continue;
+      final alt = link.querySelector('img')?.attributes['alt'];
+      final label = [
+        link.text,
+        link.attributes['title'],
+        link.attributes['aria-label'],
+        alt,
+      ].whereType<String>().join(' ').trim().toLowerCase();
+      if (!label.contains('next') &&
+          label != '>' &&
+          label != '›' &&
+          label != '»') {
+        continue;
+      }
+      final match = _postback.firstMatch(href);
+      if (match != null) return match.group(1);
+    }
+    return null;
+  }
+
+  bool _isSignIn(Document document) =>
+      document.querySelector('input[name=UsernameOrEmail]') != null ||
+      document.querySelector('#UsernameOrEmail') != null ||
+      document.querySelector('form[action*="signin"]') != null;
 }

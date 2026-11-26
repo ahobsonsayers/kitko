@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,11 @@ import 'support/mock_client.dart';
 
 void main() {
   final foundRaw = File('test/fixtures/found_response.json').readAsStringSync();
+  final foundLogs = File('test/fixtures/my_logs_found.html').readAsStringSync();
+  final dnfPage1 = File('test/fixtures/my_logs_dnf_page1.html')
+      .readAsStringSync();
+  final dnfPage2 = File('test/fixtures/my_logs_dnf_page2.html')
+      .readAsStringSync();
   const profileRaw = '''
 var serverParameters = {
   "user:info": {
@@ -38,6 +44,12 @@ var serverParameters = {
     expired = false;
     loggedOut = false;
   });
+
+  Future<void> wait(WidgetTester tester) async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
 
   Future<void> pump(
     WidgetTester tester,
@@ -64,57 +76,136 @@ var serverParameters = {
         ),
       ),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    await wait(tester);
+  }
+
+  String dnfJson(String code, String name, {bool found = false}) => jsonEncode({
+    'total': 1,
+    'results': [
+      {
+        'code': code,
+        'name': name,
+        'geocacheType': 2,
+        'postedCoordinates': {'latitude': 51.45, 'longitude': -2.59},
+        'userFound': found,
+        'userDidNotFind': !found,
+      },
+    ],
+  });
+
+  Future<Response> foundHandler(Request request) async {
+    if (request.url.path.contains('serverparameters')) {
+      return Response(profileRaw, 200);
+    }
+    if (request.url.path == '/my/logs.aspx') return Response(foundLogs, 200);
+    return Response(foundRaw, 200);
   }
 
   Request lastSearch() =>
       requests.lastWhere((request) => request.url.path.contains('/search/'));
 
-  testWidgets('shows the profile and the found list', (tester) async {
-    await pump(tester, (request) async {
-      if (request.url.path.contains('serverparameters')) {
-        return Response(profileRaw, 200);
-      }
-      return Response(foundRaw, 200);
-    });
+  testWidgets('shows the profile and the found list with its date', (
+    tester,
+  ) async {
+    await pump(tester, foundHandler);
 
     expect(find.text('TestCacher'), findsOneWidget);
     expect(find.text('A Found Cache'), findsOneWidget);
+    expect(find.text('Logged 11/19/2026'), findsOneWidget);
     expect(lastSearch().url.queryParameters['fb'], 'TestCacher');
   });
 
-  testWidgets('the segments ask for my hides and my DNFs', (tester) async {
+  testWidgets('the tab order is Found, Did Not Find (DNF), Owned', (
+    tester,
+  ) async {
+    await pump(tester, foundHandler);
+
+    final found = tester.getCenter(find.text('Found'));
+    final dnf = tester.getCenter(find.text('Did Not Find (DNF)'));
+    final owned = tester.getCenter(find.text('Owned'));
+    expect(found.dx, lessThan(dnf.dx));
+    expect(dnf.dx, lessThan(owned.dx));
+  });
+
+  testWidgets('the segments ask for my hides and my DNF logs', (tester) async {
     await pump(tester, (request) async {
       if (request.url.path.contains('serverparameters')) {
         return Response(profileRaw, 200);
       }
-      return Response(foundRaw, 200);
+      if (request.url.path == '/my/logs.aspx') {
+        return Response(dnfPage1, 200);
+      }
+      if (request.method == 'POST') {
+        return Response(dnfPage2, 200);
+      }
+      if (request.url.path.startsWith('/geocache/')) {
+        return Response('not found', 404);
+      }
+      return switch (request.url.queryParameters['cn']) {
+        'GC100' => Response(dnfJson('GC100', 'First DNF'), 200),
+        'GC101' => Response(dnfJson('GC101', 'Found Later', found: true), 200),
+        'GC102' => Response('', 500),
+        _ => Response(foundRaw, 200),
+      };
     });
 
     await tester.tap(find.text('Owned'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    await wait(tester);
     expect(lastSearch().url.queryParameters['hb'], 'TestCacher');
 
-    await tester.tap(find.text('DNF'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(lastSearch().url.queryParameters['nfb'], 'TestCacher');
+    await tester.tap(find.text('Did Not Find (DNF)'));
+    await wait(tester);
+    expect(find.text('First DNF'), findsOneWidget);
+    expect(find.text('Found Later'), findsNothing);
+    expect(find.text('Logged 11/20/2026'), findsOneWidget);
+    expect(
+      requests.where((request) => request.url.path == '/my/logs.aspx'),
+      isNotEmpty,
+    );
+    expect(
+      requests.where(
+        (request) => request.url.queryParameters.containsKey('nfb'),
+      ),
+      isEmpty,
+    );
   });
 
   testWidgets('tapping a cache opens it on the map', (tester) async {
+    await pump(tester, foundHandler);
+
+    await tester.tap(find.text('A Found Cache'));
+    expect(shown?.geocode, 'GC7FND1');
+  });
+
+  testWidgets('the DNF tab has its own empty message', (tester) async {
     await pump(tester, (request) async {
       if (request.url.path.contains('serverparameters')) {
         return Response(profileRaw, 200);
       }
+      if (request.url.path == '/my/logs.aspx') {
+        return Response(
+          '<html><body><form id="aspnetForm"></form></body></html>',
+          200,
+        );
+      }
       return Response(foundRaw, 200);
     });
 
-    await tester.tap(find.text('A Found Cache'));
-    expect(shown?.geocode, 'GC7FND1');
+    await tester.tap(find.text('Did Not Find (DNF)'));
+    await wait(tester);
+    expect(find.text('No Did Not Find (DNF) logs'), findsOneWidget);
+  });
+
+  testWidgets('the three labels fit a 320dp screen', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pump(tester, foundHandler);
+
+    expect(find.text('Did Not Find (DNF)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('an empty list says so', (tester) async {

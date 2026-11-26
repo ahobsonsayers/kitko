@@ -43,6 +43,22 @@ void main() {
     expect(find.text('1.5 km'), findsNothing);
   });
 
+  testWidgets('shows the raw log date under the facts', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(
+            cache: cache,
+            logDate: '11/20/2026',
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Logged 11/20/2026'), findsOneWidget);
+  });
+
   testWidgets('reports a tap', (tester) async {
     var taps = 0;
     await tester.pumpWidget(

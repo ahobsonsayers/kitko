@@ -16,6 +16,7 @@ class PagedCacheList extends StatefulWidget {
     required this.mapReference,
     required this.onShowOnMap,
     required this.onSessionExpired,
+    this.loadingText,
   });
 
   /// Fetches the page starting at [skip].
@@ -25,6 +26,9 @@ class PagedCacheList extends StatefulWidget {
   final ValueChanged<Cache> onShowOnMap;
   final VoidCallback onSessionExpired;
 
+  /// A line under the first-load spinner, for work that is visibly slow.
+  final String? loadingText;
+
   @override
   State<PagedCacheList> createState() => _PagedCacheListState();
 }
@@ -33,6 +37,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
   static const _pageCap = 1000;
 
   final _items = <Cache>[];
+  final _dates = <String, String>{};
   final _scroll = ScrollController();
 
   int _skip = 0;
@@ -65,6 +70,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
     if (reset) {
       _seq++;
       _items.clear();
+      _dates.clear();
       _skip = 0;
       _exhausted = false;
       _loadedOnce = false;
@@ -82,6 +88,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
       if (!mounted || seq != _seq) return;
       setState(() {
         _skip += page.caches.length;
+        _dates.addAll(page.logDates);
         for (final cache in page.caches) {
           if (_items.every((item) => item.geocode != cache.geocode)) {
             _items.add(cache);
@@ -108,7 +115,20 @@ class _PagedCacheListState extends State<PagedCacheList> {
   @override
   Widget build(BuildContext context) {
     if (!_loadedOnce && _loading) {
-      return const Center(child: CircularProgressIndicator());
+      final text = widget.loadingText;
+      if (text == null) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+            Text(text),
+          ],
+        ),
+      );
     }
     if (!_loadedOnce && _error != null && _items.isEmpty) {
       return ErrorCard(message: _error!, onRetry: () => _load());
@@ -126,11 +146,15 @@ class _PagedCacheListState extends State<PagedCacheList> {
         itemBuilder: (context, index) {
           if (index == _items.length) return _footer();
           final cache = _items[index];
+          final resolved = cache.hasCoordinates;
           return CacheSummaryTile(
             key: ValueKey('account-${cache.geocode}'),
             cache: cache,
-            distanceMeters: widget.mapReference.distanceTo(cache),
-            onTap: () => widget.onShowOnMap(cache),
+            distanceMeters: resolved
+                ? widget.mapReference.distanceTo(cache)
+                : null,
+            logDate: _dates[cache.geocode],
+            onTap: resolved ? () => widget.onShowOnMap(cache) : null,
           );
         },
       ),
