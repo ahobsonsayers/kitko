@@ -257,7 +257,7 @@ void main() {
     // The selected pin moves to its own layer above the clusters; its shape
     // stays the same size, the red ring marks it.
     final selected = tester
-        .widget<MarkerLayer>(find.byType(MarkerLayer))
+        .widget<MarkerLayer>(find.byKey(const ValueKey('selected-pin-layer')))
         .markers
         .single;
     expect(selected.width, 48);
@@ -1447,6 +1447,13 @@ void main() {
     final compass = find.byKey(const ValueKey('map-compass'));
     expect(tester.getTopRight(compass).dx, closeTo(screen.width - 12, 1));
     expect(tester.getTopLeft(compass).dy, closeTo(12, 1));
+    // Nothing to reset at launch: the compass is away.
+    expect(
+      tester
+          .widget<Opacity>(find.byKey(const ValueKey('compass-opacity')))
+          .opacity,
+      0,
+    );
   });
 
   testWidgets('a twist is reset to north from the compass', (tester) async {
@@ -1461,7 +1468,15 @@ void main() {
       await movePinch(tester, fingers, center, 50, 5.0 * i);
     }
     await endPinch(tester, fingers);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 150));
     expect(controllerOf(tester).camera.rotation.abs(), greaterThan(10));
+    expect(
+      tester
+          .widget<Opacity>(find.byKey(const ValueKey('compass-opacity')))
+          .opacity,
+      1,
+    );
 
     await tester.tap(find.byKey(const ValueKey('map-compass')));
     await tester.pump();
@@ -2156,5 +2171,296 @@ void main() {
 
     expect(store.stored, (lat: 52.37, lon: 4.89));
     await unmount(tester);
+  });
+
+  testWidgets('the locate button sits at the bottom right', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 14);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final screen = tester.getSize(find.byType(Scaffold));
+    final button = find.byKey(const ValueKey('map-locate'));
+    expect(tester.getBottomRight(button).dx, closeTo(screen.width - 12, 1));
+    expect(tester.getBottomRight(button).dy, closeTo(screen.height - 12, 1));
+  });
+
+  testWidgets('the locate button is gone while the dot is centred', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('map-locate')), findsNothing);
+
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 14);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const ValueKey('map-locate')), findsOneWidget);
+  });
+
+  testWidgets('locate moves at once, then again on the fresh fix', (
+    tester,
+  ) async {
+    final fresh = Completer<({double lat, double lon})>();
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () =>
+          calls++ == 0 ? Future.value((lat: 51.45, lon: -2.59)) : fresh.future,
+    );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 10);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // The known fix arrives before the GPS does.
+    var camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.45, 1e-9));
+    expect(camera.center.longitude, closeTo(-2.59, 1e-9));
+    expect(camera.zoom, 14);
+
+    fresh.complete((lat: 51.50, lon: -2.65));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.50, 1e-9));
+    expect(camera.center.longitude, closeTo(-2.65, 1e-9));
+  });
+
+  testWidgets('a failed refresh with a known fix stays quiet', (tester) async {
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () async {
+        if (calls++ == 0) return (lat: 51.45, lon: -2.59);
+        throw LocationException('Location services are off — turn them on');
+      },
+    );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 14);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(SnackBar), findsNothing);
+    final camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.45, 1e-9));
+    expect(camera.center.longitude, closeTo(-2.59, 1e-9));
+  });
+
+  testWidgets('the dot marks the fix', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    final camera = controllerOf(tester).camera;
+    final dot = tester.getCenter(find.byKey(const ValueKey('user-dot')));
+    final at = camera.latLngToScreenOffset(const LatLng(51.45, -2.59));
+    expect(dot.dx, closeTo(at.dx, 1));
+    expect(dot.dy, closeTo(at.dy, 1));
+  });
+
+  testWidgets('locate recentres at 14 on a fresh fix', (tester) async {
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () async =>
+          calls++ == 0 ? (lat: 51.45, lon: -2.59) : (lat: 51.50, lon: -2.65),
+    );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 10);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.50, 1e-9));
+    expect(camera.center.longitude, closeTo(-2.65, 1e-9));
+    expect(camera.zoom, 14);
+
+    // The dot follows the new fix, not the first load.
+    final dot = tester.getCenter(find.byKey(const ValueKey('user-dot')));
+    final at = camera.latLngToScreenOffset(const LatLng(51.50, -2.65));
+    expect(dot.dx, closeTo(at.dx, 1));
+    expect(dot.dy, closeTo(at.dy, 1));
+  });
+
+  testWidgets('locate searches the view it flies to', (tester) async {
+    final requests = <Request>[];
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+      position: () async =>
+          calls++ == 0 ? (lat: 51.45, lon: -2.59) : (lat: 51.50, lon: -2.65),
+    );
+    controllerOf(tester).move(const LatLng(51.30, -2.30), 12);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    final before = searchRequests(requests).length;
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    final searches = searchRequests(requests);
+    expect(searches.length, before + 1);
+    final params = searches.last.url.queryParameters;
+    expect(params['origin'], '51.5,-2.65');
+    final box = params['box']!.split(',').map(double.parse).toList();
+    expect(box[0], greaterThan(51.5));
+    expect(box[1], lessThan(-2.65));
+    expect(box[2], lessThan(51.5));
+    expect(box[3], greaterThan(-2.65));
+  });
+
+  testWidgets('locate spins until the fix lands', (tester) async {
+    final fix = Completer<({double lat, double lon})>();
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () =>
+          calls++ == 0 ? Future.value((lat: 51.45, lon: -2.59)) : fix.future,
+    );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 14);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('locate-busy')), findsOneWidget);
+
+    fix.complete((lat: 51.45, lon: -2.59));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('locate-busy')), findsNothing);
+  });
+
+  testWidgets('a failed locate says why and keeps the view', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () async {
+        throw LocationException('Location services are off — turn them on');
+      },
+    );
+    final before = controllerOf(tester).camera.center;
+
+    // The error card covers the button's centre; its right strip is exposed.
+    final screen = tester.getSize(find.byType(Scaffold));
+    final button = tester.getCenter(find.byKey(const ValueKey('map-locate')));
+    await tester.tapAt(Offset(screen.width - 14, button.dy));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text('Location services are off — turn them on'),
+      ),
+      findsOneWidget,
+    );
+    expect(controllerOf(tester).camera.center, before);
+    expect(find.byKey(const ValueKey('locate-busy')), findsNothing);
+  });
+
+  testWidgets('a successful locate clears the location error card', (
+    tester,
+  ) async {
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () async {
+        if (calls++ == 0) {
+          throw LocationException('Location services are off — turn them on');
+        }
+        return (lat: 51.45, lon: -2.59);
+      },
+    );
+    const message = 'Location services are off — turn them on';
+    expect(find.text(message), findsOneWidget);
+
+    // The card keeps 16 dp from the right edge, the button 12: the strip
+    // between them is where the button stays reachable behind the card.
+    final button = tester.getRect(find.byKey(const ValueKey('map-locate')));
+    final screen = tester.getSize(find.byType(Scaffold));
+    await tester.tapAt(Offset(screen.width - 14, button.center.dy));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text(message), findsNothing);
+    expect(find.byKey(const ValueKey('user-dot')), findsOneWidget);
+  });
+
+  testWidgets('the error card covers the locate button', (tester) async {
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () async {
+        if (calls++ == 0) {
+          throw LocationException('Location services are off — turn them on');
+        }
+        return (lat: 51.50, lon: -2.65);
+      },
+    );
+    final before = controllerOf(tester).camera.center;
+
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('map-locate'))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(controllerOf(tester).camera.center, before);
+    expect(find.byKey(const ValueKey('locate-busy')), findsNothing);
+  });
+
+  testWidgets('the pin card covers the locate button', (tester) async {
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () async =>
+          calls++ == 0 ? (lat: 51.45, lon: -2.59) : (lat: 51.50, lon: -2.65),
+    );
+    controllerOf(tester).move(const LatLng(51.448, -2.585), 14);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pump(const Duration(milliseconds: 300));
+    final before = controllerOf(tester).camera.center;
+
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey('map-locate'))),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(controllerOf(tester).camera.center, before);
   });
 }

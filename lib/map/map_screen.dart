@@ -12,6 +12,7 @@ import 'package:latlong2/latlong.dart';
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
 import 'cache_pin.dart';
+import 'locate_button.dart';
 import 'map_compass.dart';
 import 'map_focus.dart';
 import 'map_reference.dart';
@@ -19,6 +20,7 @@ import 'map_view_store.dart';
 import 'pin_popup.dart';
 import 'rate_limit_banner.dart';
 import 'search_cache.dart';
+import 'user_dot.dart';
 
 /// Thrown by the position loader when the device position is unavailable
 /// (permission denied etc.). Its message is shown inline on the map.
@@ -145,6 +147,18 @@ class _MapScreenState extends State<MapScreen>
   Timer? _idleTimer;
   List<Cache> _caches = [];
   ({double lat, double lon})? _center;
+
+  /// The last fix: drawn as a dot and the target of every locate tap.
+  ({double lat, double lon})? _userPosition;
+
+  bool _locating = false;
+
+  /// True when the dot sits close enough to the centre that a locate tap
+  /// would not move the map.
+  bool _centred = false;
+
+  /// How far off centre, in pixels, still counts as centred.
+  static const _centreSlack = 24.0;
 
   /// The tapped cache and its distance from the user: the card shows this.
   ({Cache cache, double meters})? _selected;
@@ -312,6 +326,7 @@ class _MapScreenState extends State<MapScreen>
       // leave the map on their position.
       setState(() {
         _center = center;
+        _userPosition = center;
         _locationError = null;
       });
       widget.mapReference?.user = center;
@@ -335,6 +350,7 @@ class _MapScreenState extends State<MapScreen>
         // debounce.
         _idleTimer?.cancel();
         _searchViewport();
+        _updateCentred(_mapController.camera);
       });
     } on SessionExpiredException {
       if (!mounted) return;
@@ -533,7 +549,19 @@ class _MapScreenState extends State<MapScreen>
       lat: camera.center.latitude,
       lon: camera.center.longitude,
     );
+    _updateCentred(camera);
     _scheduleSearch();
+  }
+
+  void _updateCentred(MapCamera camera) {
+    final position = _userPosition;
+    final centred =
+        position != null &&
+        (camera.latLngToScreenOffset(LatLng(position.lat, position.lon)) -
+                    camera.size.center(Offset.zero))
+                .distance <
+            _centreSlack;
+    if (centred != _centred) setState(() => _centred = centred);
   }
 
   void _onPointerDown(PointerDownEvent event, LatLng _) {
@@ -853,9 +881,56 @@ class _MapScreenState extends State<MapScreen>
     }
   }
 
-  void _panTo(LatLng dest, double zoom) {
+  /// Centres on the last fix at once, then refreshes it in the background and
+  /// moves again only if the user has moved.
+  Future<void> _locate() async {
+    if (_locating) return;
+    final known = _userPosition;
+    setState(() => _locating = true);
+    if (known != null) _panTo(LatLng(known.lat, known.lon), _zoom);
+    try {
+      final fix = await (widget.positionLoader ?? widget.devicePosition)();
+      if (!mounted) return;
+      final moved =
+          known == null ||
+          Geolocator.distanceBetween(known.lat, known.lon, fix.lat, fix.lon) >=
+              10;
+      setState(() {
+        _userPosition = fix;
+        _center = fix;
+        _locating = false;
+        _locationError = null;
+      });
+      widget.mapReference?.user = fix;
+      if (moved) {
+        _panTo(LatLng(fix.lat, fix.lon), _zoom);
+      } else {
+        _updateCentred(_mapController.camera);
+      }
+    } on LocationException catch (e) {
+      _locateFailed(e.message, quiet: known != null);
+    } on TimeoutException {
+      _locateFailed(
+        'No position fix in 20s — try again with a clear view of the sky',
+        quiet: known != null,
+      );
+    } on Object {
+      _locateFailed('Something went wrong — try again', quiet: known != null);
+    }
+  }
+
+  void _locateFailed(String message, {bool quiet = false}) {
+    if (!mounted) return;
+    setState(() => _locating = false);
+    if (quiet) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _panTo(LatLng dest, double zoom) async {
     if (_mapController.camera.size.width == 0) return;
-    _animated.animateTo(
+    await _animated.animateTo(
       dest: dest,
       zoom: zoom,
       duration: _panDuration,
@@ -926,7 +1001,22 @@ class _MapScreenState extends State<MapScreen>
                 ),
                 // Above the bubbles: an open card's pin must stay visible.
                 if (_selectedMarker != null)
-                  MarkerLayer(markers: [_selectedMarker!]),
+                  MarkerLayer(
+                    key: const ValueKey('selected-pin-layer'),
+                    markers: [_selectedMarker!],
+                  ),
+                if (_userPosition != null)
+                  MarkerLayer(
+                    key: const ValueKey('user-dot-layer'),
+                    markers: [
+                      Marker(
+                        point: LatLng(_userPosition!.lat, _userPosition!.lon),
+                        width: 16,
+                        height: 16,
+                        child: const UserDot(),
+                      ),
+                    ],
+                  ),
               ],
             ),
             if (!_loaded) const Center(child: CircularProgressIndicator()),
@@ -938,6 +1028,17 @@ class _MapScreenState extends State<MapScreen>
                 child: MapCompass(controller: _mapController),
               ),
             ),
+            // Under the card and the error card, like the compass. Gone while
+            // the dot is centred: there is nowhere to go.
+            if (!_centred)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: SafeArea(
+                  minimum: const EdgeInsets.only(right: 12, bottom: 12),
+                  child: LocateButton(busy: _locating, onPressed: _locate),
+                ),
+              ),
             if (_showRateLimitBanner)
               Positioned(
                 top: 0,

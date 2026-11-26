@@ -11,44 +11,35 @@ import 'support/tile_provider.dart';
 
 void main() {
   /// The widget in its production position: over a real map, top right.
-  Future<MapController> pumpCompass(
-    WidgetTester tester, {
-    double textScale = 1,
-  }) async {
+  Future<MapController> pumpCompass(WidgetTester tester) async {
     final controller = MapController();
     await tester.pumpWidget(
       MaterialApp(
-        home: Builder(
-          builder: (context) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(textScale)),
-            child: Scaffold(
-              body: Stack(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              FlutterMap(
+                mapController: controller,
+                options: const MapOptions(
+                  initialCenter: LatLng(51.45, -2.59),
+                  initialZoom: 14,
+                ),
                 children: [
-                  FlutterMap(
-                    mapController: controller,
-                    options: const MapOptions(
-                      initialCenter: LatLng(51.45, -2.59),
-                      initialZoom: 14,
-                    ),
-                    children: [
-                      TileLayer(
-                        urlTemplate:
-                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        tileProvider: NullTileProvider(),
-                      ),
-                    ],
-                  ),
-                  Align(
-                    alignment: Alignment.topRight,
-                    child: SafeArea(
-                      minimum: const EdgeInsets.only(top: 12, right: 12),
-                      child: MapCompass(controller: controller),
-                    ),
+                  TileLayer(
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    tileProvider: NullTileProvider(),
                   ),
                 ],
               ),
-            ),
+              Align(
+                alignment: Alignment.topRight,
+                child: SafeArea(
+                  minimum: const EdgeInsets.only(top: 12, right: 12),
+                  child: MapCompass(controller: controller),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -56,6 +47,58 @@ void main() {
     await tester.pump();
     return controller;
   }
+
+  double opacity(WidgetTester tester) => tester
+      .widget<Opacity>(find.byKey(const ValueKey('compass-opacity')))
+      .opacity;
+
+  bool hidden(WidgetTester tester) => tester
+      .widget<IgnorePointer>(find.byKey(const ValueKey('compass-hidden')))
+      .ignoring;
+
+  /// Rotates the map off north and waits for the compass to fade in.
+  Future<MapController> showCompass(WidgetTester tester) async {
+    final controller = await pumpCompass(tester);
+    controller.rotate(30);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 150));
+    return controller;
+  }
+
+  testWidgets('it waits 150 ms before appearing, then fades over 150 ms', (
+    tester,
+  ) async {
+    final controller = await pumpCompass(tester);
+
+    controller.rotate(30);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 149));
+    expect(opacity(tester), 0);
+
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(opacity(tester), greaterThan(0));
+    expect(opacity(tester), lessThan(1));
+
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(opacity(tester), 1);
+  });
+
+  testWidgets('a twist back to north before the wait keeps it hidden', (
+    tester,
+  ) async {
+    final controller = await pumpCompass(tester);
+
+    controller.rotate(30);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    controller.rotate(0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(opacity(tester), 0);
+  });
 
   testWidgets('the compass is a 48 dp button that says what it does', (
     tester,
@@ -88,21 +131,69 @@ void main() {
     );
   });
 
-  testWidgets('the compass dims when north is already up', (tester) async {
+  testWidgets('the needle is a red north half and a white south half', (
+    tester,
+  ) async {
     final controller = await pumpCompass(tester);
-    double opacity() => tester
-        .widget<Opacity>(find.byKey(const ValueKey('compass-opacity')))
-        .opacity;
+    controller.rotate(30);
+    await tester.pump();
 
-    expect(opacity(), lessThan(1));
+    final needle = tester.widget<CustomPaint>(
+      find.byKey(const ValueKey('compass-needle-art')),
+    );
+    final painter = needle.painter! as CompassNeedlePainter;
+    expect(painter.north, const Color(0xFFD32F2F));
+    expect(painter.south, Colors.white);
+  });
+
+  testWidgets('the compass is gone while north is up', (tester) async {
+    final controller = await pumpCompass(tester);
+
+    expect(opacity(tester), 0);
+    expect(hidden(tester), isTrue);
 
     controller.rotate(30);
     await tester.pump();
-    expect(opacity(), 1);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 150));
 
-    controller.rotate(0);
+    expect(opacity(tester), 1);
+    expect(hidden(tester), isFalse);
+  });
+
+  testWidgets('it leaves 150 ms after landing on north, over 150 ms', (
+    tester,
+  ) async {
+    final controller = await showCompass(tester);
+
+    await tester.tap(find.byKey(const ValueKey('map-compass')));
     await tester.pump();
-    expect(opacity(), lessThan(1));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(controller.camera.rotation, closeTo(0, 1e-9));
+    expect(opacity(tester), 1);
+
+    await tester.pump(const Duration(milliseconds: 149));
+    expect(opacity(tester), 1);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(opacity(tester), lessThan(1));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(opacity(tester), 0);
+  });
+
+  testWidgets('a twist during the linger brings it back', (tester) async {
+    final controller = await showCompass(tester);
+    await tester.tap(find.byKey(const ValueKey('map-compass')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    controller.rotate(20);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(opacity(tester), 1);
   });
 
   testWidgets('tapping the compass turns north up and keeps the view', (
@@ -127,54 +218,17 @@ void main() {
     expect(controller.camera.zoom, zoom);
   });
 
-  testWidgets('the reset takes the short way round', (tester) async {
-    final controller = await pumpCompass(tester);
-    controller.rotate(350);
-    await tester.pump();
-
-    await tester.tap(find.byKey(const ValueKey('map-compass')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    expect(controller.camera.rotation, closeTo(360, 1e-9));
-  });
-
-  testWidgets('rotation beyond a full turn resets to the nearest multiple', (
-    tester,
-  ) async {
-    final controller = await pumpCompass(tester);
-    controller.rotate(725);
-    await tester.pump();
-
-    await tester.tap(find.byKey(const ValueKey('map-compass')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-
-    expect(controller.camera.rotation, closeTo(720, 1e-9));
-  });
-
-  testWidgets('a tap with north up leaves the camera alone', (tester) async {
-    final controller = await pumpCompass(tester);
-
-    await tester.tap(find.byKey(const ValueKey('map-compass')));
-    await tester.pump(const Duration(milliseconds: 400));
-
-    expect(controller.camera.rotation, 0);
-  });
-
-  testWidgets('the rose turns about its own centre', (tester) async {
-    final controller = await pumpCompass(tester);
-    final rose = find.descendant(
-      of: find.byKey(const ValueKey('map-compass')),
-      matching: find.byType(Icon),
-    );
-    final hub = tester.getCenter(rose);
-
-    for (final angle in [90.0, 180.0, 270.0]) {
-      controller.rotate(angle);
+  testWidgets('the reset goes to the nearest full turn', (tester) async {
+    for (final (from, to) in [(350.0, 360.0), (725.0, 720.0)]) {
+      final controller = await pumpCompass(tester);
+      controller.rotate(from);
       await tester.pump();
-      expect(tester.getCenter(rose).dx, closeTo(hub.dx, 1e-6));
-      expect(tester.getCenter(rose).dy, closeTo(hub.dy, 1e-6));
+
+      await tester.tap(find.byKey(const ValueKey('map-compass')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(controller.camera.rotation, closeTo(to, 1e-9));
     }
   });
 
@@ -182,7 +236,7 @@ void main() {
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    await pumpCompass(tester);
+    await showCompass(tester);
 
     final node = tester.getSemantics(
       find.bySemanticsLabel('Reset map to north'),
@@ -193,18 +247,12 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('the N stays clear of the rose at large text', (tester) async {
-    await pumpCompass(tester, textScale: 3);
+  testWidgets('a hidden compass is not announced', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpCompass(tester);
 
-    final button = find.byKey(const ValueKey('map-compass'));
-    Rect rectOf(Finder finder) =>
-        tester.getRect(find.descendant(of: button, matching: finder));
-    final label = rectOf(find.text('N'));
-    final rose = rectOf(find.byType(Icon));
-    final bounds = tester.getRect(button);
+    expect(find.bySemanticsLabel('Reset map to north'), findsNothing);
 
-    expect(label.overlaps(rose), isFalse);
-    expect(label.top, greaterThanOrEqualTo(bounds.top));
-    expect(label.bottom, lessThanOrEqualTo(bounds.bottom));
+    semantics.dispose();
   });
 }
