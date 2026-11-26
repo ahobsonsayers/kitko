@@ -121,12 +121,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Future<void> _lookupCache(String query, int seq) async {
     try {
-      final centre = widget.mapReference.centre;
-      final cache = await widget.client.lookupCode(
-        query,
-        lat: centre?.lat,
-        lon: centre?.lon,
-      );
+      final cache = await widget.client.lookupCode(query);
       if (!mounted || seq != _seq) return;
       setState(() => _caches = [cache]);
     } on SessionExpiredException {

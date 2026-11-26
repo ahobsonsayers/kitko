@@ -868,12 +868,23 @@ class _MapScreenState extends State<MapScreen>
     }
     switch (request) {
       case CacheFocusRequest(:final cache):
-        if (!_caches.any((item) => item.geocode == cache.geocode)) {
+        int rank(Cache item) =>
+            (item.hasCoordinates ? 2 : 0) + (item.typeId != null ? 1 : 0);
+        final index = _caches.indexWhere(
+          (item) => item.geocode == cache.geocode,
+        );
+        final onMap = index < 0 ? null : _caches[index];
+        final shown = onMap != null && rank(onMap) >= rank(cache)
+            ? onMap
+            : cache;
+        if (index < 0) {
           _caches = [..._caches, cache];
+        } else if (rank(cache) > rank(_caches[index])) {
+          _caches = [..._caches]..[index] = cache;
         }
         _idleTimer?.cancel();
-        _panTo(LatLng(cache.lat, cache.lon), _zoom);
-        _openPopup(cache);
+        _panTo(LatLng(shown.lat, shown.lon), _zoom);
+        _openPopup(shown);
       case PlaceFocusRequest(:final lat, :final lon):
         _closePopup();
         _idleTimer?.cancel();

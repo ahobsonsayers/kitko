@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,15 +28,16 @@ void main() {
   );
 
   Future<({MapFocusController focus, MapReference reference})> pumpMap(
-    WidgetTester tester,
-  ) async {
+    WidgetTester tester, {
+    String body = '{"total": 0, "results": []}',
+  }) async {
     final session = SessionStore(InMemorySecureStorage());
     await session.save({'gspkauth': 'tok'});
     final client = GeocachingClient(
       session,
       client: MockClient((request) async {
         if (request.url.path.contains('oauth/token')) return tokenResponse();
-        return Response('{"total": 0, "results": []}', 200);
+        return Response(body, 200);
       }),
     );
     final reference = MapReference();
@@ -55,6 +58,8 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
+    // The viewport search resolves after the last pump; rebuild its pins.
+    await tester.pump();
     return (focus: focus, reference: reference);
   }
 
@@ -100,5 +105,61 @@ void main() {
     expect(map.mapController!.camera.center.longitude, closeTo(-2.2426, 0.01));
     expect(map.mapController!.camera.zoom, closeTo(13.0, 0.01));
     expect(find.byType(PinPopup), findsNothing);
+  });
+
+  testWidgets('a focused cache uses the map copy with the known type', (
+    tester,
+  ) async {
+    final map = await pumpMap(
+      tester,
+      body: jsonEncode({
+        'total': 1,
+        'results': [
+          {
+            'code': 'GCREMOTE',
+            'name': 'Far away cache',
+            'geocacheType': 2,
+            'postedCoordinates': {'latitude': 51.46, 'longitude': -2.6},
+          },
+        ],
+      }),
+    );
+    expect(find.byKey(const ValueKey('pin-GCREMOTE')), findsOneWidget);
+
+    map.focus.show(
+      const Cache(
+        geocode: 'GCREMOTE',
+        name: 'GCREMOTE',
+        typeId: null,
+        typeName: 'Cache',
+        lat: 51.46,
+        lon: -2.6,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Far away cache'), findsOneWidget);
+    expect(find.text('Traditional Cache'), findsOneWidget);
+    expect(find.text('Cache'), findsNothing);
+  });
+
+  testWidgets('a focused cache replaces an unusable map copy', (tester) async {
+    final map = await pumpMap(tester);
+
+    map.focus.show(Cache.unresolved('GCREMOTE', name: 'GCREMOTE'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    map.focus.show(remote);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    map.focus.close();
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('pin-GCREMOTE')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('pin-GCREMOTE')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.text('Traditional Cache'), findsOneWidget);
   });
 }

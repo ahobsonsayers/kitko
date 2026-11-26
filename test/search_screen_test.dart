@@ -20,6 +20,14 @@ void main() {
       .readAsStringSync();
   final trackablePage = File('test/fixtures/trackable_page.html')
       .readAsStringSync();
+  const codePage = '''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">Riverside Walk</span>
+  <span class="CoordInfoCode">GC9XKQ1</span>
+  <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
+  <svg><use xlink:href="/app/ui-icons/sprites/cache-types.svg#icon-2" /></svg>
+</body></html>
+''';
 
   late List<Request> requests;
   late MapReference reference;
@@ -138,6 +146,9 @@ void main() {
     await pump(
       tester,
       site: (request) async {
+        if (request.url.path.startsWith('/geocache/')) {
+          return Response.bytes(utf8.encode(codePage), 200);
+        }
         if (request.url.path.contains('/search/')) {
           return Response(searchRaw, 200);
         }
@@ -203,6 +214,9 @@ void main() {
     await pump(
       tester,
       site: (request) async {
+        if (request.url.path.startsWith('/geocache/')) {
+          return Response.bytes(utf8.encode(codePage), 200);
+        }
         if (request.url.path.contains('/search/')) {
           return Response(searchRaw, 200);
         }

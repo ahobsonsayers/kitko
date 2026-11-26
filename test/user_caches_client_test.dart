@@ -55,6 +55,12 @@ void main() {
     logDateTimeout: logDateTimeout,
   );
 
+  Response pageResponse(String page) => Response.bytes(
+    utf8.encode(page),
+    200,
+    headers: {'content-type': 'text/html; charset=utf-8'},
+  );
+
   Request searchRequest() =>
       requests.lastWhere((request) => request.url.path.contains('/search/'));
 
@@ -133,55 +139,87 @@ var serverParameters = {
     expect(client.profile(), throwsA(isA<SessionExpiredException>()));
   });
 
-  test('lookupCode returns the exact match from the JSON search', () async {
-    final client = clientWith((_) async => Response(foundRaw, 200));
+  test('lookupCode reads the cache page', () async {
+    final client = clientWith((_) async => pageResponse(cachePage));
 
-    final cache = await client.lookupCode('GC7FND1');
+    final cache = await client.lookupCode('GC30');
 
-    expect(cache.geocode, 'GC7FND1');
-    expect(searchRequest().url.queryParameters['cn'], 'GC7FND1');
+    expect(cache.geocode, 'GC30');
+    expect(cache.name, 'Mingo & Friends');
+    expect(cache.typeId, 2);
+    expect(cache.lat, closeTo(39.853, 1e-6));
+    expect(cache.lon, closeTo(-81.6045, 1e-6));
+    final pageRequest = requests.lastWhere(
+      (request) => request.url.path.startsWith('/geocache/'),
+    );
+    expect(pageRequest.url.path, '/geocache/GC30');
+    expect(pageRequest.url.queryParameters['decrypt'], 'y');
     expect(
-      requests.where((request) => request.url.path.startsWith('/geocache/')),
+      requests.where((request) => request.url.path.contains('/search/')),
       isEmpty,
     );
   });
 
   test(
-    'lookupCode falls back to the cache page when the search misses',
+    'lookupCode leaves the type unknown when the page has no icon',
     () async {
-      final client = clientWith((request) async {
-        if (request.url.path.startsWith('/geocache/')) {
-          return Response.bytes(
-            utf8.encode(cachePage),
-            200,
-            headers: {'content-type': 'text/html; charset=utf-8'},
-          );
-        }
-        return Response(searchRaw, 200);
-      });
+      const page = '''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">No Icon</span>
+  <span class="CoordInfoCode">GC30</span>
+  <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
+</body></html>
+''';
+      final client = clientWith((_) async => pageResponse(page));
 
       final cache = await client.lookupCode('GC30');
 
-      expect(cache.geocode, 'GC30');
-      expect(cache.name, 'Mingo & Friends');
-      expect(cache.typeId, 2);
-      expect(cache.lat, closeTo(39.853, 1e-6));
-      expect(cache.lon, closeTo(-81.6045, 1e-6));
-      final pageRequest = requests.lastWhere(
-        (request) => request.url.path.startsWith('/geocache/'),
-      );
-      expect(pageRequest.url.path, '/geocache/GC30');
-      expect(pageRequest.url.queryParameters['decrypt'], 'y');
+      expect(cache.typeId, isNull);
+      expect(cache.typeName, 'Cache');
     },
   );
 
+  test('lookupCode reads find log types as found', () async {
+    for (final logType in [2, 10, 11]) {
+      final page =
+          '''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">Found Cache</span>
+  <span class="CoordInfoCode">GC30</span>
+  <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
+  <img id="ctl00_ContentBody_GeoNav_logTypeImage"
+       src="/images/logtypes/48/$logType.png">
+</body></html>
+''';
+      final client = clientWith((_) async => pageResponse(page));
+
+      final cache = await client.lookupCode('GC30');
+
+      expect(cache.userFound, isTrue, reason: 'log type $logType');
+      expect(cache.userDidNotFind, isFalse);
+    }
+  });
+
+  test('lookupCode reads a did-not-find status from the page', () async {
+    const page = '''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">DNF Cache</span>
+  <span class="CoordInfoCode">GC30</span>
+  <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
+  <img id="ctl00_ContentBody_GeoNav_logTypeImage"
+       src="/images/logtypes/48/3.png">
+</body></html>
+''';
+    final client = clientWith((_) async => pageResponse(page));
+
+    final cache = await client.lookupCode('GC30');
+
+    expect(cache.userFound, isFalse);
+    expect(cache.userDidNotFind, isTrue);
+  });
+
   test('lookupCode reports a missing code', () async {
-    final client = clientWith((request) async {
-      if (request.url.path.startsWith('/geocache/')) {
-        return Response('not found', 404);
-      }
-      return Response(searchRaw, 200);
-    });
+    final client = clientWith((_) async => Response('not found', 404));
 
     expect(
       client.lookupCode('GCXXXX'),
@@ -202,12 +240,7 @@ var serverParameters = {
   <h1 class="heading-3">Premium Cache</h1>
 </body></html>
 ''';
-    final client = clientWith((request) async {
-      if (request.url.path.startsWith('/geocache/')) {
-        return Response(premium, 200);
-      }
-      return Response(searchRaw, 200);
-    });
+    final client = clientWith((_) async => pageResponse(premium));
 
     expect(
       client.lookupCode('GCXXXX'),
@@ -221,19 +254,14 @@ var serverParameters = {
     );
   });
 
-  String dnfJson(String code, String name, {bool found = false}) => jsonEncode({
-    'total': 1,
-    'results': [
-      {
-        'code': code,
-        'name': name,
-        'geocacheType': 2,
-        'postedCoordinates': {'latitude': 51.45, 'longitude': -2.59},
-        'userFound': found,
-        'userDidNotFind': !found,
-      },
-    ],
-  });
+  Response dnfPage(String code, String name, {int? logType}) => pageResponse('''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">$name</span>
+  <span class="CoordInfoCode">$code</span>
+  <span id="uxLatLon">N 51° 27.000 W 002° 35.400</span>
+  ${logType == null ? '' : '<img id="ctl00_ContentBody_GeoNav_logTypeImage" src="/images/logtypes/48/$logType.png">'}
+</body></html>
+''');
 
   test('dnfCaches reads My Logs and keeps only unfound caches', () async {
     final client = clientWith((request) async {
@@ -242,14 +270,14 @@ var serverParameters = {
         return Response(dnfPage1, 200);
       }
       if (request.url.path.startsWith('/geocache/')) {
-        return Response('not found', 404);
+        return switch (request.url.path) {
+          '/geocache/GC100' => dnfPage('GC100', 'First DNF', logType: 3),
+          '/geocache/GC101' => dnfPage('GC101', 'Found Later', logType: 2),
+          '/geocache/GC102' => Response('', 500),
+          _ => Response('', 404),
+        };
       }
-      return switch (request.url.queryParameters['cn']) {
-        'GC100' => Response(dnfJson('GC100', 'First DNF'), 200),
-        'GC101' => Response(dnfJson('GC101', 'Found Later', found: true), 200),
-        'GC102' => Response('', 500),
-        _ => Response(searchRaw, 200),
-      };
+      return Response(searchRaw, 200);
     });
 
     final page = await client.dnfCaches();
@@ -281,13 +309,13 @@ var serverParameters = {
         return Response(dnfPage1, 200);
       }
       if (request.url.path.startsWith('/geocache/')) {
-        return Response('not found', 404);
+        return switch (request.url.path) {
+          '/geocache/GC100' => dnfPage('GC100', 'First DNF', logType: 3),
+          '/geocache/GC101' => dnfPage('GC101', 'Found Later', logType: 2),
+          _ => Response('', 404),
+        };
       }
-      return switch (request.url.queryParameters['cn']) {
-        'GC100' => Response(dnfJson('GC100', 'First DNF'), 200),
-        'GC101' => Response(dnfJson('GC101', 'Found Later', found: true), 200),
-        _ => Response('', 404),
-      };
+      return Response(searchRaw, 200);
     });
 
     final page = await client.dnfCaches(take: 1);
@@ -298,7 +326,7 @@ var serverParameters = {
       hasLength(1),
     );
     expect(
-      requests.where((request) => request.url.queryParameters['cn'] == 'GC101'),
+      requests.where((request) => request.url.path == '/geocache/GC101'),
       isEmpty,
     );
   });
@@ -310,14 +338,14 @@ var serverParameters = {
         return Response(dnfPage1, 200);
       }
       if (request.url.path.startsWith('/geocache/')) {
-        return Response('not found', 404);
+        return switch (request.url.path) {
+          '/geocache/GC100' => dnfPage('GC100', 'First DNF', logType: 3),
+          '/geocache/GC101' => dnfPage('GC101', 'Found Later', logType: 2),
+          '/geocache/GC102' => dnfPage('GC102', 'Missing Later', logType: 3),
+          _ => Response('', 404),
+        };
       }
-      return switch (request.url.queryParameters['cn']) {
-        'GC100' => Response(dnfJson('GC100', 'First DNF'), 200),
-        'GC101' => Response(dnfJson('GC101', 'Found Later', found: true), 200),
-        'GC102' => Response(dnfJson('GC102', 'Missing Later'), 200),
-        _ => Response('', 404),
-      };
+      return Response(searchRaw, 200);
     });
 
     final first = await client.dnfCaches(take: 1);
@@ -333,11 +361,11 @@ var serverParameters = {
       hasLength(1),
     );
     expect(
-      requests.where((request) => request.url.queryParameters['cn'] == 'GC100'),
+      requests.where((request) => request.url.path == '/geocache/GC100'),
       hasLength(1),
     );
     expect(
-      requests.where((request) => request.url.queryParameters['cn'] == 'GC101'),
+      requests.where((request) => request.url.path == '/geocache/GC101'),
       hasLength(1),
     );
   });

@@ -79,19 +79,18 @@ var serverParameters = {
     await wait(tester);
   }
 
-  String dnfJson(String code, String name, {bool found = false}) => jsonEncode({
-    'total': 1,
-    'results': [
-      {
-        'code': code,
-        'name': name,
-        'geocacheType': 2,
-        'postedCoordinates': {'latitude': 51.45, 'longitude': -2.59},
-        'userFound': found,
-        'userDidNotFind': !found,
-      },
-    ],
-  });
+  Response dnfHtml(String code, String name, {int? logType}) => Response.bytes(
+    utf8.encode('''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">$name</span>
+  <span class="CoordInfoCode">$code</span>
+  <span id="uxLatLon">N 51° 27.000 W 002° 35.400</span>
+  ${logType == null ? '' : '<img id="ctl00_ContentBody_GeoNav_logTypeImage" src="/images/logtypes/48/$logType.png">'}
+</body></html>
+'''),
+    200,
+    headers: {'content-type': 'text/html; charset=utf-8'},
+  );
 
   Future<Response> foundHandler(Request request) async {
     if (request.url.path.contains('serverparameters')) {
@@ -139,14 +138,14 @@ var serverParameters = {
         return Response(dnfPage2, 200);
       }
       if (request.url.path.startsWith('/geocache/')) {
-        return Response('not found', 404);
+        return switch (request.url.path) {
+          '/geocache/GC100' => dnfHtml('GC100', 'First DNF', logType: 3),
+          '/geocache/GC101' => dnfHtml('GC101', 'Found Later', logType: 2),
+          '/geocache/GC102' => Response('', 500),
+          _ => Response('', 404),
+        };
       }
-      return switch (request.url.queryParameters['cn']) {
-        'GC100' => Response(dnfJson('GC100', 'First DNF'), 200),
-        'GC101' => Response(dnfJson('GC101', 'Found Later', found: true), 200),
-        'GC102' => Response('', 500),
-        _ => Response(foundRaw, 200),
-      };
+      return Response(foundRaw, 200);
     });
 
     await tester.tap(find.text('Owned'));

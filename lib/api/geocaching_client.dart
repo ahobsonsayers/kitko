@@ -479,7 +479,6 @@ class GeocachingClient {
     double? lat,
     double? lon,
     SearchBox? box,
-    String? cn,
     String? fb,
     String? hb,
     String? hf,
@@ -493,7 +492,6 @@ class GeocachingClient {
       if (lat != null && lon != null) 'origin': '$lat,$lon',
       if (box != null) 'box': box.queryValue,
       if (box != null) 'rad': _rad,
-      'cn': ?cn,
       'fb': ?fb,
       'hb': ?hb,
       'hf': ?hf,
@@ -631,28 +629,14 @@ class GeocachingClient {
     );
   }
 
-  /// Resolves a GC code to a cache.
+  /// Resolves a GC code to a cache from its cache page.
   ///
-  /// The JSON search is tried first; if it does not know the code, the cache
-  /// page is read the same way the site presents it.
-  Future<Cache> lookupCode(String code, {double? lat, double? lon}) async {
+  /// The JSON search is a keyword search, so it is not tried: the page is the
+  /// only place that resolves a code from the site's response.
+  Future<Cache> lookupCode(String code) async {
     final normalized = code.trim().toUpperCase();
     if (!isGcCode(normalized)) {
       throw CacheLookupException('"$code" is not a GC code');
-    }
-    try {
-      final page = await _searchPage(
-        _searchUri(cn: normalized, lat: lat, lon: lon, take: 5),
-      );
-      for (final cache in page.caches) {
-        if (cache.geocode.toUpperCase() == normalized) return cache;
-      }
-    } on SessionExpiredException {
-      rethrow;
-    } on RateLimitedException {
-      rethrow;
-    } on Object {
-      // The search could not answer: the cache page is the fallback.
     }
     return _lookupCodePage(normalized);
   }
@@ -692,12 +676,15 @@ class GeocachingClient {
     } on FormatException {
       throw CacheLookupException('Could not read the coordinates of $code');
     }
+    // Live pages write the icon as xlink:href, which package:html keys by
+    // AttributeName; read the values instead of a string key.
     final typeHrefs = <String?>[
       for (final use in document.querySelectorAll('use'))
-        use.attributes['href'] ?? use.attributes['xlink:href'],
+        ...use.attributes.values,
     ];
     final typeId = _typeIdFromIcon(typeHrefs);
     final pageCode = document.querySelector('.CoordInfoCode')?.text.trim();
+    final logType = _ownLogType(document);
     return Cache(
       geocode: pageCode == null || pageCode.isEmpty ? code : pageCode,
       name: name,
@@ -705,7 +692,18 @@ class GeocachingClient {
       typeName: Cache.types[typeId]?.name ?? 'Cache',
       lat: point.lat,
       lon: point.lon,
+      userFound: logType == 2 || logType == 10 || logType == 11,
+      userDidNotFind: logType == 3,
     );
+  }
+
+  /// The user's own log type on the cache page, or null when they have none.
+  static int? _ownLogType(Document document) {
+    final src = document
+        .querySelector('#ctl00_ContentBody_GeoNav_logTypeImage')
+        ?.attributes['src'];
+    final match = RegExp(r'logtypes/48/(\d+)\.png').firstMatch(src ?? '');
+    return int.tryParse(match?.group(1) ?? '');
   }
 
   /// Resolves a TB code from its trackable page.
@@ -767,18 +765,15 @@ class GeocachingClient {
     return large;
   }
 
-  static final _typeIcon = RegExp(r'cache-types\.svg#icon-([0-9a-f]+)');
+  static final _typeIcon = RegExp(r'cache-types\.svg#icon-([0-9]+)');
 
   static int? _typeIdFromIcon(Iterable<String?> hrefs) {
     for (final href in hrefs) {
       if (href == null) continue;
       final match = _typeIcon.firstMatch(href);
       if (match == null) continue;
-      final raw = match.group(1)!;
-      final decimal = int.tryParse(raw);
-      if (decimal != null && Cache.types.containsKey(decimal)) return decimal;
-      final hex = int.tryParse(raw, radix: 16);
-      if (hex != null && Cache.types.containsKey(hex)) return hex;
+      final id = int.tryParse(match.group(1)!);
+      if (id != null && Cache.types.containsKey(id)) return id;
     }
     return null;
   }
