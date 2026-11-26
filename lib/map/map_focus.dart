@@ -2,19 +2,35 @@ import 'package:flutter/foundation.dart';
 
 import '../api/cache.dart';
 
-/// A request to show one cache on the map.
-class MapFocusRequest {
-  const MapFocusRequest(this.cache);
+/// A request to move the map somewhere.
+sealed class MapFocusRequest {
+  const MapFocusRequest();
+}
+
+/// Show one cache and open its card.
+class CacheFocusRequest extends MapFocusRequest {
+  const CacheFocusRequest(this.cache);
 
   final Cache cache;
 }
 
-/// Asks the map to centre on a cache and open its card.
+/// Centre the map on a place without a card.
+class PlaceFocusRequest extends MapFocusRequest {
+  const PlaceFocusRequest({required this.lat, required this.lon});
+
+  final double lat;
+  final double lon;
+}
+
+/// Asks the map to centre on a cache or a place.
 class MapFocusController extends ValueNotifier<MapFocusRequest?> {
   MapFocusController() : super(null);
 
   /// A new request notifies even when it carries the same cache.
-  void show(Cache cache) => value = MapFocusRequest(cache);
+  void show(Cache cache) => value = CacheFocusRequest(cache);
+
+  void showPlace({required double lat, required double lon}) =>
+      value = PlaceFocusRequest(lat: lat, lon: lon);
 
   /// Closes the open card; used when leaving the map tab.
   void close() => value = null;

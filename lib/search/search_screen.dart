@@ -1,46 +1,59 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api/cache.dart';
 import '../api/error_message.dart';
 import '../api/geocaching_client.dart';
+import '../api/trackable.dart';
 import '../map/map_reference.dart';
 import '../widgets/cache_summary_tile.dart';
+import 'place_search.dart';
 
-/// Searches cache names near the map centre, or resolves a GC code.
+/// Searches places, GC codes and TB codes with one box.
 ///
-/// A value shaped like a GC code is looked up directly; anything else is a
-/// keyword search. A missed code offers to run the same text as a name.
+/// The text decides what runs: a valid GC code adds a cache lookup, a valid TB
+/// code adds a trackable lookup, and the place search always runs.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
     required this.client,
     required this.mapReference,
     required this.onShowOnMap,
+    required this.onShowPlace,
     required this.onSessionExpired,
+    this.placeSearch,
+    this.openUrl,
   });
 
   final GeocachingClient client;
   final MapReference mapReference;
   final ValueChanged<Cache> onShowOnMap;
+  final ValueChanged<Place> onShowPlace;
   final VoidCallback onSessionExpired;
+
+  /// Injected by tests; the screen owns a [PlaceSearch] otherwise.
+  final PlaceSearch? placeSearch;
+
+  /// Injected by tests; opens geocaching.com in the browser otherwise.
+  final Future<bool> Function(Uri)? openUrl;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
 class _SearchScreenState extends State<SearchScreen> {
+  static const _base = 'https://www.geocaching.com';
+
   final _controller = TextEditingController();
-  final _focus = FocusNode();
+  late final _placeSearch = widget.placeSearch ?? PlaceSearch();
 
-  List<Cache>? _results;
-  String? _error;
+  List<Cache> _caches = const [];
+  List<Trackable> _trackables = const [];
+  List<Place> _places = const [];
+  List<String> _notices = const [];
   bool _loading = false;
+  bool _searched = false;
   int _seq = 0;
-
-  /// The code whose lookup failed, so the error can offer a name search.
-  String? _failedCode;
 
   @override
   void initState() {
@@ -52,7 +65,6 @@ class _SearchScreenState extends State<SearchScreen> {
   void dispose() {
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
@@ -61,18 +73,19 @@ class _SearchScreenState extends State<SearchScreen> {
   String get _query => _controller.text.trim();
 
   String get _hint {
-    if (_query.isEmpty) return 'Type a cache name or GC code';
-    if (isGcCode(_query)) return 'GC code';
-    return 'Name near the map centre';
+    if (_query.isEmpty) return 'Town, postcode, GC or TB code';
+    final upper = _query.toUpperCase();
+    if (upper.startsWith('GC')) return 'GC code';
+    if (upper.startsWith('TB')) return 'Trackable code';
+    return 'Town or postcode';
   }
 
-  Future<void> _submit({bool asName = false}) async {
+  Future<void> _submit() async {
     final query = _query;
     if (query.isEmpty) {
       setState(() {
-        _results = const [];
-        _error = null;
-        _failedCode = null;
+        _clearResults();
+        _searched = false;
       });
       return;
     }
@@ -80,64 +93,101 @@ class _SearchScreenState extends State<SearchScreen> {
     final seq = ++_seq;
     setState(() {
       _loading = true;
-      _error = null;
-      _failedCode = null;
-      _results = null;
+      _searched = true;
+      _clearResults();
     });
 
-    try {
-      if (!asName && isGcCode(query)) {
-        final centre = widget.mapReference.centre;
-        final cache = await widget.client.lookupCode(
-          query,
-          lat: centre?.lat,
-          lon: centre?.lon,
-        );
-        if (!mounted || seq != _seq) return;
-        setState(() {
-          _results = [cache];
-          _loading = false;
-        });
-        return;
-      }
+    await Future.wait([
+      _lookupPlaces(query, seq),
+      if (isGcCode(query)) _lookupCache(query, seq),
+      if (isTrackableCode(query)) _lookupTrackable(query, seq),
+    ]);
 
+    if (!mounted || seq != _seq) return;
+    setState(() => _loading = false);
+  }
+
+  Future<void> _lookupPlaces(String query, int seq) async {
+    try {
+      final places = await _placeSearch.search(query);
+      if (!mounted || seq != _seq) return;
+      setState(() => _places = places);
+    } on PlaceSearchException catch (error) {
+      _notice(error.message, seq);
+    } on Object catch (error) {
+      _notice(requestErrorMessage(error), seq);
+    }
+  }
+
+  Future<void> _lookupCache(String query, int seq) async {
+    try {
       final centre = widget.mapReference.centre;
-      if (centre == null) {
-        throw const _NoMapPosition();
-      }
-      final page = await widget.client.searchByName(
-        query: query,
-        lat: centre.lat,
-        lon: centre.lon,
+      final cache = await widget.client.lookupCode(
+        query,
+        lat: centre?.lat,
+        lon: centre?.lon,
       );
       if (!mounted || seq != _seq) return;
-      setState(() {
-        _results = page.caches;
-        _loading = false;
-      });
-    } on _NoMapPosition {
-      if (!mounted || seq != _seq) return;
-      setState(() {
-        _error = 'The map has no position yet — wait for a fix, then search';
-        _loading = false;
-      });
-    } on CacheLookupException catch (error) {
-      if (!mounted || seq != _seq) return;
-      setState(() {
-        _error = error.message;
-        _failedCode = query;
-        _loading = false;
-      });
+      setState(() => _caches = [cache]);
     } on SessionExpiredException {
-      if (!mounted) return;
       widget.onSessionExpired();
+    } on CacheLookupException catch (error) {
+      _notice(error.message, seq);
     } on Object catch (error) {
-      if (!mounted || seq != _seq) return;
-      setState(() {
-        _error = requestErrorMessage(error);
-        _loading = false;
-      });
+      _notice(requestErrorMessage(error), seq);
     }
+  }
+
+  Future<void> _lookupTrackable(String query, int seq) async {
+    try {
+      final trackable = await widget.client.lookupTrackable(query);
+      if (!mounted || seq != _seq) return;
+      setState(() => _trackables = [trackable]);
+    } on SessionExpiredException {
+      widget.onSessionExpired();
+    } on TrackableLookupException catch (error) {
+      _notice(error.message, seq);
+    } on Object catch (error) {
+      _notice(requestErrorMessage(error), seq);
+    }
+  }
+
+  void _notice(String message, int seq) {
+    if (!mounted || seq != _seq) return;
+    setState(() => _notices = [..._notices, message]);
+  }
+
+  Future<void> _openTrackable(Trackable trackable) async {
+    final uri = Uri.parse('$_base/track/details.aspx')
+        .replace(queryParameters: {'tracker': trackable.code});
+    final open =
+        widget.openUrl ??
+        (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
+    bool opened;
+    try {
+      opened = await open(uri);
+    } on Exception {
+      opened = false;
+    }
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not open geocaching.com')),
+    );
+  }
+
+  void _clear() {
+    _controller.clear();
+    setState(() {
+      _clearResults();
+      _searched = false;
+    });
+  }
+
+  void _clearResults() {
+    _caches = const [];
+    _trackables = const [];
+    _places = const [];
+    _notices = const [];
   }
 
   @override
@@ -151,24 +201,23 @@ class _SearchScreenState extends State<SearchScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: TextField(
               controller: _controller,
-              focusNode: _focus,
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
-                hintText: 'Cache name or GC code',
+                hintText: 'Search a place, GC or TB code',
                 helperText: _hint,
-                prefixIcon: Icon(isGcCode(_query) ? Icons.tag : Icons.search),
+                prefixIcon: Icon(
+                  isGcCode(_query)
+                      ? Icons.tag
+                      : isTrackableCode(_query)
+                      ? Icons.travel_explore
+                      : Icons.search,
+                ),
                 suffixIcon: _query.isEmpty
                     ? null
                     : IconButton(
                         tooltip: 'Clear',
-                        onPressed: () {
-                          _controller.clear();
-                          setState(() {
-                            _results = null;
-                            _error = null;
-                          });
-                        },
+                        onPressed: _clear,
                         icon: const Icon(Icons.clear),
                       ),
                 border: const OutlineInputBorder(),
@@ -183,70 +232,108 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildBody(ThemeData theme) {
-    if (_error != null) {
+    if (!_searched) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_error!, textAlign: TextAlign.center),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      if (_failedCode != null)
-                        TextButton(
-                          onPressed: () => _submit(asName: true),
-                          child: const Text('Search as name instead'),
-                        ),
-                      FilledButton(
-                        onPressed: () => _submit(),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                ],
+        child: Text(
+          'Search a place, a GC code or a TB code',
+          style: theme.textTheme.bodyLarge,
+          textAlign: TextAlign.center,
+        ),
+      );
+    }
+
+    final hasSections =
+        _caches.isNotEmpty || _trackables.isNotEmpty || _places.isNotEmpty;
+    if (!hasSections && _notices.isEmpty) {
+      if (_loading) return const SizedBox.shrink();
+      return Center(
+        child: Text('No results', style: theme.textTheme.bodyLarge),
+      );
+    }
+
+    return ListView(
+      children: [
+        for (final notice in _notices) _buildNotice(theme, notice),
+        if (_caches.isNotEmpty) ...[
+          _sectionHeader(theme, 'Caches'),
+          for (final cache in _caches)
+            CacheSummaryTile(
+              key: ValueKey('search-${cache.geocode}'),
+              cache: cache,
+              distanceMeters: widget.mapReference.distanceTo(cache),
+              onTap: () => widget.onShowOnMap(cache),
+            ),
+        ],
+        if (_trackables.isNotEmpty) ...[
+          _sectionHeader(theme, 'Trackables'),
+          for (final trackable in _trackables)
+            _buildTrackable(theme, trackable),
+        ],
+        if (_places.isNotEmpty) ...[
+          _sectionHeader(theme, 'Places'),
+          for (final place in _places) _buildPlace(place),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildNotice(ThemeData theme, String notice) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              notice,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
               ),
             ),
           ),
-        ),
-      );
-    }
-
-    final results = _results;
-    if (results == null) {
-      return Center(
-        child: Text(
-          'Search by cache name or GC code',
-          style: theme.textTheme.bodyLarge,
-        ),
-      );
-    }
-    if (results.isEmpty) {
-      return Center(
-        child: Text('No caches found', style: theme.textTheme.bodyLarge),
-      );
-    }
-    return ListView.separated(
-      itemCount: results.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (context, index) {
-        final cache = results[index];
-        return CacheSummaryTile(
-          key: ValueKey('search-${cache.geocode}'),
-          cache: cache,
-          distanceMeters: widget.mapReference.distanceTo(cache),
-          onTap: () => widget.onShowOnMap(cache),
-        );
-      },
+          const SizedBox(width: 8),
+          FilledButton(onPressed: _submit, child: const Text('Retry')),
+        ],
+      ),
     );
   }
-}
 
-class _NoMapPosition implements Exception {
-  const _NoMapPosition();
+  Widget _sectionHeader(ThemeData theme, String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Text(title, style: theme.textTheme.titleSmall),
+    );
+  }
+
+  Widget _buildTrackable(ThemeData theme, Trackable trackable) {
+    final facts = [
+      trackable.typeName,
+      trackable.code,
+      trackable.owner,
+      trackable.lastSeen,
+    ].whereType<String>().join(' · ');
+    return Card(
+      key: ValueKey('search-trackable-${trackable.code}'),
+      child: ListTile(
+        leading: const Icon(Icons.travel_explore),
+        title: Text(
+          trackable.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(facts, maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: () => _openTrackable(trackable),
+      ),
+    );
+  }
+
+  Widget _buildPlace(Place place) {
+    return ListTile(
+      key: ValueKey('search-place-${place.lat},${place.lon}'),
+      leading: const Icon(Icons.place_outlined),
+      title: Text(place.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(place.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      onTap: () => widget.onShowPlace(place),
+    );
+  }
 }

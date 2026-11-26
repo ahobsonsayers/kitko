@@ -8,6 +8,7 @@ import 'map/map_focus.dart';
 import 'map/map_reference.dart';
 import 'map/map_screen.dart';
 import 'map/map_view_store.dart';
+import 'search/place_search.dart';
 import 'search/search_screen.dart';
 
 /// The app after login: search, map and account in one bottom bar.
@@ -25,6 +26,7 @@ class HomeShell extends StatefulWidget {
     this.initialView,
     this.viewStore,
     this.idleDelay = const Duration(seconds: 3),
+    this.placeSearch,
   });
 
   final GeocachingClient client;
@@ -35,6 +37,7 @@ class HomeShell extends StatefulWidget {
   final MapView? initialView;
   final MapViewStore? viewStore;
   final Duration idleDelay;
+  final PlaceSearch? placeSearch;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -74,13 +77,18 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
-  void _showOnMap(Cache cache) {
+  void _showOnMap(Cache cache) => _openMap(() => _focus.show(cache));
+
+  void _showPlaceOnMap(Place place) =>
+      _openMap(() => _focus.showPlace(lat: place.lat, lon: place.lon));
+
+  void _openMap(VoidCallback focus) {
     setState(() {
       _tab = _mapTab;
       _visited.add(_mapTab);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.show(cache);
+      if (mounted) focus();
     });
   }
 
@@ -102,7 +110,9 @@ class _HomeShellState extends State<HomeShell> {
                     client: widget.client,
                     mapReference: _reference,
                     onShowOnMap: _showOnMap,
+                    onShowPlace: _showPlaceOnMap,
                     onSessionExpired: widget.onSessionExpired,
+                    placeSearch: widget.placeSearch,
                   )
                 : const SizedBox.shrink(),
             MapScreen(

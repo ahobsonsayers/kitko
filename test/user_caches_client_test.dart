@@ -58,28 +58,6 @@ void main() {
   Request searchRequest() =>
       requests.lastWhere((request) => request.url.path.contains('/search/'));
 
-  test('searchByName asks for a keyword around the map centre', () async {
-    final client = clientWith((_) async => Response(foundRaw, 200));
-
-    final page = await client.searchByName(
-      query: 'Mingo',
-      lat: 51.45,
-      lon: -2.59,
-    );
-
-    expect(page.total, 120);
-    expect(page.caches, hasLength(2));
-    expect(searchRequest().url.queryParameters, {
-      'origin': '51.45,-2.59',
-      'cn': 'Mingo',
-      'take': '50',
-      'skip': '0',
-      'sort': 'distance',
-      'asc': 'true',
-      'app': 'geocache',
-    });
-  });
-
   final userListCases =
       <
         (

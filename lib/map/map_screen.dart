@@ -838,20 +838,29 @@ class _MapScreenState extends State<MapScreen>
       _closePopup();
       return;
     }
-    final cache = request.cache;
-    if (!_caches.any((item) => item.geocode == cache.geocode)) {
-      _caches = [..._caches, cache];
+    switch (request) {
+      case CacheFocusRequest(:final cache):
+        if (!_caches.any((item) => item.geocode == cache.geocode)) {
+          _caches = [..._caches, cache];
+        }
+        _idleTimer?.cancel();
+        _panTo(LatLng(cache.lat, cache.lon), _zoom);
+        _openPopup(cache);
+      case PlaceFocusRequest(:final lat, :final lon):
+        _closePopup();
+        _idleTimer?.cancel();
+        _panTo(LatLng(lat, lon), 13.0);
     }
-    _idleTimer?.cancel();
-    if (_mapController.camera.size.width > 0) {
-      _animated.animateTo(
-        dest: LatLng(cache.lat, cache.lon),
-        zoom: _zoom,
-        duration: _panDuration,
-        curve: Curves.easeOutCubic,
-      );
-    }
-    _openPopup(cache);
+  }
+
+  void _panTo(LatLng dest, double zoom) {
+    if (_mapController.camera.size.width == 0) return;
+    _animated.animateTo(
+      dest: dest,
+      zoom: zoom,
+      duration: _panDuration,
+      curve: Curves.easeOutCubic,
+    );
   }
 
   /// The first frame: the stored view when there is one, else the fix once it

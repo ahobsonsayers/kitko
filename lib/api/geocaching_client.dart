@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/coordinate_parser.dart';
+import 'package:geocache/api/trackable.dart';
 import 'package:geocache/auth/session_probe.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:html/dom.dart' show Document, Element;
@@ -184,17 +185,6 @@ class GeocachingClient {
     );
     return page.caches;
   }
-
-  /// Searches cache names around [lat],[lon], with no viewport limit.
-  Future<SearchPage> searchByName({
-    required String query,
-    required double lat,
-    required double lon,
-    int take = 50,
-    int skip = 0,
-  }) => _searchPage(
-    _searchUri(lat: lat, lon: lon, cn: query, take: take, skip: skip),
-  );
 
   /// The caches this user found, newest first.
   ///
@@ -715,6 +705,57 @@ class GeocachingClient {
       typeName: Cache.types[typeId]?.name ?? 'Cache',
       lat: point.lat,
       lon: point.lon,
+    );
+  }
+
+  /// Resolves a TB code from its trackable page.
+  Future<Trackable> lookupTrackable(String code) async {
+    final normalized = code.trim().toUpperCase();
+    if (!isTrackableCode(normalized)) {
+      throw TrackableLookupException('"$code" is not a trackable code');
+    }
+    final response = await _client
+        .get(
+          Uri.parse('$_base/track/details.aspx')
+              .replace(queryParameters: {'tracker': normalized}),
+          headers: await _htmlHeaders(),
+        )
+        .timeout(_timeout);
+    if (response.statusCode == 404) {
+      throw TrackableLookupException('No trackable with code $normalized');
+    }
+    _checkStatus(response);
+
+    final document = html_parser.parse(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    if (document.querySelector('#ctl00_ContentBody_ErrorMessageLabel') !=
+        null) {
+      throw TrackableLookupException('No trackable with code $normalized');
+    }
+    String? clean(String? value) {
+      final trimmed = value?.trim();
+      return trimmed == null || trimmed.isEmpty ? null : trimmed;
+    }
+
+    String? text(String selector) =>
+        clean(document.querySelector(selector)?.text);
+
+    final name = text('#ctl00_ContentBody_lbHeading');
+    if (name == null) {
+      throw TrackableLookupException('Could not read trackable $normalized');
+    }
+    final location = document.querySelector(
+      '#ctl00_ContentBody_BugDetails_BugLocation',
+    );
+    final type = document.querySelector('#ctl00_ContentBody_BugTypeImage');
+    return Trackable(
+      code: text('.CoordInfoCode') ?? normalized,
+      name: name,
+      typeName: clean(type?.attributes['alt']),
+      owner: text('#ctl00_ContentBody_BugDetails_BugOwner'),
+      lastSeen:
+          clean(location?.attributes['data-name']) ?? clean(location?.text),
     );
   }
 

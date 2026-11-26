@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/home_shell.dart';
 import 'package:geocache/map/pin_popup.dart';
+import 'package:geocache/search/place_search.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
@@ -63,6 +65,21 @@ var serverParameters = {
           positionLoader: () async => (lat: 51.45, lon: -2.59),
           tileProvider: NullTileProvider(),
           idleDelay: const Duration(milliseconds: 300),
+          placeSearch: PlaceSearch(
+            client: MockClient(
+              (_) async => Response(
+                jsonEncode([
+                  {
+                    'name': 'Bristol',
+                    'display_name': 'Bristol, England',
+                    'lat': '51.4538022',
+                    'lon': '-2.5972985',
+                  },
+                ]),
+                200,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -87,26 +104,23 @@ var serverParameters = {
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
   });
 
-  testWidgets('a search result opens on the map with the card showing', (
-    tester,
-  ) async {
+  testWidgets('a place result opens the map there', (tester) async {
     await pump(tester);
 
     await tester.tap(find.text('Search'));
     await tester.pump();
-    await tester.enterText(find.byType(TextField), 'Riverside');
+    await tester.enterText(find.byType(TextField), 'Bristol');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.tap(find.text('Riverside Walk'));
+    await tester.tap(find.widgetWithText(ListTile, 'Bristol'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
     expect(bar.selectedIndex, 1);
-    expect(find.byType(PinPopup), findsOneWidget);
-    expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsOneWidget);
+    expect(find.byType(PinPopup), findsNothing);
   });
 
   testWidgets('a found cache not on the map is added and shown', (

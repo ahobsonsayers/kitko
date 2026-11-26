@@ -25,8 +25,8 @@ void main() {
     lon: -3.0,
   );
 
-  testWidgets('an outside request centres the map and opens the card', (
-    tester,
+  Future<({MapFocusController focus, MapReference reference})> pumpMap(
+    WidgetTester tester,
   ) async {
     final session = SessionStore(InMemorySecureStorage());
     await session.save({'gspkauth': 'tok'});
@@ -55,6 +55,15 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
+    return (focus: focus, reference: reference);
+  }
+
+  testWidgets('an outside request centres the map and opens the card', (
+    tester,
+  ) async {
+    final map = await pumpMap(tester);
+    final focus = map.focus;
+    final reference = map.reference;
 
     expect(reference.user?.lat, 51.45);
     expect(reference.centre?.lat, closeTo(51.45, 0.01));
@@ -65,12 +74,31 @@ void main() {
 
     expect(find.byKey(const ValueKey('pin-selected-GCREMOTE')), findsOneWidget);
     expect(find.byType(PinPopup), findsOneWidget);
-    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
-    expect(map.mapController!.camera.center.latitude, closeTo(52.0, 0.01));
-    expect(map.mapController!.camera.center.longitude, closeTo(-3.0, 0.01));
+    final flutterMap = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(
+      flutterMap.mapController!.camera.center.latitude,
+      closeTo(52.0, 0.01),
+    );
+    expect(
+      flutterMap.mapController!.camera.center.longitude,
+      closeTo(-3.0, 0.01),
+    );
 
     focus.close();
     await tester.pump();
+    expect(find.byType(PinPopup), findsNothing);
+  });
+
+  testWidgets('a place request centres the map without a card', (tester) async {
+    final focus = (await pumpMap(tester)).focus;
+    focus.showPlace(lat: 53.4808, lon: -2.2426);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(map.mapController!.camera.center.latitude, closeTo(53.4808, 0.01));
+    expect(map.mapController!.camera.center.longitude, closeTo(-2.2426, 0.01));
+    expect(map.mapController!.camera.zoom, closeTo(13.0, 0.01));
     expect(find.byType(PinPopup), findsNothing);
   });
 }
