@@ -73,11 +73,11 @@ class _SearchScreenState extends State<SearchScreen> {
   String get _query => _controller.text.trim();
 
   String get _hint {
-    if (_query.isEmpty) return 'Town, postcode, GC or TB code';
+    if (_query.isEmpty) return 'Place, GC code (cache) or TB code (trackable)';
     final upper = _query.toUpperCase();
     if (upper.startsWith('GC')) return 'GC code';
     if (upper.startsWith('TB')) return 'Trackable code';
-    return 'Town or postcode';
+    return 'Place';
   }
 
   Future<void> _submit() async {
@@ -199,8 +199,9 @@ class _SearchScreenState extends State<SearchScreen> {
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
-                hintText: 'Search a place, GC or TB code',
+                hintText: 'Place, GC or TB code',
                 helperText: _hint,
+                helperMaxLines: 2,
                 prefixIcon: Icon(
                   isGcCode(_query)
                       ? Icons.tag
@@ -230,7 +231,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!_searched) {
       return Center(
         child: Text(
-          'Search a place, a GC code or a TB code',
+          'Place, GC code (cache) or TB code (trackable)',
           style: theme.textTheme.bodyLarge,
           textAlign: TextAlign.center,
         ),

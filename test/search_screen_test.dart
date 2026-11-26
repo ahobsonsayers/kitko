@@ -114,6 +114,33 @@ void main() {
     expect(find.text('Trackable code'), findsOneWidget);
   });
 
+  testWidgets('the empty search names what it can find', (tester) async {
+    await pump(tester);
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.decoration?.hintText, 'Place, GC or TB code');
+    expect(
+      field.decoration?.helperText,
+      'Place, GC code (cache) or TB code (trackable)',
+    );
+    expect(field.decoration?.helperMaxLines, 2);
+    expect(find.text('Place, GC or TB code'), findsOneWidget);
+    // Helper plus empty-state body.
+    expect(
+      find.text('Place, GC code (cache) or TB code (trackable)'),
+      findsNWidgets(2),
+    );
+  });
+
+  testWidgets('the hint says Place while typing a name', (tester) async {
+    await pump(tester);
+
+    await tester.enterText(find.byType(TextField), 'Bristol');
+    await tester.pump();
+
+    expect(find.text('Place'), findsOneWidget);
+  });
+
   testWidgets('a plain name searches places only and opens the map there', (
     tester,
   ) async {
