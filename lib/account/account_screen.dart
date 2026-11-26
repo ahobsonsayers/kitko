@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import '../api/cache.dart';
 import '../api/error_message.dart';
@@ -28,16 +29,16 @@ class AccountScreen extends StatefulWidget {
   final VoidCallback onLogout;
 
   @override
-  State<AccountScreen> createState() => _AccountScreenState();
+  AccountScreenState createState() => AccountScreenState();
 }
 
-class _AccountScreenState extends State<AccountScreen> {
+class AccountScreenState extends State<AccountScreen> {
   UserProfile? _profile;
   String? _profileError;
   bool _profileLoading = true;
 
-  AccountListKind _selected = AccountListKind.found;
-  final _visited = {AccountListKind.found};
+  AccountListKind? _open;
+  final _visited = <AccountListKind>{};
 
   @override
   void initState() {
@@ -102,6 +103,13 @@ class _AccountScreenState extends State<AccountScreen> {
     if (confirmed == true) widget.onLogout();
   }
 
+  /// Returns to the hub. False when the hub is already showing.
+  bool closeList() {
+    if (_open == null) return false;
+    setState(() => _open = null);
+    return true;
+  }
+
   Future<SearchPage> Function(int skip) _fetcher(
     AccountListKind kind,
     String username,
@@ -124,87 +132,29 @@ class _AccountScreenState extends State<AccountScreen> {
     AccountListKind.owned => 'No caches hidden',
   };
 
+  String _label(AccountListKind kind) => switch (kind) {
+    AccountListKind.found => 'Found',
+    AccountListKind.dnf => 'Did Not Find (DNF)',
+    AccountListKind.owned => 'Owned',
+  };
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final profile = _profile;
+    final open = _open;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Account'),
+        title: Text(open == null ? 'Account' : _label(open)),
+        leading: open == null ? null : BackButton(onPressed: () => closeList()),
         actions: [
-          IconButton(
-            tooltip: 'Log out',
-            onPressed: _confirmLogout,
-            icon: const Icon(Icons.logout),
-          ),
+          if (open == null)
+            IconButton(
+              tooltip: 'Log out',
+              onPressed: _confirmLogout,
+              icon: const Icon(Icons.logout),
+            ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: theme.colorScheme.secondaryContainer,
-                  foregroundImage: profile?.avatarUrl == null
-                      ? null
-                      : NetworkImage(profile!.avatarUrl!),
-                  onForegroundImageError: profile?.avatarUrl == null
-                      ? null
-                      : (_, _) {},
-                  child: Text(
-                    _initial(profile?.username),
-                    style: theme.textTheme.titleLarge,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    profile?.username ?? 'Signed in',
-                    style: theme.textTheme.titleLarge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SegmentedButton<AccountListKind>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                padding: WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 8),
-                ),
-              ),
-              segments: const [
-                ButtonSegment(
-                  value: AccountListKind.found,
-                  label: Text('Found'),
-                ),
-                ButtonSegment(
-                  value: AccountListKind.dnf,
-                  label: Text('Did Not Find (DNF)'),
-                ),
-                ButtonSegment(
-                  value: AccountListKind.owned,
-                  label: Text('Owned'),
-                ),
-              ],
-              selected: {_selected},
-              onSelectionChanged: (selection) => setState(() {
-                _selected = selection.first;
-                _visited.add(_selected);
-              }),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(child: _body()),
-        ],
-      ),
+      body: _body(),
     );
   }
 
@@ -220,9 +170,11 @@ class _AccountScreenState extends State<AccountScreen> {
       return const Center(child: Text('Not signed in'));
     }
     final username = profile.username;
+    final open = _open;
     return IndexedStack(
-      index: _selected.index,
+      index: open == null ? 0 : open.index + 1,
       children: [
+        _hub(profile),
         for (final kind in AccountListKind.values)
           _visited.contains(kind)
               ? PagedCacheList(
@@ -240,6 +192,66 @@ class _AccountScreenState extends State<AccountScreen> {
       ],
     );
   }
+
+  Widget _hub(UserProfile profile) {
+    final theme = Theme.of(context);
+    return ListView(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 28,
+                backgroundColor: theme.colorScheme.secondaryContainer,
+                foregroundImage: profile.avatarUrl == null
+                    ? null
+                    : NetworkImage(profile.avatarUrl!),
+                onForegroundImageError: profile.avatarUrl == null
+                    ? null
+                    : (_, _) {},
+                child: Text(
+                  _initial(profile.username),
+                  style: theme.textTheme.titleLarge,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  profile.username,
+                  style: theme.textTheme.titleLarge,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text(
+            'Your caches',
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        _hubRow(AccountListKind.found, PhosphorIconsFill.smiley),
+        _hubRow(AccountListKind.dnf, PhosphorIconsFill.smileySad),
+        _hubRow(AccountListKind.owned, PhosphorIconsFill.userList),
+      ],
+    );
+  }
+
+  Widget _hubRow(AccountListKind kind, IconData icon) => ListTile(
+    leading: Icon(icon),
+    title: Text(_label(kind)),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => setState(() {
+      _open = kind;
+      _visited.add(kind);
+    }),
+  );
 
   String _initial(String? username) {
     final name = username?.trim() ?? '';

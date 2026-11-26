@@ -79,6 +79,11 @@ var serverParameters = {
     await wait(tester);
   }
 
+  Future<void> open(WidgetTester tester, String label) async {
+    await tester.tap(find.widgetWithText(ListTile, label));
+    await wait(tester);
+  }
+
   Response dnfHtml(String code, String name, {int? logType}) => Response.bytes(
     utf8.encode('''
 <html><body>
@@ -103,30 +108,51 @@ var serverParameters = {
   Request lastSearch() =>
       requests.lastWhere((request) => request.url.path.contains('/search/'));
 
-  testWidgets('shows the profile and the found list with its date', (
-    tester,
-  ) async {
+  testWidgets('the hub shows the profile and the three lists', (tester) async {
     await pump(tester, foundHandler);
 
     expect(find.text('TestCacher'), findsOneWidget);
-    expect(find.text('A Found Cache'), findsOneWidget);
-    expect(find.text('Logged 11/19/2026'), findsOneWidget);
-    expect(lastSearch().url.queryParameters['fb'], 'TestCacher');
+    expect(find.text('Your caches'), findsOneWidget);
+    expect(find.text('Found'), findsOneWidget);
+    expect(find.text('Did Not Find (DNF)'), findsOneWidget);
+    expect(find.text('Owned'), findsOneWidget);
+    expect(find.text('A Found Cache'), findsNothing);
+    expect(
+      requests.where((request) => request.url.path.contains('/search/')),
+      isEmpty,
+    );
   });
 
-  testWidgets('the tab order is Found, Did Not Find (DNF), Owned', (
+  testWidgets('the rows are Found, Did Not Find (DNF), Owned top to bottom', (
     tester,
   ) async {
     await pump(tester, foundHandler);
 
-    final found = tester.getCenter(find.text('Found'));
-    final dnf = tester.getCenter(find.text('Did Not Find (DNF)'));
-    final owned = tester.getCenter(find.text('Owned'));
-    expect(found.dx, lessThan(dnf.dx));
-    expect(dnf.dx, lessThan(owned.dx));
+    final found = tester.getCenter(find.widgetWithText(ListTile, 'Found'));
+    final dnf = tester.getCenter(
+      find.widgetWithText(ListTile, 'Did Not Find (DNF)'),
+    );
+    final owned = tester.getCenter(find.widgetWithText(ListTile, 'Owned'));
+    expect(found.dy, lessThan(dnf.dy));
+    expect(dnf.dy, lessThan(owned.dy));
   });
 
-  testWidgets('the segments ask for my hides and my DNF logs', (tester) async {
+  testWidgets('the Found row shows the found list with its date', (
+    tester,
+  ) async {
+    await pump(tester, foundHandler);
+
+    await open(tester, 'Found');
+
+    expect(find.text('A Found Cache'), findsOneWidget);
+    expect(find.text('Logged 11/19/2026'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Found'), findsOneWidget);
+    expect(lastSearch().url.queryParameters['fb'], 'TestCacher');
+  });
+
+  testWidgets('the Owned and DNF rows ask for my hides and my DNF logs', (
+    tester,
+  ) async {
     await pump(tester, (request) async {
       if (request.url.path.contains('serverparameters')) {
         return Response(profileRaw, 200);
@@ -148,12 +174,13 @@ var serverParameters = {
       return Response(foundRaw, 200);
     });
 
-    await tester.tap(find.text('Owned'));
-    await wait(tester);
+    await open(tester, 'Owned');
     expect(lastSearch().url.queryParameters['hb'], 'TestCacher');
 
-    await tester.tap(find.text('Did Not Find (DNF)'));
-    await wait(tester);
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    await open(tester, 'Did Not Find (DNF)');
+
     expect(find.text('First DNF'), findsOneWidget);
     expect(find.text('Found Later'), findsNothing);
     expect(find.text('Logged 11/20/2026'), findsOneWidget);
@@ -172,11 +199,13 @@ var serverParameters = {
   testWidgets('tapping a cache opens it on the map', (tester) async {
     await pump(tester, foundHandler);
 
+    await open(tester, 'Found');
     await tester.tap(find.text('A Found Cache'));
+
     expect(shown?.geocode, 'GC7FND1');
   });
 
-  testWidgets('the DNF tab has its own empty message', (tester) async {
+  testWidgets('the DNF page has its own empty message', (tester) async {
     await pump(tester, (request) async {
       if (request.url.path.contains('serverparameters')) {
         return Response(profileRaw, 200);
@@ -190,12 +219,12 @@ var serverParameters = {
       return Response(foundRaw, 200);
     });
 
-    await tester.tap(find.text('Did Not Find (DNF)'));
-    await wait(tester);
+    await open(tester, 'Did Not Find (DNF)');
+
     expect(find.text('No Did Not Find (DNF) logs'), findsOneWidget);
   });
 
-  testWidgets('the three labels fit a 320dp screen', (tester) async {
+  testWidgets('the hub fits a 320dp screen', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -214,6 +243,8 @@ var serverParameters = {
       }
       return Response('{"total": 0, "results": []}', 200);
     });
+
+    await open(tester, 'Found');
 
     expect(find.text('No finds yet'), findsOneWidget);
   });
@@ -257,6 +288,7 @@ var serverParameters = {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('TestCacher'), findsOneWidget);
+    expect(find.text('Your caches'), findsOneWidget);
   });
 
   testWidgets('an expired session reports back', (tester) async {
@@ -268,5 +300,21 @@ var serverParameters = {
     });
 
     expect(expired, isTrue);
+  });
+
+  testWidgets('back from a list returns to the hub', (tester) async {
+    await pump(tester, foundHandler);
+
+    await open(tester, 'Found');
+    expect(find.text('A Found Cache'), findsOneWidget);
+    expect(find.byTooltip('Log out'), findsNothing);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+
+    expect(find.text('Your caches'), findsOneWidget);
+    expect(find.text('A Found Cache'), findsNothing);
+    expect(find.byTooltip('Log out'), findsOneWidget);
+    expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
   });
 }

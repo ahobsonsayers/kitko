@@ -45,10 +45,12 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   static const _mapTab = 1;
+  static const _accountTab = 2;
 
   int _tab = _mapTab;
   final _visited = {_mapTab};
   final _reference = MapReference();
+  final _account = GlobalKey<AccountScreenState>();
   late final MapFocusController _focus;
 
   @override
@@ -68,7 +70,10 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _selectTab(int index) {
-    if (index == _tab) return;
+    if (index == _tab) {
+      if (index == _accountTab) _account.currentState?.closeList();
+      return;
+    }
     // A popup left open on the hidden map would block Android back.
     if (_tab == _mapTab) _focus.close();
     setState(() {
@@ -99,7 +104,13 @@ class _HomeShellState extends State<HomeShell> {
       // screen closes an open card first.
       canPop: _tab == _mapTab,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _selectTab(_mapTab);
+        if (didPop) return;
+        // An open account list closes first; the hub then goes to the map.
+        if (_tab == _accountTab &&
+            (_account.currentState?.closeList() ?? false)) {
+          return;
+        }
+        _selectTab(_mapTab);
       },
       child: Scaffold(
         body: IndexedStack(
@@ -126,8 +137,9 @@ class _HomeShellState extends State<HomeShell> {
               focus: _focus,
               idleDelay: widget.idleDelay,
             ),
-            _visited.contains(2)
+            _visited.contains(_accountTab)
                 ? AccountScreen(
+                    key: _account,
                     client: widget.client,
                     mapReference: _reference,
                     onShowOnMap: _showOnMap,

@@ -136,12 +136,83 @@ var serverParameters = {
 
     expect(find.text('TestCacher'), findsOneWidget);
 
+    await tester.tap(find.widgetWithText(ListTile, 'Found'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
     await tester.tap(find.text('A Found Cache'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(PinPopup), findsOneWidget);
     expect(find.byKey(const ValueKey('pin-selected-GC7FND1')), findsOneWidget);
+  });
+
+  testWidgets('back closes the list, then the hub, then returns to the map', (
+    tester,
+  ) async {
+    await pump(tester);
+
+    await tester.tap(find.text('Account'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.widgetWithText(ListTile, 'Found'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+
+    expect(find.text('Your caches'), findsOneWidget);
+    expect(find.text('A Found Cache'), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      1,
+    );
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+  });
+
+  testWidgets('re-tapping Account closes the open list', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.text('Account'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.widgetWithText(ListTile, 'Found'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.tap(find.text('Account'));
+    await tester.pump();
+
+    expect(find.text('Your caches'), findsOneWidget);
+    expect(find.text('A Found Cache'), findsNothing);
+  });
+
+  testWidgets('a list stays open across a trip to the map', (tester) async {
+    await pump(tester);
+
+    await tester.tap(find.text('Account'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.widgetWithText(ListTile, 'Found'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final searchesBefore = searchRequests().length;
+
+    await tester.tap(find.text('Map'));
+    await tester.pump();
+    await tester.tap(find.text('Account'));
+    await tester.pump();
+
+    expect(find.widgetWithText(AppBar, 'Found'), findsOneWidget);
+    expect(find.text('A Found Cache'), findsOneWidget);
+    expect(searchRequests().length, searchesBefore);
   });
 
   testWidgets('logout from the account tab reports back', (tester) async {
