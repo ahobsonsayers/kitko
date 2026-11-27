@@ -29,7 +29,7 @@ void main() {
 
   Future<({MapFocusController focus, MapReference reference})> pumpMap(
     WidgetTester tester, {
-    String body = '{"total": 0, "results": []}',
+    String Function(Uri url)? body,
   }) async {
     final session = SessionStore(InMemorySecureStorage());
     await session.save({'gspkauth': 'tok'});
@@ -37,7 +37,10 @@ void main() {
       session,
       client: MockClient((request) async {
         if (request.url.path.contains('oauth/token')) return tokenResponse();
-        return Response(body, 200);
+        return Response(
+          body?.call(request.url) ?? '{"total":0,"results":[]}',
+          200,
+        );
       }),
     );
     final reference = MapReference();
@@ -50,7 +53,6 @@ void main() {
           onSessionExpired: () {},
           positionLoader: () async => (lat: 51.45, lon: -2.59),
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
           mapReference: reference,
           focus: focus,
         ),
@@ -112,7 +114,7 @@ void main() {
   ) async {
     final map = await pumpMap(
       tester,
-      body: jsonEncode({
+      body: (_) => jsonEncode({
         'total': 1,
         'results': [
           {
@@ -145,7 +147,23 @@ void main() {
   });
 
   testWidgets('a focused cache replaces an unusable map copy', (tester) async {
-    final map = await pumpMap(tester);
+    // The cache is in the view the map flies to, so its search keeps the pin.
+    final map = await pumpMap(
+      tester,
+      body: (url) => url.queryParameters['origin']!.startsWith('52.0')
+          ? jsonEncode({
+              'total': 1,
+              'results': [
+                {
+                  'code': 'GCREMOTE',
+                  'name': 'Far away cache',
+                  'geocacheType': 2,
+                  'postedCoordinates': {'latitude': 52.0, 'longitude': -3.0},
+                },
+              ],
+            })
+          : '{"total":0,"results":[]}',
+    );
 
     map.focus.show(Cache.unresolved('GCREMOTE', name: 'GCREMOTE'));
     await tester.pump();

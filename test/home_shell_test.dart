@@ -64,7 +64,6 @@ var serverParameters = {
           onLogout: () => loggedOut = true,
           positionLoader: () async => (lat: 51.45, lon: -2.59),
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
           placeSearch: PlaceSearch(
             client: MockClient(
               (_) async => Response(

@@ -12,6 +12,7 @@ import 'package:latlong2/latlong.dart';
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
 import 'cache_pin.dart';
+import 'loading_pill.dart';
 import 'locate_button.dart';
 import 'map_compass.dart';
 import 'map_focus.dart';
@@ -63,7 +64,6 @@ class MapScreen extends StatefulWidget {
     this.viewStore,
     this.mapReference,
     this.focus,
-    this.idleDelay = const Duration(seconds: 3),
   });
 
   final GeocachingClient client;
@@ -82,9 +82,6 @@ class MapScreen extends StatefulWidget {
 
   /// Asks this map to show a cache chosen in another tab.
   final MapFocusController? focus;
-
-  /// How long the camera must be still before a search starts.
-  final Duration idleDelay;
 
   Future<({double lat, double lon})> devicePosition() async {
     var permission = await Geolocator.checkPermission();
@@ -144,7 +141,6 @@ class _MapScreenState extends State<MapScreen>
   /// The pending stored-view search, cancelled once a fix takes over.
   Timer? _savedViewSearch;
 
-  Timer? _idleTimer;
   List<Cache> _caches = [];
   ({double lat, double lon})? _center;
 
@@ -188,7 +184,32 @@ class _MapScreenState extends State<MapScreen>
   /// not clear it, and only a new position request can.
   String? _locationError;
 
-  bool _loaded = false;
+  /// A search is in flight: the pill spins and no second request is sent.
+  bool _searching = false;
+
+  /// No pins have landed yet: the pill spins from the first frame.
+  bool _awaitingFirstPins = true;
+
+  /// A camera flight this widget runs is in the air: it settles when it
+  /// lands.
+  bool _panning = false;
+
+  /// Where the last flight was going: the camera reports its arrival.
+  LatLng? _flyTarget;
+
+  /// A two-finger gesture is down: the camera is mid-move, not settled.
+  bool _pinching = false;
+
+  /// The last two-finger gesture moved the camera.
+  bool _pinchMoved = false;
+
+  /// A fling is gliding: the lift position is not where the user stopped.
+  bool _flinging = false;
+
+  /// The camera the last move report described: a compass turn changes the
+  /// rotation alone and settles nothing.
+  LatLng? _lastCentre;
+  double? _lastZoom;
 
   /// Whether the user moved the camera themselves; their view is worth
   /// saving even before any fix has arrived.
@@ -201,10 +222,6 @@ class _MapScreenState extends State<MapScreen>
   /// A search asks for this many visible viewports: panning inside the
   /// answer needs no new request.
   static const _viewportScale = 3.0;
-
-  /// Guards against a slow, earlier search overwriting a newer one: its
-  /// pins and its error both belong to a viewport the user has left.
-  int _searchSeq = 0;
 
   /// The cluster layer rebuilds its index whenever this list's identity
   /// changes, so it only changes with the caches or the selection.
@@ -255,8 +272,6 @@ class _MapScreenState extends State<MapScreen>
       vsync: this,
       cancelPreviousAnimations: true,
     );
-    // A stored view fills the map straight away: no spinner on top of it.
-    _loaded = widget.initialView != null;
     final view = widget.initialView;
     if (view != null) {
       widget.mapReference?.centre = (lat: view.lat, lon: view.lon);
@@ -270,7 +285,6 @@ class _MapScreenState extends State<MapScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.focus?.removeListener(_onFocusRequested);
-    _idleTimer?.cancel();
     _rateLimitRetry?.cancel();
     _savedViewSearch?.cancel();
     _animated.dispose();
@@ -309,12 +323,18 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _onMapReady() {
+    // The first camera report may only place the map: remember where.
+    final camera = _mapController.camera;
+    if (camera.size.width > 0) {
+      _lastCentre = camera.center;
+      _lastZoom = camera.zoom;
+    }
     // Let the stored view's tiles paint before asking for its caches: if the
     // fix lands first, its search replaces this one.
     if (widget.initialView == null) return;
     _savedViewSearch?.cancel();
     _savedViewSearch = Timer(_tileHeadStart, () {
-      if (mounted) _searchViewport();
+      if (mounted) _onSettled();
     });
   }
 
@@ -336,25 +356,17 @@ class _MapScreenState extends State<MapScreen>
         // The fix wins: no caches for the view the map is about to leave.
         _savedViewSearch?.cancel();
         if (widget.initialView != null) {
-          await _animated.animateTo(
-            dest: LatLng(center.lat, center.lon),
-            zoom: _zoom,
-            duration: _panDuration,
-            curve: Curves.easeOutCubic,
-          );
-          if (!mounted) return;
+          _flyTo(LatLng(center.lat, center.lon), _zoom);
         } else {
           _mapController.move(LatLng(center.lat, center.lon), _zoom);
+          // The initial move is not a user pan: search the view it landed on.
+          _onSettled();
         }
-        // The initial move is not a user pan: search now, not after the
-        // debounce.
-        _idleTimer?.cancel();
-        _searchViewport();
         _updateCentred(_mapController.camera);
       });
     } on SessionExpiredException {
       if (!mounted) return;
-      setState(() => _loaded = true);
+      setState(() => _awaitingFirstPins = false);
       widget.onSessionExpired();
     } on LocationException catch (e) {
       if (!mounted) return;
@@ -374,103 +386,127 @@ class _MapScreenState extends State<MapScreen>
   void _reportLocationError(String message) {
     setState(() {
       if (widget.initialView == null) _locationError = message;
-      _loaded = true;
+      _awaitingFirstPins = false;
     });
   }
 
-  /// Searches the caches inside the visible viewport.
-  ///
-  /// The query is bounded by the viewport box, so the map carries only the
-  /// pins the user can see and the request stays small enough for a phone.
-  Future<void> _searchViewport() async {
-    final camera = _mapController.camera;
+  /// The visible viewport as a search box, or null before the map is laid
+  /// out.
+  SearchBox? _visibleBox(MapCamera camera) {
     final size = camera.size;
-    if (size.width <= 0 || size.height <= 0) {
-      // The map is not laid out yet: there is no viewport to ask for.
-      return;
-    }
+    if (size.width <= 0 || size.height <= 0) return null;
     final bounds = camera.visibleBounds;
-    final visible = SearchBox(
+    return SearchBox(
       maxLat: bounds.north,
       minLon: bounds.west,
       minLat: bounds.south,
       maxLon: bounds.east,
     );
-    // Bumped before the cache check too: a cache hit replaces the pins just
-    // like a search does, so an older in-flight answer must not win.
-    final seq = ++_searchSeq;
+  }
+
+  /// The camera stopped: show the pins already known for this view, or ask
+  /// for the ones on screen.
+  void _onSettled() {
+    if (!mounted || _flinging || _pinching || _panning) return;
+    final camera = _mapController.camera;
+    final visible = _visibleBox(camera);
+    if (visible == null) return;
     final cached = _cache.lookup(visible, DateTime.now());
     if (cached != null) {
-      if (!mounted) return;
-      setState(() {
-        _caches = cached;
-        _rebuildMarkers();
-        _searchError = null;
-        _loaded = true;
-      });
+      // Known ground: no request, and an older in-flight one stays harmless.
+      if (!identical(cached, _caches)) _apply(cached);
       return;
     }
-    final box = visible.expanded(_viewportScale);
+    if (_searching) return;
     // Cached ground above still renders during a cool-down; only the network
     // call is held back.
     if (_rateLimitedUntil != null) {
-      if (!_loaded) setState(() => _loaded = true);
+      _settleLoader();
       return;
     }
+    unawaited(_search(visible.expanded(_viewportScale), camera.center));
+  }
+
+  void _apply(List<Cache> caches) {
+    setState(() {
+      _caches = caches;
+      _rebuildMarkers();
+      _searchError = null;
+      _awaitingFirstPins = false;
+    });
+  }
+
+  /// Stops the loader: the search it was for can no longer happen.
+  void _settleLoader() {
+    if (!_searching && !_awaitingFirstPins) return;
+    setState(() {
+      _searching = false;
+      _awaitingFirstPins = false;
+    });
+  }
+
+  /// Asks for the caches inside [box], centred on [origin].
+  ///
+  /// The query is bounded by the box, so the map carries only the pins the
+  /// user can see and the request stays small enough for a phone.
+  Future<void> _search(SearchBox box, LatLng origin) async {
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
     try {
       final caches = await widget.client.searchViewport(
-        lat: camera.center.latitude,
-        lon: camera.center.longitude,
+        lat: origin.latitude,
+        lon: origin.longitude,
         box: box,
       );
-      // A slower, earlier search must not overwrite a newer one.
-      if (!mounted || seq != _searchSeq) return;
+      if (!mounted) return;
       _cache.store(box, caches, DateTime.now());
+      final visible = _visibleBox(_mapController.camera);
       setState(() {
-        _caches = caches;
-        _rebuildMarkers();
-        _searchError = null;
+        _searching = false;
+        _awaitingFirstPins = false;
         _autoRetryUsed = false;
-        _loaded = true;
+        // An answer for a view the user has left keeps the pins already
+        // there: they are at least where the user is not looking.
+        if (visible != null && box.contains(visible)) {
+          _caches = caches;
+          _rebuildMarkers();
+        }
       });
+      // The view may have moved on while this answer was in flight.
+      _onSettled();
     } on SessionExpiredException {
-      if (!mounted || seq != _searchSeq) return;
-      setState(() => _loaded = true);
+      if (!mounted) return;
+      _settleLoader();
       widget.onSessionExpired();
     } on RateLimitedException catch (e) {
-      if (!mounted || seq != _searchSeq) return;
+      if (!mounted) return;
+      _settleLoader();
       _onRateLimited(e.retryAfter);
     } on http.ClientException {
-      if (!mounted || seq != _searchSeq) return;
-      setState(() {
-        _searchError = 'No connection to geocaching.com — check your network';
-        _errorDismissible = false;
-        _loaded = true;
-      });
+      _searchFailed('No connection to geocaching.com — check your network');
     } on SearchFailedException catch (e) {
-      if (!mounted || seq != _searchSeq) return;
-      setState(() {
-        _searchError = e.statusCode < 0
+      _searchFailed(
+        e.statusCode < 0
             ? 'The website sent a reply we could not read — try again'
-            : 'The site answered with an error (HTTP ${e.statusCode}) — try again';
-        _errorDismissible = false;
-        _loaded = true;
-      });
+            : 'The site answered with an error (HTTP ${e.statusCode}) — try again',
+      );
     } on TimeoutException {
-      if (!mounted || seq != _searchSeq) return;
-      setState(() {
-        _searchError = 'The request timed out after 20s — try again';
-        _errorDismissible = false;
-        _loaded = true;
-      });
+      _searchFailed('The request timed out after 20s — try again');
     } on Object {
-      if (!mounted || seq != _searchSeq) return;
-      setState(() {
-        _searchError = 'Something went wrong — try again';
-        _errorDismissible = false;
-        _loaded = true;
-      });
+      _searchFailed('Something went wrong — try again');
     }
+  }
+
+  void _searchFailed(String message) {
+    if (!mounted) return;
+    setState(() {
+      _searchError = message;
+      _errorDismissible = false;
+      _searching = false;
+      _awaitingFirstPins = false;
+    });
   }
 
   /// The site refused the search.
@@ -484,7 +520,6 @@ class _MapScreenState extends State<MapScreen>
         _showRateLimitBanner = false;
         _searchError = 'Geocaching.com is still refusing searches — wait a minute, then retry';
         _errorDismissible = true;
-        _loaded = true;
       });
       return;
     }
@@ -495,13 +530,12 @@ class _MapScreenState extends State<MapScreen>
       _showRateLimitBanner = true;
       _rateLimitEpisode++;
       _rateLimitedUntil = DateTime.now().add(retryAfter);
-      _loaded = true;
     });
     _rateLimitRetry?.cancel();
     _rateLimitRetry = Timer(retryAfter, () {
       if (!mounted) return;
       _rateLimitedUntil = null;
-      _searchViewport();
+      _onSettled();
     });
   }
 
@@ -533,24 +567,56 @@ class _MapScreenState extends State<MapScreen>
     );
   }
 
-  /// Waits for the camera to settle, then searches the new viewport.
-  void _scheduleSearch() {
-    _idleTimer?.cancel();
-    _idleTimer = Timer(widget.idleDelay, () {
-      if (mounted) _searchViewport();
-    });
-  }
-
-  /// The camera moved: look for the caches of the new viewport once the
-  /// movement stops.
+  /// The camera moved: nothing happens mid-move. A gesture settles when it
+  /// ends, a flight this widget runs when it lands.
   void _onCameraMoved(MapCamera camera, bool hasGesture) {
-    if (hasGesture) _cameraChosen = true;
+    if (hasGesture) {
+      _cameraChosen = true;
+      // A gesture interrupts any flight: its own end settles the search.
+      _panning = false;
+      _flyTarget = null;
+    }
     widget.mapReference?.centre = (
       lat: camera.center.latitude,
       lon: camera.center.longitude,
     );
     _updateCentred(camera);
-    _scheduleSearch();
+    if (_panning && camera.center == _flyTarget) {
+      _panning = false;
+      _flyTarget = null;
+      _onSettled();
+      return;
+    }
+    final lastCentre = _lastCentre;
+    final lastZoom = _lastZoom;
+    _lastCentre = camera.center;
+    _lastZoom = camera.zoom;
+    // The first report places the camera; a compass turn changes only the
+    // rotation.
+    if (lastCentre == null) return;
+    if (lastCentre == camera.center && lastZoom == camera.zoom) return;
+    if (hasGesture) return;
+    _onSettled();
+  }
+
+  /// flutter_map reports a fling at these points; a drag's move end comes
+  /// just before its fling start, so the microtask separates the two.
+  void _onMapEvent(MapEvent event) {
+    switch (event) {
+      case MapEventFlingAnimationStart():
+        _flinging = true;
+      case MapEventFlingAnimationEnd():
+        _flinging = false;
+        _onSettled();
+      case MapEventMoveEnd():
+        scheduleMicrotask(() {
+          if (!_flinging) _onSettled();
+        });
+      case MapEventDoubleTapZoomEnd():
+        _onSettled();
+      default:
+        break;
+    }
   }
 
   void _updateCentred(MapCamera camera) {
@@ -566,7 +632,11 @@ class _MapScreenState extends State<MapScreen>
 
   void _onPointerDown(PointerDownEvent event, LatLng _) {
     _fingers[event.pointer] = event.localPosition;
-    if (_fingers.length == 2) _startPinch();
+    if (_fingers.length == 1) _pinchMoved = false;
+    if (_fingers.length == 2) {
+      _pinching = true;
+      _startPinch();
+    }
   }
 
   void _onPointerMove(PointerMoveEvent event, LatLng _) {
@@ -585,9 +655,13 @@ class _MapScreenState extends State<MapScreen>
     _fingers.remove(pointer);
     if (_fingers.length == 2) {
       _startPinch();
-    } else {
-      _stopPinch();
+      return;
     }
+    _stopPinch();
+    _pinching = false;
+    // A one-finger drag that follows reports its own end; only a two-finger
+    // gesture needs settling here.
+    if (_fingers.isEmpty && _pinchMoved) _onSettled();
   }
 
   void _startPinch() {
@@ -643,6 +717,7 @@ class _MapScreenState extends State<MapScreen>
     // The pinch moves the camera through the controller, so it reports no
     // gesture; this is where a two-finger pan becomes a view the user chose.
     _cameraChosen = true;
+    _pinchMoved = true;
   }
 
   void _updatePinch() {
@@ -817,7 +892,7 @@ class _MapScreenState extends State<MapScreen>
       _errorDismissible = false;
       _autoRetryUsed = false;
       _locationError = null;
-      _loaded = false;
+      _awaitingFirstPins = reloadPosition;
     });
     if (reloadPosition) {
       // Without a fix the position is what is missing: ask for it again.
@@ -827,7 +902,7 @@ class _MapScreenState extends State<MapScreen>
     }
     // With a fix, retry the search, not the position: the viewport the user
     // chose is still the one to look at.
-    _searchViewport();
+    _onSettled();
   }
 
   void _openPopup(Cache cache) {
@@ -882,13 +957,11 @@ class _MapScreenState extends State<MapScreen>
         } else if (rank(cache) > rank(_caches[index])) {
           _caches = [..._caches]..[index] = cache;
         }
-        _idleTimer?.cancel();
-        _panTo(LatLng(shown.lat, shown.lon), _zoom);
+        _flyTo(LatLng(shown.lat, shown.lon), _zoom);
         _openPopup(shown);
       case PlaceFocusRequest(:final lat, :final lon):
         _closePopup();
-        _idleTimer?.cancel();
-        _panTo(LatLng(lat, lon), 13.0);
+        _flyTo(LatLng(lat, lon), 13.0);
     }
   }
 
@@ -898,7 +971,7 @@ class _MapScreenState extends State<MapScreen>
     if (_locating) return;
     final known = _userPosition;
     setState(() => _locating = true);
-    if (known != null) _panTo(LatLng(known.lat, known.lon), _zoom);
+    if (known != null) _flyTo(LatLng(known.lat, known.lon), _zoom);
     try {
       final fix = await (widget.positionLoader ?? widget.devicePosition)();
       if (!mounted) return;
@@ -914,7 +987,7 @@ class _MapScreenState extends State<MapScreen>
       });
       widget.mapReference?.user = fix;
       if (moved) {
-        _panTo(LatLng(fix.lat, fix.lon), _zoom);
+        _flyTo(LatLng(fix.lat, fix.lon), _zoom);
       } else {
         _updateCentred(_mapController.camera);
       }
@@ -939,13 +1012,24 @@ class _MapScreenState extends State<MapScreen>
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _panTo(LatLng dest, double zoom) async {
-    if (_mapController.camera.size.width == 0) return;
-    await _animated.animateTo(
-      dest: dest,
-      zoom: zoom,
-      duration: _panDuration,
-      curve: Curves.easeOutCubic,
+  /// Flies the camera; the arrival is noticed in [_onCameraMoved], because a
+  /// cancelled animation never completes its future.
+  void _flyTo(LatLng dest, double zoom) {
+    final camera = _mapController.camera;
+    if (camera.size.width == 0) return;
+    if (camera.center == dest && camera.zoom == zoom) {
+      _onSettled();
+      return;
+    }
+    _panning = true;
+    _flyTarget = dest;
+    unawaited(
+      _animated.animateTo(
+        dest: dest,
+        zoom: zoom,
+        duration: _panDuration,
+        curve: Curves.easeOutCubic,
+      ),
     );
   }
 
@@ -978,6 +1062,7 @@ class _MapScreenState extends State<MapScreen>
                 onMapReady: _onMapReady,
                 interactionOptions: _mapInteractions,
                 onPositionChanged: _onCameraMoved,
+                onMapEvent: _onMapEvent,
                 onPointerDown: _onPointerDown,
                 onPointerMove: _onPointerMove,
                 onPointerUp: _onPointerUp,
@@ -1030,7 +1115,18 @@ class _MapScreenState extends State<MapScreen>
                   ),
               ],
             ),
-            if (!_loaded) const Center(child: CircularProgressIndicator()),
+            // Under the cards, so pins stay readable while the next view loads.
+            if ((_searching || _awaitingFirstPins) &&
+                _locationError == null &&
+                _searchError == null)
+              Positioned(
+                left: 0,
+                bottom: 0,
+                child: SafeArea(
+                  minimum: const EdgeInsets.only(left: 12, bottom: 12),
+                  child: const LoadingPill(),
+                ),
+              ),
             Positioned(
               top: 0,
               right: 0,

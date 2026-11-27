@@ -25,7 +25,6 @@ class HomeShell extends StatefulWidget {
     this.tileProvider,
     this.initialView,
     this.viewStore,
-    this.idleDelay = const Duration(seconds: 3),
     this.placeSearch,
   });
 
@@ -36,7 +35,6 @@ class HomeShell extends StatefulWidget {
   final TileProvider? tileProvider;
   final MapView? initialView;
   final MapViewStore? viewStore;
-  final Duration idleDelay;
   final PlaceSearch? placeSearch;
 
   @override
@@ -135,7 +133,6 @@ class _HomeShellState extends State<HomeShell> {
               viewStore: widget.viewStore,
               mapReference: _reference,
               focus: _focus,
-              idleDelay: widget.idleDelay,
             ),
             _visited.contains(_accountTab)
                 ? AccountScreen(

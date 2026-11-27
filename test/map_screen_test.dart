@@ -49,6 +49,10 @@ void main() {
   List<Request> searchRequests(List<Request> requests) =>
       requests.where((r) => r.url.path.contains('/search/')).toList();
 
+  /// Disposes the map so its timers are cancelled before the test ends.
+  Future<void> unmount(WidgetTester tester) =>
+      tester.pumpWidget(const SizedBox());
+
   Future<void> pumpScreen(
     WidgetTester tester, {
     required GeocachingClient client,
@@ -64,7 +68,6 @@ void main() {
           onSessionExpired: onSessionExpired,
           positionLoader: position ?? (() async => (lat: 51.45, lon: -2.59)),
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
           initialView: initialView,
           viewStore: viewStore,
         ),
@@ -142,7 +145,6 @@ void main() {
           // A position that never arrives leaves the placeholder centre.
           positionLoader: () => Completer<({double lat, double lon})>().future,
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -617,7 +619,6 @@ void main() {
           // A position that never arrives: no fix, no centre.
           positionLoader: () => Completer<({double lat, double lon})>().future,
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -667,35 +668,26 @@ void main() {
     expect(double.parse(parts[1]), closeTo(-1.0, 0.001));
   });
 
-  testWidgets('a stale failure does not cover good pins with an error', (
+  testWidgets('a failed search keeps the pins already on the map', (
     tester,
   ) async {
-    final firstSearch = Completer<Response>();
     var searches = 0;
     final client = await clientWithHttp(
       mockSearchClient((_) {
         searches++;
-        // The first search stalls and fails late; the second one succeeds.
-        if (searches == 1) return firstSearch.future;
-        return Response(fixtureRaw, 200);
+        return searches == 1 ? Response(fixtureRaw, 200) : Response('', 500);
       }),
     );
-
     await pumpScreen(tester, client: client, onSessionExpired: () {});
-    expect(searches, 1);
 
-    controllerOf(tester).move(const LatLng(51.46, -2.58), 14);
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump(const Duration(seconds: 1));
-
-    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
-
-    firstSearch.complete(Response(fixtureRaw, 500));
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
-    expect(find.textContaining('HTTP'), findsNothing);
+    expect(find.textContaining('try again'), findsOneWidget);
+    expect(clusterMarkersOf(tester), hasLength(3));
+    await unmount(tester);
   });
 
   testWidgets('a repeated geocode yields one pin, not a crash', (tester) async {
@@ -1008,7 +1000,6 @@ void main() {
           onSessionExpired: () {},
           positionLoader: () async => (lat: 51.45, lon: -2.59),
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -1035,7 +1026,6 @@ void main() {
           client: await clientWith(fixtureRaw),
           onSessionExpired: () {},
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -1059,7 +1049,6 @@ void main() {
           client: await clientWith(fixtureRaw),
           onSessionExpired: () {},
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -1085,7 +1074,6 @@ void main() {
           client: await clientWith(fixtureRaw),
           onSessionExpired: () {},
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -1145,9 +1133,7 @@ void main() {
     expect(params.containsKey('dorigin'), isFalse);
   });
 
-  testWidgets('a camera move searches once, after the camera settles', (
-    tester,
-  ) async {
+  testWidgets('a burst of camera moves makes one request', (tester) async {
     final requests = <Request>[];
 
     await pumpScreen(
@@ -1158,19 +1144,17 @@ void main() {
 
     final before = searchRequests(requests).length;
 
-    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
-    controllerOf(tester).move(const LatLng(52.1, -1.1), 14);
-    controllerOf(tester).move(const LatLng(52.2, -1.2), 14);
-    await tester.pump(const Duration(milliseconds: 100));
-
-    // The camera has not settled yet: no request yet.
-    expect(searchRequests(requests).length, before);
-
-    await tester.pump(const Duration(milliseconds: 400));
+    // A request is already open for the first of these: the rest change the
+    // view while it is in flight, so they neither send nor drop its answer.
+    controllerOf(tester).move(const LatLng(52.00, -1.00), 14);
+    controllerOf(tester).move(const LatLng(52.02, -1.01), 14);
+    controllerOf(tester).move(const LatLng(52.03, -1.02), 14);
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
-    // One search for the whole gesture, not one per camera change.
+    // One search for the whole burst, not one per camera change.
     expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
   });
 
   testWidgets('a pinch with a wobble zooms without rotating', (tester) async {
@@ -1255,6 +1239,32 @@ void main() {
     await endPinch(tester, fingers);
 
     expect(controllerOf(tester).camera.center, isNot(before));
+  });
+
+  testWidgets('a two-finger pan searches when both fingers lift', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+
+    // Far enough to leave the ground the first search covered.
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+    for (var i = 1; i <= 5; i++) {
+      await movePinch(tester, fingers, center + Offset(0, 300.0 * i), 50, 0);
+    }
+    // The camera is mid-move: the gesture has not ended.
+    expect(searchRequests(requests).length, before);
+
+    await endPinch(tester, fingers);
+    await tester.pump();
+    expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
   });
 
   testWidgets('a fast two-finger pan does not rotate or slide', (tester) async {
@@ -1532,36 +1542,99 @@ void main() {
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
   });
 
-  testWidgets('a camera move waits three seconds before it searches', (
+  testWidgets('a settled pan into new ground searches at once', (tester) async {
+    final requests = <Request>[];
+    final pan = Completer<Response>();
+    var searches = 0;
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        searches++;
+        return searches == 1 ? Response(fixtureRaw, 200) : pan.future;
+      }, requests: requests),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    final before = searchRequests(requests).length;
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump();
+
+    // No wait: the request is out and the pill says so.
+    expect(searchRequests(requests).length, before + 1);
+    expect(find.byKey(const ValueKey('loading-pill')), findsOneWidget);
+
+    pan.complete(Response(fixtureRaw, 200));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('a pan inside the searched ground sends nothing', (tester) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+
+    // Still inside the 3x box around the first view.
+    controllerOf(tester).move(const LatLng(51.47, -2.60), 14);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(searchRequests(requests).length, before);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('no search while a finger stays down', (tester) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+
+    // Far enough to leave the ground the first search covered.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(FlutterMap)),
+    );
+    for (var i = 0; i < 5; i++) {
+      await gesture.moveBy(const Offset(-400, -400));
+    }
+    await tester.pump();
+    // The map is mid-move: the user is still deciding where to stop.
+    expect(searchRequests(requests).length, before);
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump();
+    expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
+  });
+
+  testWidgets('a fling searches when the glide ends, not at the lift', (
     tester,
   ) async {
     final requests = <Request>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: MapScreen(
-          client: await clientWith(fixtureRaw, requests: requests),
-          onSessionExpired: () {},
-          positionLoader: () async => (lat: 51.45, lon: -2.59),
-          tileProvider: NullTileProvider(),
-        ),
-      ),
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
     );
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 4));
     final before = searchRequests(requests).length;
-    expect(before, 1);
 
-    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
-    await tester.pump(const Duration(milliseconds: 2900));
+    await tester.fling(find.byType(FlutterMap), const Offset(-300, 0), 1500);
+    await tester.pump();
     expect(searchRequests(requests).length, before);
 
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(seconds: 2));
     expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
   });
-
-  /// Disposes the map so its timers are cancelled before the test ends.
-  Future<void> unmount(WidgetTester tester) =>
-      tester.pumpWidget(const SizedBox());
 
   testWidgets('a rate limit shows a warning chip, not an error card', (
     tester,
@@ -1706,30 +1779,39 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a late 429 does not disturb a newer search', (tester) async {
-    final firstSearch = Completer<Response>();
+  testWidgets('an answer for a view the user has left keeps the old pins', (
+    tester,
+  ) async {
+    const otherBody = '''
+{"total":1,"results":[{"code":"GCB","name":"B","geocacheType":2,
+"postedCoordinates":{"latitude":52.0,"longitude":-1.0}}]}
+''';
+    final slow = Completer<Response>();
+    final requests = <Request>[];
     var searches = 0;
     final client = await clientWithHttp(
       mockSearchClient((_) {
         searches++;
-        return searches == 1 ? firstSearch.future : Response(fixtureRaw, 200);
-      }),
+        return searches == 2 ? slow.future : Response(fixtureRaw, 200);
+      }, requests: requests),
     );
     await pumpScreen(tester, client: client, onSessionExpired: () {});
 
     controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    // While that request is open, the user pans far away.
+    controllerOf(tester).move(const LatLng(55.0, -3.0), 14);
+    await tester.pump();
+
+    slow.complete(Response(otherBody, 200));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
-    expect(clusterMarkersOf(tester), hasLength(3));
 
-    firstSearch.complete(
-      Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
-    );
-    await tester.pump();
-
-    expect(find.byKey(const ValueKey('rate-limit-banner')), findsNothing);
+    // The answer belonged to a view the user has left: the pins stay as they
+    // were, and the view the user is on is fetched after it.
     expect(clusterMarkersOf(tester), hasLength(3));
+    expect(searchRequests(requests), hasLength(3));
+    await unmount(tester);
   });
 
   testWidgets('a later rate limit shows the warning again', (tester) async {
@@ -1807,28 +1889,6 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the first search does not wait for the debounce', (
-    tester,
-  ) async {
-    final requests = <Request>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: MapScreen(
-          client: await clientWith(fixtureRaw, requests: requests),
-          onSessionExpired: () {},
-          positionLoader: () async => (lat: 51.45, lon: -2.59),
-          tileProvider: NullTileProvider(),
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(searchRequests(requests), hasLength(1));
-    await unmount(tester);
-  });
-
   testWidgets('Retry on the rate-limit card searches again', (tester) async {
     final requests = <Request>[];
     final client = await clientWithHttp(
@@ -1870,7 +1930,6 @@ void main() {
           client: client,
           onSessionExpired: () {},
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
         ),
       ),
     );
@@ -1966,7 +2025,6 @@ void main() {
           onSessionExpired: () {},
           positionLoader: () => Completer<({double lat, double lon})>().future,
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
           initialView: (lat: 48.86, lon: 2.35),
         ),
       ),
@@ -2009,7 +2067,6 @@ void main() {
           onSessionExpired: () {},
           positionLoader: () => fix.future,
           tileProvider: NullTileProvider(),
-          idleDelay: const Duration(milliseconds: 300),
           initialView: (lat: 48.86, lon: 2.35),
         ),
       ),
@@ -2314,7 +2371,8 @@ void main() {
       position: () async =>
           calls++ == 0 ? (lat: 51.45, lon: -2.59) : (lat: 51.50, lon: -2.65),
     );
-    controllerOf(tester).move(const LatLng(51.30, -2.30), 12);
+    // A view far from the fix, at a zoom whose 3x box does not cover it.
+    controllerOf(tester).move(const LatLng(51.30, -2.30), 14);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 1));
     final before = searchRequests(requests).length;
@@ -2462,5 +2520,71 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(controllerOf(tester).camera.center, before);
+  });
+
+  testWidgets('the pill spins from the first frame until pins land', (
+    tester,
+  ) async {
+    final answer = Completer<Response>();
+    final client = await clientWithHttp(mockSearchClient((_) => answer.future));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: client,
+          onSessionExpired: () {},
+          positionLoader: () async => (lat: 51.45, lon: -2.59),
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('loading-pill')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('loading-pill')),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byType(CircularProgressIndicator),
+      findsOneWidget,
+      reason: 'the full-screen spinner is gone; the pill owns the only one',
+    );
+
+    answer.complete(Response(fixtureRaw, 200));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the pill is hidden while an error card is up', (tester) async {
+    final answer = Completer<Response>();
+    final client = await clientWithHttp(mockSearchClient((_) => answer.future));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: client,
+          onSessionExpired: () {},
+          positionLoader: () async => (lat: 51.45, lon: -2.59),
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    answer.complete(Response('', 500));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('try again'), findsOneWidget);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    await unmount(tester);
   });
 }
