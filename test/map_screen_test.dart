@@ -7,10 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/account/about_screen.dart';
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/map/cache_pin.dart';
+import 'package:geocache/map/map_credit.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/map_view_store.dart';
 import 'package:geocache/map/pin_popup.dart';
@@ -2585,6 +2587,23 @@ void main() {
 
     expect(find.textContaining('try again'), findsOneWidget);
     expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    // The credit is not the loader: it stays while the card is up.
+    expect(find.byType(MapCredit), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('tapping the credit opens the about page', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    await tester.tap(find.byType(MapCredit));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(AboutScreen), findsOneWidget);
     await unmount(tester);
   });
 }

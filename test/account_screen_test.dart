@@ -317,4 +317,15 @@ var serverParameters = {
     expect(find.byTooltip('Log out'), findsOneWidget);
     expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
   });
+
+  testWidgets('the hub opens an about page carrying the map credit', (
+    tester,
+  ) async {
+    await pump(tester, foundHandler);
+
+    await tester.tap(find.widgetWithText(ListTile, 'Credits & licences'));
+    await wait(tester);
+
+    expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
+  });
 }

@@ -11,10 +11,12 @@ import 'package:latlong2/latlong.dart';
 
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
+import '../account/about_screen.dart';
 import 'cache_pin.dart';
 import 'loading_pill.dart';
 import 'locate_button.dart';
 import 'map_compass.dart';
+import 'map_credit.dart';
 import 'map_focus.dart';
 import 'map_reference.dart';
 import 'map_view_store.dart';
@@ -1116,17 +1118,26 @@ class _MapScreenState extends State<MapScreen>
               ],
             ),
             // Under the cards, so pins stay readable while the next view loads.
-            if ((_searching || _awaitingFirstPins) &&
-                _locationError == null &&
-                _searchError == null)
-              Positioned(
-                left: 0,
-                bottom: 0,
-                child: SafeArea(
-                  minimum: const EdgeInsets.only(left: 12, bottom: 12),
-                  child: const LoadingPill(),
+            // The credit never leaves: it carries the map's licence notice.
+            Positioned(
+              left: 0,
+              bottom: 0,
+              child: SafeArea(
+                minimum: const EdgeInsets.only(left: 12, bottom: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if ((_searching || _awaitingFirstPins) &&
+                        _locationError == null &&
+                        _searchError == null) ...[
+                      const LoadingPill(),
+                      const SizedBox(width: 8),
+                    ],
+                    MapCredit(onTap: () => showAbout(context)),
+                  ],
                 ),
               ),
+            ),
             Positioned(
               top: 0,
               right: 0,

@@ -6,6 +6,7 @@ import '../api/error_message.dart';
 import '../api/geocaching_client.dart';
 import '../map/map_reference.dart';
 import '../widgets/error_card.dart';
+import 'about_screen.dart';
 import 'paged_cache_list.dart';
 
 /// The three lists on the account tab.
@@ -227,19 +228,32 @@ class AccountScreenState extends State<AccountScreen> {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Text(
-            'Your caches',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
+        _sectionHeader('Your caches'),
         _hubRow(AccountListKind.found, PhosphorIconsFill.smiley),
         _hubRow(AccountListKind.dnf, PhosphorIconsFill.smileySad),
         _hubRow(AccountListKind.owned, PhosphorIconsFill.userList),
+        _sectionHeader('About', top: 16),
+        ListTile(
+          leading: const Icon(PhosphorIconsFill.info),
+          title: const Text('Credits & licences'),
+          subtitle: const Text('Map data and open source licences'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showAbout(context),
+        ),
       ],
+    );
+  }
+
+  Widget _sectionHeader(String title, {double top = 8}) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, top, 16, 4),
+      child: Text(
+        title,
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 
