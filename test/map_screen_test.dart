@@ -1222,8 +1222,28 @@ void main() {
     await endPinch(tester, fingers);
 
     final zoom = controllerOf(tester).camera.zoom;
-    expect(zoom, greaterThan(14));
-    expect(zoom, lessThan(14.05));
+    // 6 of the 10 px of span survive the 4 px slop: about 0.08 of a level,
+    // not the 0.14 a jump would give.
+    expect(zoom, greaterThan(14.02));
+    expect(zoom, lessThan(14.1));
+  });
+
+  testWidgets('a pinch starts after four pixels of span', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 50);
+
+    // 50 → 53 is 6 px of span: over the new 4 px slop and under the old 8 px
+    // one. The 4 px are discarded, so the gesture only zooms on the next move.
+    await movePinch(tester, fingers, center, 53, 0);
+    await movePinch(tester, fingers, center, 54, 0);
+    await endPinch(tester, fingers);
+
+    expect(controllerOf(tester).camera.zoom, greaterThan(14.01));
   });
 
   testWidgets('two fingers pan the map', (tester) async {
@@ -1448,6 +1468,321 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a pan starts after eight pixels and the rest follows the finger',
+    (tester) async {
+      await pumpScreen(
+        tester,
+        client: await clientWith(fixtureRaw),
+        onSessionExpired: () {},
+      );
+      final map = controllerOf(tester);
+      final start = tester.getCenter(find.byType(FlutterMap));
+      // A map point 100 px below the touch: it must move with the finger.
+      final grabbed = map.camera.screenOffsetToLatLng(
+        start + const Offset(0, 100),
+      );
+
+      final gesture = await tester.startGesture(start);
+      await gesture.moveBy(const Offset(0, -10));
+      await tester.pump();
+      // 10 px of finger, 8 px of slop: the point moved 2 px.
+      expect(
+        map.camera.latLngToScreenOffset(grabbed).dy,
+        closeTo(start.dy + 100 - 2, 1.5),
+      );
+
+      await gesture.moveBy(const Offset(0, -50));
+      await tester.pump();
+      // The next 50 px are applied whole: 52 px in total.
+      expect(
+        map.camera.latLngToScreenOffset(grabbed).dy,
+        closeTo(start.dy + 100 - 52, 1.5),
+      );
+    },
+  );
+
+  testWidgets('a pan inside the slop leaves the map still', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final map = controllerOf(tester);
+    final before = map.camera.center;
+    final start = tester.getCenter(find.byType(FlutterMap));
+
+    final gesture = await tester.startGesture(start);
+    await gesture.moveBy(const Offset(0, -6));
+    await tester.pump();
+
+    expect(map.camera.center, before);
+  });
+
+  testWidgets('a pan that starts on a pin moves the map, not the card', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final before = controllerOf(tester).camera.center;
+    final pin = tester.getCenter(find.byKey(const ValueKey('pin-GC9XKQ1')));
+
+    final gesture = await tester.startGesture(pin);
+    await gesture.moveBy(const Offset(0, -60));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(controllerOf(tester).camera.center, isNot(before));
+    expect(find.text('Riverside Walk'), findsNothing);
+  });
+
+  testWidgets('a pan that rests before the lift searches at the lift', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+    final start = tester.getCenter(find.byType(FlutterMap));
+
+    // Far enough to leave the ground the first search covered, and fast
+    // enough (300 px per 16 ms) to fling if the rest did not stop it.
+    final gesture = await tester.startGesture(start);
+    for (var i = 1; i <= 5; i++) {
+      await gesture.moveBy(
+        const Offset(-300, 0),
+        timeStamp: Duration(milliseconds: 16 * i),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    // The finger rests: the lift has no velocity, so there is no glide.
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(searchRequests(requests).length, before);
+
+    await gesture.up();
+    await tester.pump();
+    expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
+  });
+
+  testWidgets('lifting one finger of a pinch keeps panning from that finger', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final map = controllerOf(tester);
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 60);
+    await movePinch(tester, fingers, center, 70, 0); // zoom wins the gesture
+
+    await fingers.second.up();
+    await tester.pump();
+    final before = map.camera.center;
+    await fingers.first.moveBy(const Offset(0, -40));
+    await tester.pump();
+
+    expect(map.camera.center, isNot(before));
+    await fingers.first.up();
+  });
+
+  testWidgets('a pan on a rotated map follows the finger', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final map = controllerOf(tester);
+    map.rotate(30);
+    await tester.pump();
+    final start = const Offset(400, 300);
+    final grabbed = map.camera.screenOffsetToLatLng(
+      start + const Offset(0, 100),
+    );
+
+    final gesture = await tester.startGesture(start);
+    await gesture.moveBy(const Offset(0, -60));
+    await tester.pump();
+
+    // The point stays under the finger: it moves 52 px up the screen.
+    final screen = map.camera.latLngToScreenOffset(grabbed);
+    expect(screen.dx, closeTo(start.dx, 2));
+    expect(screen.dy, closeTo(start.dy + 100 - 52, 2));
+  });
+
+  testWidgets('touching the map during a fling stops the glide', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final map = controllerOf(tester);
+    await tester.fling(find.byType(FlutterMap), const Offset(-300, 0), 2000);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final hold = await tester.startGesture(const Offset(400, 300));
+    await tester.pump();
+    final stopped = map.camera.center;
+    // A live glide would keep moving over these 200 ms.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(map.camera.center, stopped);
+    await hold.up();
+    // Past the double-tap window, so no timer outlives the tree.
+    await tester.pump(const Duration(milliseconds: 400));
+    await unmount(tester);
+  });
+
+  testWidgets('the map can be disposed during a glide', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+
+    await tester.fling(find.byType(FlutterMap), const Offset(-1600, 0), 4000);
+    await tester.pump(const Duration(milliseconds: 50));
+    // The ticker is live: tearing the map down must stop it first.
+    await unmount(tester);
+  });
+
+  testWidgets('a double-tap hold drag pans instead of zooming', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final map = controllerOf(tester);
+    final at = const Offset(400, 300);
+
+    await tester.tapAt(at);
+    await tester.pump(const Duration(milliseconds: 200));
+    final before = map.camera.center;
+
+    // The second touch lands inside the double-tap window and drags.
+    final gesture = await tester.startGesture(at);
+    for (var i = 0; i < 5; i++) {
+      await gesture.moveBy(const Offset(0, -20));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    expect(map.camera.zoom, 14);
+    expect(map.camera.center, isNot(before));
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 400));
+    await unmount(tester);
+  });
+
+  testWidgets('a ten-pixel drag on a pin moves the map and opens nothing', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final before = controllerOf(tester).camera.center;
+    final pin = tester.getCenter(find.byKey(const ValueKey('pin-GC9XKQ1')));
+
+    final gesture = await tester.startGesture(pin);
+    await gesture.moveBy(const Offset(0, -10));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(controllerOf(tester).camera.center, isNot(before));
+    expect(find.text('Riverside Walk'), findsNothing);
+  });
+
+  testWidgets('a short flick from a pin moves the map and opens nothing', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final pin = tester.getCenter(find.byKey(const ValueKey('pin-GC9XKQ1')));
+
+    // 2 px every 16 ms is 125 px/s: over the fling threshold, under the pin's
+    // 18 px tap slop.
+    final gesture = await tester.startGesture(pin);
+    for (var i = 1; i <= 8; i++) {
+      await gesture.moveBy(
+        const Offset(0, -2),
+        timeStamp: Duration(milliseconds: 16 * i),
+      );
+    }
+    await gesture.up(timeStamp: const Duration(milliseconds: 144));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Riverside Walk'), findsNothing);
+  });
+
+  testWidgets('a hand-off pan searches when the finger lifts', (tester) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+    final center = const Offset(600, 450);
+    final fingers = await startPinch(tester, center, 60);
+    // Neither span nor centroid moves: the pinch never starts.
+    await fingers.second.up();
+    await tester.pump();
+
+    for (var i = 1; i <= 5; i++) {
+      await fingers.first.moveBy(
+        const Offset(-300, 0),
+        timeStamp: Duration(milliseconds: 200 * i),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(searchRequests(requests).length, before);
+
+    await fingers.first.up();
+    await tester.pump();
+    expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
+  });
+
+  testWidgets('a cancelled gesture does not glide', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final map = controllerOf(tester);
+    final gesture = await tester.startGesture(const Offset(400, 300));
+    for (var i = 1; i <= 5; i++) {
+      await gesture.moveBy(
+        const Offset(0, -40),
+        timeStamp: Duration(milliseconds: 16 * i),
+      );
+    }
+    await gesture.cancel();
+    await tester.pump();
+    final stopped = map.camera.center;
+
+    // A glide would move the camera over these 200 ms.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(map.camera.center, stopped);
+    await unmount(tester);
+  });
+
   testWidgets('the compass sits at the top right of the map', (tester) async {
     await pumpScreen(
       tester,
@@ -1629,7 +1964,7 @@ void main() {
     );
     final before = searchRequests(requests).length;
 
-    await tester.fling(find.byType(FlutterMap), const Offset(-300, 0), 1500);
+    await tester.fling(find.byType(FlutterMap), const Offset(-1600, 0), 4000);
     await tester.pump();
     expect(searchRequests(requests).length, before);
 

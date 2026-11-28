@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_animations/flutter_map_animations.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
@@ -202,11 +204,22 @@ class _MapScreenState extends State<MapScreen>
   /// A two-finger gesture is down: the camera is mid-move, not settled.
   bool _pinching = false;
 
-  /// The last two-finger gesture moved the camera.
-  bool _pinchMoved = false;
+  /// The last gesture moved the camera: a tap does not settle a search.
+  bool _gestureMoved = false;
 
   /// A fling is gliding: the lift position is not where the user stopped.
   bool _flinging = false;
+
+  /// A single finger is dragging the map.
+  bool _dragging = false;
+  Offset _panStart = Offset.zero;
+  Offset _panLast = Offset.zero;
+  VelocityTracker? _velocity;
+
+  Simulation? _flingSim;
+  Ticker? _flingTicker;
+  double _flingX = 0;
+  Offset _flingDirection = Offset.zero;
 
   /// The camera the last move report described: a compass turn changes the
   /// rotation alone and settles nothing.
@@ -233,12 +246,17 @@ class _MapScreenState extends State<MapScreen>
   /// Clusters exist only while quite zoomed out; the default zoom shows pins.
   static const _clusterMaxZoom = 12;
 
-  /// Two-finger gestures are handled here: Flutter's scale recogniser waits
-  /// for an 18 px or 5% movement, which reads as a dead zone. One-finger drag,
-  /// fling and double-tap zoom stay with flutter_map.
+  /// Every gesture is handled here: Flutter's scale recogniser waits for an
+  /// 18 px or 5% movement, which reads as a dead zone. Double-tap zoom stays
+  /// with flutter_map; pan, fling and pinch are ours. Its drag, fling and
+  /// double-tap-drag are off: they would move the camera a second time under
+  /// the same gesture, and flutter_map has no signal to hold ours back.
   static const _mapInteractions = InteractionOptions(
     flags:
         InteractiveFlag.all &
+        ~InteractiveFlag.drag &
+        ~InteractiveFlag.flingAnimation &
+        ~InteractiveFlag.doubleTapDragZoom &
         ~InteractiveFlag.pinchZoom &
         ~InteractiveFlag.pinchMove &
         ~InteractiveFlag.rotate,
@@ -247,9 +265,14 @@ class _MapScreenState extends State<MapScreen>
   /// Twist that starts rotating, in degrees.
   static const _pinchRotateStart = 5.0;
 
-  /// Span or centroid movement before zoom and pan start, in logical pixels.
-  /// The slop is discarded when a channel starts, so the map does not jump.
-  static const _pinchSlop = 8.0;
+  /// Span or centroid movement before zoom and two-finger pan start, in
+  /// logical pixels: Android's touch slop. The slop is discarded when a
+  /// channel starts, so the map does not jump.
+  static const _pinchSlop = 4.0;
+
+  /// Finger travel before a pan starts, in logical pixels: Android's touch
+  /// slop. The move that crosses it applies the excess, so the map follows.
+  static const _panSlop = 8.0;
 
   final Map<int, Offset> _fingers = {};
   double? _pinchStartSpan;
@@ -289,6 +312,7 @@ class _MapScreenState extends State<MapScreen>
     widget.focus?.removeListener(_onFocusRequested);
     _rateLimitRetry?.cancel();
     _savedViewSearch?.cancel();
+    _flingTicker?.dispose();
     _animated.dispose();
     super.dispose();
   }
@@ -409,7 +433,7 @@ class _MapScreenState extends State<MapScreen>
   /// The camera stopped: show the pins already known for this view, or ask
   /// for the ones on screen.
   void _onSettled() {
-    if (!mounted || _flinging || _pinching || _panning) return;
+    if (!mounted || _flinging || _dragging || _pinching || _panning) return;
     final camera = _mapController.camera;
     final visible = _visibleBox(camera);
     if (visible == null) return;
@@ -633,9 +657,16 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _onPointerDown(PointerDownEvent event, LatLng _) {
+    if (_fingers.isEmpty) {
+      _stopFling();
+      _gestureMoved = false;
+      _panStart = _panLast = event.localPosition;
+      _dragging = false;
+      _velocity = VelocityTracker.withKind(event.kind);
+    }
     _fingers[event.pointer] = event.localPosition;
-    if (_fingers.length == 1) _pinchMoved = false;
     if (_fingers.length == 2) {
+      _stopPan();
       _pinching = true;
       _startPinch();
     }
@@ -644,26 +675,123 @@ class _MapScreenState extends State<MapScreen>
   void _onPointerMove(PointerMoveEvent event, LatLng _) {
     if (!_fingers.containsKey(event.pointer)) return;
     _fingers[event.pointer] = event.localPosition;
-    if (_fingers.length == 2) _updatePinch();
+    if (_fingers.length == 1) {
+      _updatePan(event);
+    } else if (_fingers.length == 2) {
+      _updatePinch();
+    }
   }
 
   void _onPointerUp(PointerUpEvent event, LatLng _) =>
       _removeFinger(event.pointer);
 
   void _onPointerCancel(PointerCancelEvent event, LatLng _) =>
-      _removeFinger(event.pointer);
+      _removeFinger(event.pointer, canceled: true);
 
-  void _removeFinger(int pointer) {
+  /// Moves the camera with the finger, one for one, after [_panSlop].
+  void _updatePan(PointerMoveEvent event) {
+    if (!_dragging) {
+      final fromStart = event.localPosition - _panStart;
+      if (fromStart.distance < _panSlop) return;
+      _startPan(fromStart / fromStart.distance);
+    }
+    _velocity?.addPosition(event.timeStamp, event.localPosition);
+    final camera = _mapController.camera;
+    final delta = _rotate(_panLast - event.localPosition, camera.rotationRad);
+    _panLast = event.localPosition;
+    _gestureMoved = true;
+    _cameraChosen = true;
+    _mapController.move(
+      camera.unprojectAtZoom(camera.projectAtZoom(camera.center) + delta),
+      camera.zoom,
+    );
+  }
+
+  /// Starts panning on the far side of the slop, so the move that crosses it
+  /// applies its excess instead of a jump.
+  void _startPan(Offset direction) {
+    _dragging = true;
+    _panning = false;
+    _flyTarget = null;
+    _stopFling(settle: false);
+    _panLast = _panStart + direction * _panSlop;
+  }
+
+  void _stopPan() {
+    _dragging = false;
+    _velocity = null;
+  }
+
+  /// Android's fling: the same deceleration model as a scrolling list.
+  void _startFling(Offset velocity) {
+    final speed = velocity.distance;
+    _flinging = true;
+    _flingDirection = velocity / speed;
+    _flingSim = ClampingScrollSimulation(position: 0, velocity: speed);
+    _flingX = 0;
+    _flingTicker?.dispose();
+    _flingTicker = createTicker(_onFlingTick)..start();
+  }
+
+  void _onFlingTick(Duration elapsed) {
+    final sim = _flingSim;
+    if (sim == null) return;
+    final t = elapsed.inMicroseconds / Duration.microsecondsPerSecond;
+    final x = sim.x(t);
+    final step = x - _flingX;
+    _flingX = x;
+    if (step != 0) {
+      final camera = _mapController.camera;
+      final delta = _rotate(-_flingDirection * step, camera.rotationRad);
+      _mapController.move(
+        camera.unprojectAtZoom(camera.projectAtZoom(camera.center) + delta),
+        camera.zoom,
+      );
+    }
+    if (sim.isDone(t)) _stopFling();
+  }
+
+  /// Stops the glide where it is; a settle finishes the search.
+  void _stopFling({bool settle = true}) {
+    _flingTicker?.stop(canceled: true);
+    _flingTicker?.dispose();
+    _flingTicker = null;
+    _flingSim = null;
+    if (!_flinging) return;
+    _flinging = false;
+    if (settle) _onSettled();
+  }
+
+  void _removeFinger(int pointer, {bool canceled = false}) {
     _fingers.remove(pointer);
     if (_fingers.length == 2) {
       _startPinch();
       return;
     }
+    final wasPinching = _pinching;
     _stopPinch();
     _pinching = false;
-    // A one-finger drag that follows reports its own end; only a two-finger
-    // gesture needs settling here.
-    if (_fingers.isEmpty && _pinchMoved) _onSettled();
+    if (_fingers.isEmpty) {
+      final velocity = _dragging
+          ? _velocity?.getVelocity().pixelsPerSecond
+          : null;
+      _stopPan();
+      if (!canceled &&
+          velocity != null &&
+          velocity.distance >= kMinFlingVelocity) {
+        _startFling(velocity);
+      } else if (_gestureMoved) {
+        _onSettled();
+      }
+      return;
+    }
+    // One finger left after a pinch keeps panning from where it is: no second
+    // dead zone.
+    if (wasPinching) {
+      _panStart = _panLast = _fingers.values.first;
+      _dragging = true;
+      _velocity = VelocityTracker.withKind(PointerDeviceKind.touch);
+    }
   }
 
   void _startPinch() {
@@ -719,7 +847,7 @@ class _MapScreenState extends State<MapScreen>
     // The pinch moves the camera through the controller, so it reports no
     // gesture; this is where a two-finger pan becomes a view the user chose.
     _cameraChosen = true;
-    _pinchMoved = true;
+    _gestureMoved = true;
   }
 
   void _updatePinch() {
@@ -744,9 +872,14 @@ class _MapScreenState extends State<MapScreen>
       final turning =
           _pinchTurnSteps >= 2 &&
           turn.abs() * 180 / math.pi >= _pinchRotateStart - 1e-9;
+      // A twist also nudges the span: hold a zoom or pan for one update so a
+      // deliberate turn is not locked out by that nudge.
+      final maybeTurning =
+          !turning && _pinchTurnSteps >= 1 && turn.abs() * 180 / math.pi >= 2.0;
       final spanMoved = (span - startSpan).abs() >= _pinchSlop;
       final panMoved = (centroid - _pinchStartCentroid!).distance >= _pinchSlop;
-      if (!turning && !spanMoved && !panMoved) return;
+      if (!turning && !maybeTurning && !spanMoved && !panMoved) return;
+      if (maybeTurning) return;
       _rebasePinch(
         span,
         angle,
@@ -844,7 +977,11 @@ class _MapScreenState extends State<MapScreen>
           selected ? 'pin-selected-${c.geocode}' : 'pin-${c.geocode}',
         ),
         behavior: HitTestBehavior.opaque,
-        onTap: () => _openPopup(c),
+        // A gesture that moved the map is not a tap: a short drag from a pin
+        // pans without opening its card.
+        onTap: () {
+          if (!_gestureMoved) _openPopup(c);
+        },
         child: Semantics(
           button: true,
           selected: selected,
