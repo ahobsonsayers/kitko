@@ -227,7 +227,7 @@ void main() {
     );
   });
 
-  testWidgets('a pin is a 34dp shape in a 48dp tip-anchored tap box', (
+  testWidgets('a pin is a 34 by 38dp shape in a 48dp tip-anchored tap box', (
     tester,
   ) async {
     await pumpScreen(
@@ -250,7 +250,7 @@ void main() {
           matching: find.byType(CachePin),
         ),
       ),
-      const Size(34, 34),
+      const Size(34, 38),
     );
 
     await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
@@ -271,7 +271,7 @@ void main() {
           matching: find.byType(CachePin),
         ),
       ),
-      const Size(34, 34),
+      const Size(34, 38),
     );
   });
 

@@ -148,10 +148,33 @@ class ClusterPin extends StatelessWidget {
   }
 }
 
+/// The pin's silhouette: the circle with the tail merged into it, so one
+/// outline follows the point.
+final _pinShape = _buildPinShape();
+
+Path _buildPinShape() {
+  const radius = CachePin._circleSize / 2;
+  final circle = Path()
+    ..addOval(
+      Rect.fromCircle(
+        center: const Offset(CachePin._width / 2, radius),
+        radius: radius,
+      ),
+    );
+  const rootY = CachePin._circleSize * 0.70;
+  const half = CachePin._tailBase / 2;
+  final tail = Path()
+    ..moveTo(CachePin._width / 2 - half, rootY)
+    ..lineTo(CachePin._width / 2, CachePin._circleSize + CachePin._tailLength)
+    ..lineTo(CachePin._width / 2 + half, rootY)
+    ..close();
+  return Path.combine(PathOperation.union, circle, tail);
+}
+
 /// A teardrop pin coloured by cache type.
 ///
-/// The tail tip is the bottom-centre of the box, so a marker aligned
-/// [Alignment.topCenter] points exactly at the cache's coordinate.
+/// The tail's white edge ends at the bottom-centre of the box, so a marker
+/// aligned [Alignment.topCenter] points exactly at the cache's coordinate.
 class CachePin extends StatelessWidget {
   const CachePin({
     super.key,
@@ -161,10 +184,24 @@ class CachePin extends StatelessWidget {
     this.userDidNotFind = false,
   });
 
-  static const _tailHeight = 6.0;
+  /// The circle's diameter, and the glyph's home.
+  static const _circleSize = 28.0;
 
-  /// The visible shape; smaller than the tap box.
-  static const size = 34.0;
+  /// How far the point reaches below the circle.
+  static const _tailLength = 9.0;
+
+  /// How wide the tail is where it leaves the circle.
+  static const _tailBase = 15.0;
+
+  /// The white outline's width.
+  static const _edge = 2.0;
+
+  /// The visible shape's width; smaller than the tap box.
+  static const _width = 34.0;
+
+  /// The visible shape's height: the circle, the tail, and the half outline
+  /// that carries the point to the box's bottom edge.
+  static const _height = _circleSize + _tailLength + _edge / 2;
 
   /// The transparent box the shape sits in: the tap target.
   static const tapSize = 48.0;
@@ -180,15 +217,15 @@ class CachePin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = pinStyleFor(typeId);
-    final body = size - _tailHeight;
-    final glyphSize = body * 0.52;
+    final glyphSize = _circleSize * 0.52;
     final showStatus = userFound || userDidNotFind;
     final statusIcon = userFound
         ? PhosphorIconsFill.smiley
         : PhosphorIconsFill.smileySad;
     final statusColor = userFound ? _green : _blue;
-    return SizedBox.square(
-      dimension: size,
+    return SizedBox(
+      width: _width,
+      height: _height,
       child: Stack(
         children: [
           Positioned.fill(
@@ -197,8 +234,8 @@ class CachePin extends StatelessWidget {
             ),
           ),
           Positioned(
-            left: (size - glyphSize) / 2,
-            top: (body - glyphSize) / 2,
+            left: (_width - glyphSize) / 2,
+            top: (_circleSize - glyphSize) / 2,
             child: CacheGlyph(style: style, size: glyphSize),
           ),
           if (showStatus)
@@ -236,45 +273,27 @@ class _PinPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final box = size.width;
-    final body = box - CachePin._tailHeight;
-    final circle = Path()
-      ..addOval(
-        Rect.fromCircle(center: Offset(box / 2, body / 2), radius: body / 2),
-      );
-    // The triangle starts under the circle so the two fills meet without a
-    // seam; the circle is drawn over it.
-    final tail = Path()
-      ..moveTo(box / 2 - body * 0.20, body * 0.70)
-      ..lineTo(box / 2, box)
-      ..lineTo(box / 2 + body * 0.20, body * 0.70)
-      ..close();
-
     // One shadow for the silhouette: drawShadow is costly and every visible
     // pin repaints on a camera move.
-    final shape = Path()
-      ..addPath(circle, Offset.zero)
-      ..addPath(tail, Offset.zero);
-    canvas.drawShadow(shape, Colors.black, 3, false);
-    canvas.drawPath(tail, Paint()..color = color);
-    canvas.drawPath(circle, Paint()..color = color);
-    // The selected pin gets a red ring with a thin white seam, so it stands
-    // out from any fill colour (including a red cache type).
-    final outline = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = selected ? CachePin.selectedOutline : Colors.white
-      ..strokeWidth = selected ? 4 : 2;
-    canvas.drawPath(circle, outline);
+    canvas.drawShadow(_pinShape, Colors.black, 3, false);
+    canvas.drawPath(_pinShape, Paint()..color = color);
+    canvas.drawPath(
+      _pinShape,
+      _stroke(
+        selected ? CachePin.selectedOutline : Colors.white,
+        selected ? 4 : CachePin._edge,
+      ),
+    );
     if (selected) {
-      canvas.drawPath(
-        circle,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..color = Colors.white
-          ..strokeWidth = 1.5,
-      );
+      canvas.drawPath(_pinShape, _stroke(Colors.white, 1.5));
     }
   }
+
+  Paint _stroke(Color color, double width) => Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeJoin = StrokeJoin.round
+    ..color = color
+    ..strokeWidth = width;
 
   @override
   bool shouldRepaint(_PinPainter oldDelegate) =>

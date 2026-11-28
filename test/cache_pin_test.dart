@@ -10,6 +10,50 @@ import 'package:geocache/map/cache_pin.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 void main() {
+  /// The colour of one pixel of a rendered widget.
+  Future<Color> pixelAt(
+    WidgetTester tester,
+    GlobalKey boundaryKey,
+    int x,
+    int y,
+  ) async {
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+    final image = await tester.runAsync(boundary.toImage);
+    if (image == null) fail('the pin did not render');
+    final data = await tester.runAsync(
+      () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+    );
+    final bytes = data!.buffer.asUint8List();
+    final offset = (y * image.width + x) * 4;
+    return Color.fromARGB(
+      bytes[offset + 3],
+      bytes[offset],
+      bytes[offset + 1],
+      bytes[offset + 2],
+    );
+  }
+
+  /// A rendered pin on its own RepaintBoundary, for pixel probes.
+  Future<GlobalKey> pumpPin(
+    WidgetTester tester, {
+    bool selected = false,
+  }) async {
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: RepaintBoundary(
+            key: key,
+            child: CachePin(typeId: 2, selected: selected),
+          ),
+        ),
+      ),
+    );
+    return key;
+  }
+
   test('common type ids map to their glyphs', () {
     expect(pinStyleFor(2).icon, PhosphorIconsFill.cube);
     expect(pinStyleFor(3).asset, 'assets/icons/multi.svg');
@@ -136,65 +180,44 @@ void main() {
     picture.picture.dispose();
   });
 
-  testWidgets('a pin shape is 34dp, in a 48dp tap box', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: Center(child: CachePin(typeId: 2))),
-    );
-
-    expect(find.byIcon(PhosphorIconsFill.cube), findsOneWidget);
-    expect(tester.getSize(find.byType(CachePin)), const Size(34, 34));
-
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Center(child: CachePin(typeId: 2, selected: true)),
-      ),
-    );
-
-    expect(find.byIcon(PhosphorIconsFill.cube), findsOneWidget);
-    expect(tester.getSize(find.byType(CachePin)), const Size(34, 34));
+  testWidgets('the pin is 34 by 38dp, in a 48dp tap box', (tester) async {
+    await pumpPin(tester);
+    expect(tester.getSize(find.byType(CachePin)), const Size(34, 38));
   });
 
-  /// The colour of one pixel of a rendered widget.
-  Future<Color> pixelAt(
-    WidgetTester tester,
-    GlobalKey boundaryKey,
-    int x,
-    int y,
+  testWidgets('the tail reaches the box bottom, so the tip is the anchor', (
+    tester,
   ) async {
-    final boundary =
-        boundaryKey.currentContext!.findRenderObject()!
-            as RenderRepaintBoundary;
-    final image = await tester.runAsync(boundary.toImage);
-    if (image == null) fail('the pin did not render');
-    final data = await tester.runAsync(
-      () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
-    );
-    final bytes = data!.buffer.asUint8List();
-    final offset = (y * image.width + x) * 4;
-    return Color.fromARGB(
-      bytes[offset + 3],
-      bytes[offset],
-      bytes[offset + 1],
-      bytes[offset + 2],
-    );
-  }
+    final key = await pumpPin(tester);
+    // The probe rows assume this box: the point ends on the box bottom, which
+    // the marker's top-anchored box puts on the cache's coordinate.
+    expect(tester.getSize(find.byType(CachePin)), const Size(34, 38));
+    expect((await pixelAt(tester, key, 17, 37)).a, greaterThan(0.3));
+    expect((await pixelAt(tester, key, 2, 37)).a, lessThan(0.05));
+  });
+
+  testWidgets('the outline runs round the tail, white or selected red', (
+    tester,
+  ) async {
+    final plain = await pumpPin(tester);
+    final rim = await pixelAt(tester, plain, 14, 30);
+    expect(rim.r, greaterThan(0.7));
+    expect(rim.b, greaterThan(0.7));
+    expect(await pixelAt(tester, plain, 17, 30), pinStyleFor(2).color);
+
+    final selected = await pumpPin(tester, selected: true);
+    final red = await pixelAt(tester, selected, 12, 30);
+    expect(red.r, greaterThan(0.6));
+    expect(red.g, lessThan(0.5));
+  });
 
   testWidgets('only the selected pin draws the red ring', (tester) async {
-    Future<Color> leftRimPixel(CachePin pin) async {
-      final key = GlobalKey();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Center(
-            child: RepaintBoundary(key: key, child: pin),
-          ),
-        ),
-      );
-      return pixelAt(tester, key, 1, 14);
-    }
-
-    final plain = await leftRimPixel(const CachePin(typeId: 2));
-    final selected = await leftRimPixel(
-      const CachePin(typeId: 2, selected: true),
+    final plain = await pixelAt(tester, await pumpPin(tester), 1, 14);
+    final selected = await pixelAt(
+      tester,
+      await pumpPin(tester, selected: true),
+      1,
+      14,
     );
 
     expect(selected.r, greaterThan(0.7));
