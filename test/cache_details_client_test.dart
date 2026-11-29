@@ -1,0 +1,168 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/cache_details.dart';
+import 'package:geocache/api/error_message.dart';
+import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/auth/session_store.dart';
+import 'package:http/http.dart';
+import 'package:http/testing.dart';
+
+import 'support/in_memory_secure_storage.dart';
+
+String _fixture(String name) => File('test/fixtures/$name').readAsStringSync();
+
+void main() {
+  final page = _fixture('cache_details_page.html');
+  final logbook = _fixture('logbook.json');
+  final gallery = _fixture('gallery.html');
+
+  Future<GeocachingClient> clientWith(
+    Future<Response> Function(Request request) answer, {
+    List<Request>? requests,
+  }) async {
+    final session = SessionStore(InMemorySecureStorage());
+    await session.save({'gspkauth': 'x'});
+    return GeocachingClient(
+      session,
+      client: MockClient((request) {
+        requests?.add(request);
+        return answer(request);
+      }),
+    );
+  }
+
+  Future<Response> healthy(Request request) async {
+    switch (request.url.path) {
+      case '/geocache/GC9XKQ1':
+        return Response(page, 200);
+      case '/seek/geocache.logbook':
+        return Response(logbook, 200);
+      case '/seek/gallery.aspx':
+        return Response(gallery, 200);
+    }
+    return Response('not found', 404);
+  }
+
+  test('loads the page, then logs and gallery', () async {
+    final requests = <Request>[];
+    final client = await clientWith(healthy, requests: requests);
+
+    final details = await client.loadCacheDetails('GC9XKQ1');
+    final logs = await client.loadLogs(details);
+    final photos = await client.loadGallery(details);
+
+    expect(details.difficulty, 2.0);
+    expect(details.owner, 'MapFan');
+    expect(logs, hasLength(10));
+    expect(photos, hasLength(4));
+
+    final pageRequest = requests.singleWhere(
+      (r) => r.url.path == '/geocache/GC9XKQ1',
+    );
+    expect(pageRequest.url.queryParameters['decrypt'], 'y');
+
+    final logRequest = requests.singleWhere(
+      (r) => r.url.path == '/seek/geocache.logbook',
+    );
+    expect(logRequest.url.queryParameters, {
+      'tkn': 'tok-1',
+      'idx': '1',
+      'num': '10',
+      'decrypt': 'false',
+    });
+
+    final galleryRequest = requests.singleWhere(
+      (r) => r.url.path == '/seek/gallery.aspx',
+    );
+    expect(galleryRequest.url.queryParameters['guid'], 'gal-9');
+  });
+
+  test('the page is fetched once per cache', () async {
+    final requests = <Request>[];
+    final client = await clientWith(healthy, requests: requests);
+    int pageRequests() =>
+        requests.where((r) => r.url.path.startsWith('/geocache/')).length;
+
+    await client.loadCacheDetails('GC9XKQ1');
+    await client.loadCacheDetails('GC9XKQ1');
+    expect(pageRequests(), 1);
+
+    await client.loadCacheDetails('GC9XKQ1', refresh: true);
+    expect(pageRequests(), 2);
+  });
+
+  test('a logbook failure leaves the cached page usable', () async {
+    final client = await clientWith((request) async {
+      if (request.url.path == '/seek/geocache.logbook') {
+        return Response('{"status":"fail","data":[]}', 200);
+      }
+      return healthy(request);
+    });
+
+    final details = await client.loadCacheDetails('GC9XKQ1');
+    await expectLater(
+      client.loadLogs(details),
+      throwsA(isA<CacheDetailsException>()),
+    );
+    expect(await client.loadCacheDetails('GC9XKQ1'), same(details));
+  });
+
+  test('a cache without a gallery link skips the gallery request', () async {
+    final requests = <Request>[];
+    final client = await clientWith(healthy, requests: requests);
+
+    final photos = await client.loadGallery(
+      const CacheDetails(geocode: 'GC9XKQ1'),
+    );
+
+    expect(photos, isEmpty);
+    expect(requests.where((r) => r.url.path == '/seek/gallery.aspx'), isEmpty);
+  });
+
+  test('404 and a locked page throw CacheDetailsException', () async {
+    final missing = await clientWith((_) async => Response('nope', 404));
+    await expectLater(
+      missing.loadCacheDetails('GC9XKQ1'),
+      throwsA(
+        isA<CacheDetailsException>().having(
+          (e) => e.message,
+          'message',
+          contains('No cache'),
+        ),
+      ),
+    );
+
+    final locked = await clientWith(
+      (_) async => Response(_fixture('cache_details_page_locked.html'), 200),
+    );
+    await expectLater(
+      locked.loadCacheDetails('GC9XKQ1'),
+      throwsA(
+        isA<CacheDetailsException>().having(
+          (e) => e.message,
+          'message',
+          contains('Premium'),
+        ),
+      ),
+    );
+  });
+
+  test('a 401 during the page fetch is a session expiry', () async {
+    final client = await clientWith((_) async => Response('nope', 401));
+
+    await expectLater(
+      client.loadCacheDetails('GC9XKQ1'),
+      throwsA(isA<SessionExpiredException>()),
+    );
+  });
+
+  test('the details message reaches the user', () {
+    expect(
+      requestErrorMessage(
+        CacheDetailsException('Details are for Premium members only'),
+      ),
+      'Details are for Premium members only',
+    );
+  });
+}

@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/cache_details.dart';
+import 'package:geocache/api/cache_details_loader.dart';
+import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/map/pin_popup.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
+
+import 'support/fake_details_loader.dart';
 
 const _cache = Cache(
   geocode: 'GC9XKQ1',
@@ -10,6 +17,70 @@ const _cache = Cache(
   typeName: 'Traditional Cache',
   lat: 51.45451,
   lon: -2.58791,
+);
+
+const _foundCache = Cache(
+  geocode: 'GC9XKQ1',
+  name: 'Riverside Walk',
+  typeId: 2,
+  typeName: 'Traditional Cache',
+  lat: 51.45451,
+  lon: -2.58791,
+  userFound: true,
+);
+
+const _page = CacheDetails(
+  geocode: 'GC9XKQ1',
+  difficulty: 2,
+  terrain: 3.5,
+  size: 'Small',
+  favoritePoints: 42,
+  owner: 'MapFan',
+  placedDate: '05/03/2019',
+  logCount: 143,
+  shortDescriptionHtml: '<p>A quick walk by the river.</p>',
+  descriptionHtml: '<p>Riverside <b>walk</b> with three stages.</p>',
+  hint: 'Under the bench by the gate',
+  attributes: [
+    CacheAttribute(
+      label: 'Dogs allowed',
+      iconUrl: 'https://example.test/dogs.png',
+    ),
+  ],
+  waypoints: [
+    CacheWaypoint(
+      name: 'Parking',
+      type: 'Parking Area',
+      coordinatesText: 'N 51° 27.100 W 002° 35.200',
+      lat: 51.451667,
+      lon: -2.586667,
+      note: 'Free on Sundays',
+    ),
+  ],
+  trackables: [
+    CacheTrackable(
+      name: 'Blue Bug',
+      code: 'TB1ABC',
+      url: 'https://www.geocaching.com/track/details.aspx?tracker=TB1ABC',
+    ),
+  ],
+  galleryGuid: 'gal-9',
+  galleryCount: 2,
+);
+
+const _photos = [
+  CacheImage(url: 'https://example.test/1.jpg', caption: 'One'),
+  CacheImage(url: 'https://example.test/2.jpg', caption: 'Two'),
+];
+
+List<CacheLog> _makeLogs(int count) => List.generate(
+  count,
+  (i) => CacheLog(
+    type: 'Found it',
+    author: 'Finder${i + 1}',
+    date: '05/03/2026',
+    text: 'Nice walk',
+  ),
 );
 
 /// A name that wraps to two lines at any text scale, so the peek's content is
@@ -35,6 +106,9 @@ void main() {
     WidgetTester tester, {
     Cache cache = _cache,
     TextScaler textScaler = TextScaler.noScaling,
+    CacheDetailsLoader? loader,
+    VoidCallback? onSessionExpired,
+    Future<bool> Function(Uri url)? openUrl,
   }) async {
     closed = false;
     extents.clear();
@@ -57,11 +131,31 @@ void main() {
               cache: cache,
               distanceMeters: 523,
               onClose: () => closed = true,
+              loader: loader,
+              onSessionExpired: onSessionExpired,
+              openUrl: openUrl,
             ),
           ),
         ),
       ),
     );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> expand(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('Expand'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
   }
 
@@ -270,4 +364,534 @@ void main() {
       expect(scroll.maxScrollExtent, 0);
     });
   }
+
+  testWidgets('the peek never loads details', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+
+    expect(loader.pageCalls, 0);
+    expect(find.byKey(const ValueKey('details-loading')), findsNothing);
+  });
+
+  testWidgets('the first expand loads details once', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+
+    await expand(tester);
+    expect(loader.pageCalls, 1);
+
+    await tester.tap(find.byTooltip('Collapse'));
+    await tester.pumpAndSettle();
+    await expand(tester);
+
+    expect(loader.pageCalls, 1);
+  });
+
+  testWidgets('facts are shown in words', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Difficulty'), findsOneWidget);
+    expect(find.text('2.0'), findsOneWidget);
+    expect(find.text('Terrain'), findsOneWidget);
+    expect(find.text('3.5'), findsOneWidget);
+    expect(find.text('Size'), findsOneWidget);
+    expect(find.text('Small'), findsOneWidget);
+    expect(find.text('Favourites'), findsOneWidget);
+    expect(find.text('42'), findsOneWidget);
+    expect(find.text('Owner'), findsOneWidget);
+    expect(find.text('MapFan'), findsOneWidget);
+    expect(find.text('Placed'), findsOneWidget);
+    expect(find.text('05/03/2019'), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.gauge), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.heart), findsOneWidget);
+  });
+
+  testWidgets('a found cache says so under the title', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, cache: _foundCache, loader: loader);
+    await expand(tester);
+
+    expect(find.text('You found this'), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.smiley), findsOneWidget);
+  });
+
+  testWidgets('a disabled cache warns under the title', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(geocode: 'GC9XKQ1', disabled: true),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Temporarily disabled'), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.warning), findsOneWidget);
+  });
+
+  testWidgets('a failed page keeps the header and offers Retry', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page)
+      ..pageError = CacheDetailsException('Could not read cache GC9XKQ1');
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Could not read cache GC9XKQ1'), findsOneWidget);
+    expect(find.text(_cache.name), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-error')), findsOneWidget);
+
+    loader.pageError = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('MapFan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-error')), findsNothing);
+  });
+
+  testWidgets('session expiry while loading asks the app to sign in', (
+    tester,
+  ) async {
+    var expired = false;
+    final loader = FakeDetailsLoader(page: _page)
+      ..pageError = SessionExpiredException();
+    await pumpCard(
+      tester,
+      loader: loader,
+      onSessionExpired: () => expired = true,
+    );
+    await expand(tester);
+
+    expect(expired, isTrue);
+  });
+
+  testWidgets('the description renders as rich text', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(
+      find.textContaining('three stages', findRichText: true),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('A quick walk by the river', findRichText: true),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a cache without a description says so', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(geocode: 'GC9XKQ1'),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('No description on this cache.'), findsOneWidget);
+  });
+
+  testWidgets('the hint stays hidden until asked', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Under the bench by the gate'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('hint-show')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Under the bench by the gate'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hint-text')), findsOneWidget);
+  });
+
+  testWidgets('attributes are chips with icons and labels', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Dogs allowed'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('attribute-Dogs allowed')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('section headers carry their Phosphor icons', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.byIcon(PhosphorIconsFill.article), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.lightbulb), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.listChecks), findsOneWidget);
+  });
+
+  testWidgets('waypoints show name, type and coordinates', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Parking'), findsOneWidget);
+    expect(find.textContaining('Parking Area'), findsWidgets);
+    expect(find.textContaining('N 51° 27.100 W 002° 35.200'), findsOneWidget);
+    expect(find.text('Free on Sundays'), findsOneWidget);
+    expect(find.byTooltip('Copy coordinates'), findsOneWidget);
+  });
+
+  testWidgets('tapping a waypoint copies decimal coordinates', (tester) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await tapVisible(tester, find.byKey(const ValueKey('waypoint-Parking')));
+
+    expect(calls, hasLength(1));
+    expect((calls.single.arguments as Map)['text'], '51.451667, -2.586667');
+    expect(find.text('Coordinates copied'), findsOneWidget);
+  });
+
+  testWidgets('waypoints explain themselves on request', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await tapVisible(tester, find.byKey(const ValueKey('help-waypoints')));
+
+    expect(find.textContaining('A waypoint is an extra place'), findsOneWidget);
+  });
+
+  testWidgets('a trackable opens its page on geocaching.com', (tester) async {
+    final opened = <Uri>[];
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(
+      tester,
+      loader: loader,
+      openUrl: (uri) async {
+        opened.add(uri);
+        return true;
+      },
+    );
+    await expand(tester);
+    await tapVisible(tester, find.byKey(const ValueKey('trackable-Blue Bug')));
+
+    expect(
+      opened.single.toString(),
+      'https://www.geocaching.com/track/details.aspx?tracker=TB1ABC',
+    );
+  });
+
+  testWidgets('trackables explain themselves on request', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await tapVisible(tester, find.byKey(const ValueKey('help-trackables')));
+
+    expect(find.textContaining('A trackable is a tag'), findsOneWidget);
+  });
+
+  testWidgets('waypoint and trackable headers carry their icons', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.byIcon(PhosphorIconsFill.signpost), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.tag), findsWidgets);
+  });
+
+  testWidgets('empty waypoint and trackable lists hide their sections', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(geocode: 'GC9XKQ1', owner: 'MapFan'),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('waypoints')), findsNothing);
+    expect(find.byKey(const ValueKey('trackables')), findsNothing);
+  });
+
+  testWidgets('photos show as thumbnails and open the viewer', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, gallery: _photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('photos')));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 / 2'), findsOneWidget);
+  });
+
+  testWidgets('the logs header carries the site total', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(10));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    expect(find.text('Logs'), findsOneWidget);
+    expect(find.text('newest 10 of 143'), findsOneWidget);
+  });
+
+  testWidgets('ten log rows show type, author, date and text', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(15));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('log-9')));
+
+    expect(find.byKey(const ValueKey('log-9')), findsOneWidget);
+    expect(find.byKey(const ValueKey('log-10')), findsNothing);
+    expect(find.text('Found it'), findsWidgets);
+    expect(find.textContaining('Finder10'), findsOneWidget);
+    expect(find.textContaining('05/03/2026'), findsWidgets);
+    expect(find.textContaining('Nice walk', findRichText: true), findsWidgets);
+  });
+
+  testWidgets('a log with fewer than ten entries shows what it has', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(3));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('log-2')));
+
+    expect(find.byKey(const ValueKey('log-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('log-3')), findsNothing);
+    expect(find.text('newest 3 of 143'), findsOneWidget);
+  });
+
+  testWidgets('a failed logbook offers Retry and keeps the rest', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(10))
+      ..logsError = CacheDetailsException('The site did not return the logs');
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('logs-error')));
+    expect(find.text('The site did not return the logs'), findsOneWidget);
+    expect(find.byKey(const ValueKey('description')), findsOneWidget);
+
+    loader.logsError = null;
+    await tapVisible(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('logs-error')),
+        matching: find.text('Retry'),
+      ),
+    );
+    await scrollTo(tester, find.byKey(const ValueKey('log-0')));
+
+    expect(find.byKey(const ValueKey('log-0')), findsOneWidget);
+  });
+
+  testWidgets('photos and logs headers carry their icons', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: _page,
+      gallery: _photos,
+      logs: _makeLogs(10),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('photos')));
+    expect(find.byIcon(PhosphorIconsFill.images), findsOneWidget);
+
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+    expect(find.byIcon(PhosphorIconsFill.chatsCircle), findsOneWidget);
+  });
+
+  testWidgets('a premium only cache shows a notice, not a Retry', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page)
+      ..pageError = PremiumOnlyException();
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Details are for Premium members only'), findsOneWidget);
+    expect(find.byKey(const ValueKey('premium-notice')), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text(_cache.name), findsOneWidget);
+    expect(find.text('GC9XKQ1'), findsOneWidget);
+  });
+
+  testWidgets('tapping a description picture opens the viewer', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        descriptionHtml: '<p><img src="/images/x.jpg" alt="x"></p>',
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(
+      tester,
+      find.byKey(
+        const ValueKey(
+          'description-image-https://www.geocaching.com/images/x.jpg',
+        ),
+      ),
+    );
+    await tapVisible(
+      tester,
+      find.byKey(
+        const ValueKey(
+          'description-image-https://www.geocaching.com/images/x.jpg',
+        ),
+      ),
+    );
+
+    expect(find.text('1 / 1'), findsOneWidget);
+  });
+
+  testWidgets('attributes explain themselves on request', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await tapVisible(tester, find.byKey(const ValueKey('help-attributes')));
+
+    expect(find.textContaining('Attributes are the site'), findsOneWidget);
+  });
+
+  testWidgets('photo thumbnails are labelled for screen readers', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final loader = FakeDetailsLoader(page: _page, gallery: _photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('photos')));
+
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('photo-0'))).label,
+      contains('One'),
+    );
+    handle.dispose();
+  });
+
+  testWidgets('a long attribute label wraps instead of overflowing', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        attributes: [
+          CacheAttribute(
+            label: 'Wheelchair accessible with a long ramp and a wide gate',
+          ),
+        ],
+      ),
+    );
+    await pumpCard(tester, loader: loader, textScaler: TextScaler.linear(2));
+    await expand(tester);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('log text with quotes, emoji and HTML renders', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: _page,
+      logs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'A',
+          date: '01/01/2026',
+          text: '“Quoted” 🎉 <b>bold</b>',
+        ),
+      ],
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('log-0')));
+
+    expect(find.textContaining('Quoted', findRichText: true), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a description link opens its absolute address', (tester) async {
+    final opened = <Uri>[];
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        descriptionHtml: '<p><a href="../seek/x">open me</a></p>',
+      ),
+    );
+    await pumpCard(
+      tester,
+      loader: loader,
+      openUrl: (uri) async {
+        opened.add(uri);
+        return true;
+      },
+    );
+    await expand(tester);
+
+    await tester.tapOnText(find.textRange.ofSubstring('open me'));
+    await tester.pumpAndSettle();
+
+    expect(opened.single.toString(), 'https://www.geocaching.com/seek/x');
+  });
+
+  testWidgets('a log picture opens the viewer at its own index', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: _page,
+      logs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'A',
+          date: '01/01/2026',
+          text: 'x',
+          images: [
+            CacheImage(url: 'https://example.test/1.jpg'),
+            CacheImage(url: 'https://example.test/2.jpg'),
+          ],
+        ),
+      ],
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('log-image-0-1')));
+    await tapVisible(tester, find.byKey(const ValueKey('log-image-0-1')));
+
+    expect(find.text('2 / 2'), findsOneWidget);
+  });
+
+  testWidgets('the type help explains the cache type', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text(Cache.types[2]!.description), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('type-help')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(Cache.types[2]!.description), findsOneWidget);
+  });
 }

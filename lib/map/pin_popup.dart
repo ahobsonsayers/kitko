@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api/cache.dart';
+import '../api/cache_details_loader.dart';
 import '../format/distance.dart';
+import 'cache_details_view.dart';
 import 'cache_pin.dart';
 
 /// A non-modal card over the map: a small peek when a pin is tapped, which
@@ -15,11 +18,24 @@ class PinPopup extends StatefulWidget {
     required this.cache,
     required this.distanceMeters,
     required this.onClose,
+    this.loader,
+    this.onSessionExpired,
+    this.openUrl,
   });
 
   final Cache cache;
   final double distanceMeters;
   final VoidCallback onClose;
+
+  /// The fetches the expanded card needs. Without one the card still shows the
+  /// type, code and coordinates it already has.
+  final CacheDetailsLoader? loader;
+
+  /// Called when a detail fetch meets a dead session.
+  final VoidCallback? onSessionExpired;
+
+  /// Opens links and trackables; the test seam for the system browser.
+  final Future<bool> Function(Uri url)? openUrl;
 
   @override
   State<PinPopup> createState() => _PinPopupState();
@@ -54,6 +70,10 @@ class _PinPopupState extends State<PinPopup>
 
   double _peek = 0.2;
 
+  /// Whether the expanded body has ever been built. Keeping it in the list
+  /// after a collapse lets its keep-alive carry the loaded detail.
+  bool _detailsStarted = false;
+
   /// The extent at the last change: comparing it tells an upward drag from a
   /// downward one when the finger lifts.
   double _lastExtent = 0;
@@ -83,9 +103,8 @@ class _PinPopupState extends State<PinPopup>
 
   String get _distanceText => formatDistance(widget.distanceMeters);
 
-  String get _coordinates =>
-      '${widget.cache.lat.toStringAsFixed(5)}, '
-      '${widget.cache.lon.toStringAsFixed(5)}';
+  static Future<bool> _openExternal(Uri url) =>
+      launchUrl(url, mode: LaunchMode.externalApplication);
 
   /// Closing rebuilds the parent, which must not happen mid-layout.
   bool _onSheetChanged(DraggableScrollableNotification notification) {
@@ -100,6 +119,7 @@ class _PinPopupState extends State<PinPopup>
     final expanded =
         notification.extent >
         (notification.minExtent + notification.maxExtent) / 2;
+    if (expanded && !_detailsStarted) _detailsStarted = true;
     if (expanded != _expanded.value) _expanded.value = expanded;
     return false;
   }
@@ -282,16 +302,15 @@ class _PinPopupState extends State<PinPopup>
                   ],
                 ),
               ),
-              if (expanded) ...[
+              if (_detailsStarted) ...[
                 const Divider(height: 24),
-                _TypeDetail(
-                  style: typeStyle,
-                  name: widget.cache.typeName,
-                  description: widget.cache.typeDescription,
+                CacheDetailsView(
+                  key: ValueKey('details-${widget.cache.geocode}'),
+                  cache: widget.cache,
+                  loader: widget.loader,
+                  onSessionExpired: widget.onSessionExpired ?? () {},
+                  openUrl: widget.openUrl ?? _openExternal,
                 ),
-                _DetailRow(label: 'Code', value: widget.cache.geocode),
-                _DetailRow(label: 'Coordinates', value: _coordinates),
-                const SizedBox(height: 24),
               ],
             ],
           ),
@@ -317,71 +336,6 @@ class _DragHandle extends StatelessWidget {
             borderRadius: BorderRadius.all(Radius.circular(2)),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _TypeDetail extends StatelessWidget {
-  const _TypeDetail({
-    required this.style,
-    required this.name,
-    required this.description,
-  });
-
-  final CachePinStyle style;
-  final String name;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Type', style: theme.textTheme.labelMedium),
-          const SizedBox(height: 2),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CacheGlyph(style: style, size: 18, color: style.color),
-              const SizedBox(width: 6),
-              Expanded(child: Text(name, style: theme.textTheme.bodyLarge)),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            description,
-            key: const ValueKey('type-description'),
-            style: theme.textTheme.bodyMedium,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: theme.textTheme.labelMedium),
-          Text(value, style: theme.textTheme.bodyLarge),
-        ],
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:http/http.dart' as http;
 
+import 'cache_details.dart';
 import 'geocaching_client.dart';
 
 /// A user-facing message for a failed cache request.
@@ -23,5 +24,6 @@ String requestErrorMessage(
   if (error is TimeoutException) {
     return 'The request timed out after 20s — try again';
   }
+  if (error is CacheDetailsException) return error.message;
   return fallback;
 }

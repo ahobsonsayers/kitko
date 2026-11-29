@@ -818,17 +818,44 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Type'), findsOneWidget);
+    expect(find.text(Cache.types[2]!.description), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('type-help')));
+    await tester.pumpAndSettle();
     expect(find.text(Cache.types[2]!.description), findsOneWidget);
-    final description = tester.widget<Text>(
-      find.byKey(const ValueKey('type-description')),
-    );
-    expect(description.maxLines, 2);
+
     expect(find.text('Code'), findsOneWidget);
     expect(find.text('GC9XKQ1'), findsOneWidget);
     expect(find.text('Coordinates'), findsOneWidget);
     expect(find.text('51.45451, -2.58791'), findsOneWidget);
     expect(find.byTooltip('Expand'), findsNothing);
     expect(find.byTooltip('Collapse'), findsOneWidget);
+  });
+
+  testWidgets('expanding a pin card requests its cache page', (tester) async {
+    final requests = <Request>[];
+    final page = File('test/fixtures/cache_details_page.html')
+        .readAsStringSync();
+    final client = await clientWithHttp(
+      mockSearchClient((request) async {
+        if (request.url.path.startsWith('/geocache/')) {
+          return Response(page, 200);
+        }
+        return Response(fixtureRaw, 200);
+      }, requests: requests),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    await openFirstPin(tester);
+
+    await tester.tap(find.byTooltip('Expand'));
+    await tester.pumpAndSettle();
+
+    final pageRequest = requests.singleWhere(
+      (request) => request.url.path.startsWith('/geocache/'),
+    );
+    expect(pageRequest.url.path, '/geocache/GC9XKQ1');
+    expect(pageRequest.url.queryParameters['decrypt'], 'y');
+    expect(find.text('MapFan'), findsOneWidget);
   });
 
   testWidgets('a short stepwise swipe up expands the card over the map', (

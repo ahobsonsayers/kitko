@@ -1312,6 +1312,8 @@ class _MapScreenState extends State<MapScreen>
                   cache: _selected!.cache,
                   distanceMeters: _selected!.meters,
                   onClose: _closePopup,
+                  loader: widget.client,
+                  onSessionExpired: widget.onSessionExpired,
                 ),
               ),
             // After the card: with the map live behind it, a failed search

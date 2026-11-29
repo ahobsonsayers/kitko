@@ -1,0 +1,61 @@
+import 'package:geocache/api/cache_details.dart';
+import 'package:geocache/api/cache_details_loader.dart';
+
+/// A loader the card tests drive directly: counts every call, caches
+/// successes like the client does, and throws whatever the test sets.
+class FakeDetailsLoader implements CacheDetailsLoader {
+  FakeDetailsLoader({this.page, this.logs = const [], this.gallery = const []});
+
+  CacheDetails? page;
+  List<CacheLog> logs;
+  List<CacheImage> gallery;
+
+  Object? pageError;
+  Object? logsError;
+  Object? galleryError;
+
+  int pageCalls = 0;
+  int logCalls = 0;
+  int galleryCalls = 0;
+
+  CacheDetails? _pageCache;
+  List<CacheLog>? _logsCache;
+  List<CacheImage>? _galleryCache;
+
+  @override
+  Future<CacheDetails> loadCacheDetails(
+    String geocode, {
+    bool refresh = false,
+  }) async {
+    pageCalls++;
+    if (pageError != null) throw pageError!;
+    if (!refresh && _pageCache != null) return _pageCache!;
+    final value = page ?? CacheDetails(geocode: geocode);
+    _pageCache = value;
+    return value;
+  }
+
+  @override
+  Future<List<CacheLog>> loadLogs(
+    CacheDetails page, {
+    bool refresh = false,
+  }) async {
+    logCalls++;
+    if (logsError != null) throw logsError!;
+    if (!refresh && _logsCache != null) return _logsCache!;
+    _logsCache = logs;
+    return logs;
+  }
+
+  @override
+  Future<List<CacheImage>> loadGallery(
+    CacheDetails page, {
+    bool refresh = false,
+  }) async {
+    galleryCalls++;
+    if (galleryError != null) throw galleryError!;
+    if (!refresh && _galleryCache != null) return _galleryCache!;
+    _galleryCache = gallery;
+    return gallery;
+  }
+}

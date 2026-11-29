@@ -4,6 +4,9 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/cache_details.dart';
+import 'package:geocache/api/cache_details_loader.dart';
+import 'package:geocache/api/cache_page_parser.dart';
 import 'package:geocache/api/coordinate_parser.dart';
 import 'package:geocache/api/trackable.dart';
 import 'package:geocache/auth/session_probe.dart';
@@ -99,7 +102,7 @@ class CacheLookupException implements Exception {
 ///
 /// Auth chain: session cookies → short-lived bearer token from
 /// `/account/oauth/token` → `Authorization` header on the search call.
-class GeocachingClient {
+class GeocachingClient implements CacheDetailsLoader {
   GeocachingClient(
     this._session, {
     http.Client? client,
@@ -149,6 +152,12 @@ class GeocachingClient {
   final Duration logDateTimeout;
 
   String? _token;
+
+  /// The cache card's fetches, kept for the app run; only successes are stored
+  /// so a Retry starts a fresh request.
+  final _detailsCache = <String, CacheDetails>{};
+  final _logsCache = <String, List<CacheLog>>{};
+  final _galleryCache = <String, List<CacheImage>>{};
 
   /// The DNF list is built lazily from My Logs and cached per refresh.
   _UserLogsPager? _dnfPager;
@@ -695,6 +704,110 @@ class GeocachingClient {
       userFound: logType == 2 || logType == 10 || logType == 11,
       userDidNotFind: logType == 3,
     );
+  }
+
+  /// The cache page's facts, description and attachments.
+  ///
+  /// A locked page is a [CacheDetailsException] so the card can say why the
+  /// description is missing; a stale session is a [SessionExpiredException],
+  /// like every other call.
+  @override
+  Future<CacheDetails> loadCacheDetails(
+    String geocode, {
+    bool refresh = false,
+  }) async {
+    final code = geocode.trim().toUpperCase();
+    if (!refresh) {
+      final cached = _detailsCache[code];
+      if (cached != null) return cached;
+    }
+    final response = await _client
+        .get(
+          Uri.parse('$_base/geocache/$code')
+              .replace(queryParameters: {'decrypt': 'y'}),
+          headers: await _headers(),
+        )
+        .timeout(_timeout);
+    if (response.statusCode == 404) {
+      throw CacheDetailsException('No cache with code $code');
+    }
+    _checkStatus(response);
+
+    final CacheDetails details;
+    try {
+      details = parseCacheDetails(
+        utf8.decode(response.bodyBytes, allowMalformed: true),
+        geocode: code,
+      );
+    } on FormatException {
+      throw CacheDetailsException('Could not read cache $code');
+    }
+    _detailsCache[code] = details;
+    return details;
+  }
+
+  /// The newest ten logs of [page].
+  @override
+  Future<List<CacheLog>> loadLogs(
+    CacheDetails page, {
+    bool refresh = false,
+  }) async {
+    if (!refresh) {
+      final cached = _logsCache[page.geocode];
+      if (cached != null) return cached;
+    }
+    final token = page.userToken;
+    if (token == null || token.isEmpty) {
+      throw CacheDetailsException('Could not read the logs of ${page.geocode}');
+    }
+    final response = await _client
+        .get(
+          Uri.parse('$_base/seek/geocache.logbook').replace(
+            queryParameters: {
+              'tkn': token,
+              'idx': '1',
+              'num': '10',
+              'decrypt': 'false',
+            },
+          ),
+          headers: await _headers(),
+        )
+        .timeout(_timeout);
+    _checkStatus(response);
+
+    final logs = parseCacheLogs(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    _logsCache[page.geocode] = logs;
+    return logs;
+  }
+
+  /// The photos of [page]'s gallery, empty when the cache has no gallery.
+  @override
+  Future<List<CacheImage>> loadGallery(
+    CacheDetails page, {
+    bool refresh = false,
+  }) async {
+    if (!refresh) {
+      final cached = _galleryCache[page.geocode];
+      if (cached != null) return cached;
+    }
+    final guid = page.galleryGuid;
+    if (guid == null || guid.isEmpty) return const [];
+    final response = await _client
+        .get(
+          Uri.parse('$_base/seek/gallery.aspx')
+              .replace(queryParameters: {'guid': guid}),
+          headers: await _headers(),
+        )
+        .timeout(_timeout);
+    _checkStatus(response);
+
+    final photos = parseGallery(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    _galleryCache[page.geocode] = photos;
+    return photos;
   }
 
   /// The user's own log type on the cache page, or null when they have none.

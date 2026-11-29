@@ -1,0 +1,1041 @@
+import 'dart:async';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/cache_details.dart';
+import 'package:geocache/api/cache_details_loader.dart';
+import 'package:geocache/api/cache_page_parser.dart';
+import 'package:geocache/api/error_message.dart';
+import 'package:geocache/api/geocaching_client.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
+
+import 'cache_help.dart';
+import 'cache_image_viewer.dart';
+import 'cache_pin.dart';
+
+/// The expanded body of the cache card: the facts, the page's own content and
+/// the sections built from it.
+///
+/// Owns the page, logbook and gallery fetches so the sheet can collapse and
+/// reopen without losing them. The client itself caches successes for the app
+/// run; this widget keeps the loaded state for the sheet's lifetime.
+class CacheDetailsView extends StatefulWidget {
+  const CacheDetailsView({
+    super.key,
+    required this.cache,
+    required this.loader,
+    required this.onSessionExpired,
+    required this.openUrl,
+  });
+
+  final Cache cache;
+  final CacheDetailsLoader? loader;
+  final VoidCallback onSessionExpired;
+  final Future<bool> Function(Uri url) openUrl;
+
+  @override
+  State<CacheDetailsView> createState() => _CacheDetailsViewState();
+}
+
+class _CacheDetailsViewState extends State<CacheDetailsView>
+    with AutomaticKeepAliveClientMixin {
+  CacheDetails? _page;
+  bool _loadingPage = false;
+  String? _pageError;
+
+  List<CacheLog>? _logs;
+  bool _loadingLogs = false;
+  String? _logsError;
+
+  List<CacheImage>? _gallery;
+  bool _loadingGallery = false;
+  String? _galleryError;
+
+  bool _hintShown = false;
+  bool _locked = false;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadPage());
+  }
+
+  Uri get _pageUrl =>
+      Uri.parse('https://www.geocaching.com/geocache/${widget.cache.geocode}');
+
+  Future<void> _loadPage({bool refresh = false}) async {
+    final loader = widget.loader;
+    if (loader == null || _loadingPage) return;
+    setState(() {
+      _loadingPage = true;
+      _pageError = null;
+    });
+    try {
+      final page = await loader.loadCacheDetails(
+        widget.cache.geocode,
+        refresh: refresh,
+      );
+      if (!mounted) return;
+      setState(() {
+        _page = page;
+        _loadingPage = false;
+      });
+      unawaited(_loadLogs(page, refresh: refresh));
+      if (page.galleryGuid != null) {
+        unawaited(_loadGallery(page, refresh: refresh));
+      }
+    } on PremiumOnlyException {
+      if (!mounted) return;
+      setState(() {
+        _loadingPage = false;
+        _locked = true;
+        _pageError = null;
+      });
+    } on SessionExpiredException {
+      if (!mounted) return;
+      setState(() => _loadingPage = false);
+      widget.onSessionExpired();
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingPage = false;
+        _pageError = requestErrorMessage(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final page = _page;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _TypeRow(cache: widget.cache),
+        _markers(page),
+        _DetailRow(label: 'Code', value: widget.cache.geocode),
+        _DetailRow(
+          label: 'Coordinates',
+          value:
+              '${widget.cache.lat.toStringAsFixed(5)}, '
+              '${widget.cache.lon.toStringAsFixed(5)}',
+        ),
+        if (widget.loader != null) ...[
+          const Divider(height: 24),
+          if (_loadingPage) const _LoadingRow(key: ValueKey('details-loading')),
+          if (_pageError != null)
+            _ErrorRow(
+              key: const ValueKey('details-error'),
+              message: _pageError!,
+              onRetry: () => _loadPage(refresh: true),
+            ),
+          if (_locked) const _PremiumNotice(),
+          if (page != null) ...[
+            _Facts(details: page),
+            _Description(
+              details: page,
+              pageUrl: _pageUrl,
+              openUrl: widget.openUrl,
+            ),
+            if (page.hint != null) _hint(page.hint!),
+            if (page.attributes.isNotEmpty)
+              _Attributes(attributes: page.attributes),
+            if (page.waypoints.isNotEmpty)
+              _Waypoints(waypoints: page.waypoints),
+            if (page.trackables.isNotEmpty)
+              _Trackables(trackables: page.trackables, openUrl: widget.openUrl),
+            _photosSection(),
+            _logsSection(),
+          ],
+        ],
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  Future<void> _loadLogs(CacheDetails page, {bool refresh = false}) async {
+    final loader = widget.loader;
+    if (loader == null || _loadingLogs) return;
+    setState(() {
+      _loadingLogs = true;
+      _logsError = null;
+    });
+    try {
+      final logs = await loader.loadLogs(page, refresh: refresh);
+      if (!mounted) return;
+      setState(() {
+        _logs = logs;
+        _loadingLogs = false;
+      });
+    } on SessionExpiredException {
+      if (!mounted) return;
+      setState(() => _loadingLogs = false);
+      widget.onSessionExpired();
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingLogs = false;
+        _logsError = requestErrorMessage(error);
+      });
+    }
+  }
+
+  Future<void> _loadGallery(CacheDetails page, {bool refresh = false}) async {
+    final loader = widget.loader;
+    if (loader == null || _loadingGallery) return;
+    setState(() {
+      _loadingGallery = true;
+      _galleryError = null;
+    });
+    try {
+      final photos = await loader.loadGallery(page, refresh: refresh);
+      if (!mounted) return;
+      setState(() {
+        _gallery = photos;
+        _loadingGallery = false;
+      });
+    } on SessionExpiredException {
+      if (!mounted) return;
+      setState(() => _loadingGallery = false);
+      widget.onSessionExpired();
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingGallery = false;
+        _galleryError = requestErrorMessage(error);
+      });
+    }
+  }
+
+  Widget _photosSection() {
+    final photos = _gallery;
+    if ((photos == null || photos.isEmpty) &&
+        _galleryError == null &&
+        !_loadingGallery) {
+      return const SizedBox.shrink();
+    }
+    final page = _page;
+    return Column(
+      key: const ValueKey('photos'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeader(icon: PhosphorIconsFill.images, title: 'Photos'),
+        if (_loadingGallery)
+          const _LoadingRow(
+            key: ValueKey('gallery-loading'),
+            label: 'Loading photos…',
+          ),
+        if (_galleryError != null)
+          _ErrorRow(
+            key: const ValueKey('photos-error'),
+            message: _galleryError!,
+            onRetry: () {
+              if (page != null) unawaited(_loadGallery(page, refresh: true));
+            },
+          ),
+        if (photos != null && photos.isNotEmpty)
+          SizedBox(
+            height: 96,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: photos.length,
+              separatorBuilder: (context, index) => const SizedBox(width: 8),
+              itemBuilder: (context, index) => Semantics(
+                key: ValueKey('photo-$index'),
+                button: true,
+                label: photos[index].caption ?? 'Photo ${index + 1}',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      unawaited(showCacheImages(context, photos, index: index)),
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.all(Radius.circular(8)),
+                    child: SizedBox(
+                      width: 96,
+                      height: 96,
+                      child: CachedNetworkImage(
+                        imageUrl:
+                            photos[index].thumbnailUrl ?? photos[index].url,
+                        fit: BoxFit.cover,
+                        placeholder: (context, url) => const SizedBox.shrink(),
+                        errorWidget: (context, url, error) =>
+                            const Icon(Icons.broken_image_outlined),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _logsSection() {
+    final page = _page;
+    if (page == null) return const SizedBox.shrink();
+    final logs = _logs;
+    final shown = logs == null ? const <CacheLog>[] : logs.take(10).toList();
+    final total = page.logCount;
+    String? subtitle;
+    if (shown.isNotEmpty) {
+      subtitle = total != null && shown.length < total
+          ? 'newest ${shown.length} of $total'
+          : 'newest ${shown.length}';
+    }
+    return Column(
+      key: const ValueKey('logs'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeader(
+          icon: PhosphorIconsFill.chatsCircle,
+          title: 'Logs',
+        ),
+        if (subtitle != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              subtitle,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        if (_loadingLogs)
+          const _LoadingRow(
+            key: ValueKey('logs-loading'),
+            label: 'Loading logs…',
+          ),
+        if (_logsError != null)
+          _ErrorRow(
+            key: const ValueKey('logs-error'),
+            message: _logsError!,
+            onRetry: () => unawaited(_loadLogs(page, refresh: true)),
+          ),
+        for (var index = 0; index < shown.length; index++)
+          _LogTile(
+            key: ValueKey('log-$index'),
+            index: index,
+            log: shown[index],
+            pageUrl: _pageUrl,
+            openUrl: widget.openUrl,
+          ),
+      ],
+    );
+  }
+
+  Widget _hint(String hint) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          icon: PhosphorIconsFill.lightbulb,
+          title: 'Hint',
+          trailing: _hintShown
+              ? null
+              : TextButton(
+                  key: const ValueKey('hint-show'),
+                  onPressed: () => setState(() => _hintShown = true),
+                  child: const Text('Show'),
+                ),
+        ),
+        if (_hintShown)
+          Padding(
+            key: const ValueKey('hint-text'),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SelectableText(hint),
+          ),
+      ],
+    );
+  }
+
+  Widget _markers(CacheDetails? page) {
+    final markers = <Widget>[
+      if (widget.cache.userFound)
+        const _Marker(
+          key: ValueKey('found-marker'),
+          icon: PhosphorIconsFill.smiley,
+          label: 'You found this',
+        ),
+      if (page != null && page.disabled)
+        _Marker(
+          key: const ValueKey('disabled-marker'),
+          icon: PhosphorIconsFill.warning,
+          label: 'Temporarily disabled',
+          background: Theme.of(context).colorScheme.errorContainer,
+          foreground: Theme.of(context).colorScheme.onErrorContainer,
+        ),
+      if (page != null && page.archived)
+        _Marker(
+          key: const ValueKey('archived-marker'),
+          icon: PhosphorIconsFill.archive,
+          label: 'Archived',
+          background: Theme.of(context).colorScheme.surfaceContainerHighest,
+          foreground: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+    ];
+    if (markers.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      child: Wrap(spacing: 8, runSpacing: 4, children: markers),
+    );
+  }
+}
+
+class _TypeRow extends StatelessWidget {
+  const _TypeRow({required this.cache});
+
+  final Cache cache;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = pinStyleFor(cache.typeId);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 4, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Type', style: theme.textTheme.labelMedium),
+          const SizedBox(height: 2),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: CacheGlyph(style: style, size: 18, color: style.color),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(cache.typeName, style: theme.textTheme.bodyLarge),
+              ),
+              CacheHelpButton(
+                key: const ValueKey('type-help'),
+                title: cache.typeName,
+                body: cache.typeDescription,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Facts extends StatelessWidget {
+  const _Facts({required this.details});
+
+  final CacheDetails details;
+
+  @override
+  Widget build(BuildContext context) {
+    final facts = <Widget>[
+      if (details.difficulty != null)
+        _Fact(
+          icon: PhosphorIconsFill.gauge,
+          label: 'Difficulty',
+          value: details.difficulty!.toStringAsFixed(1),
+        ),
+      if (details.terrain != null)
+        _Fact(
+          icon: PhosphorIconsFill.mountains,
+          label: 'Terrain',
+          value: details.terrain!.toStringAsFixed(1),
+        ),
+      if (details.size != null)
+        _Fact(
+          icon: PhosphorIconsFill.cube,
+          label: 'Size',
+          value: details.size!,
+        ),
+      if (details.favoritePoints != null)
+        _Fact(
+          icon: PhosphorIconsFill.heart,
+          label: 'Favourites',
+          value: '${details.favoritePoints}',
+        ),
+      if (details.owner != null)
+        _Fact(
+          icon: PhosphorIconsFill.user,
+          label: 'Owner',
+          value: details.owner!,
+        ),
+      if (details.placedDate != null)
+        _Fact(
+          icon: PhosphorIconsFill.calendarBlank,
+          label: 'Placed',
+          value: details.placedDate!,
+        ),
+    ];
+    if (facts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Wrap(spacing: 20, runSpacing: 12, children: facts),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.icon,
+    required this.title,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+class _Description extends StatelessWidget {
+  const _Description({
+    required this.details,
+    required this.pageUrl,
+    required this.openUrl,
+  });
+
+  final CacheDetails details;
+  final Uri pageUrl;
+  final Future<bool> Function(Uri url) openUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final short = details.shortDescriptionHtml;
+    final long = details.descriptionHtml;
+    return Column(
+      key: const ValueKey('description'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeader(
+          icon: PhosphorIconsFill.article,
+          title: 'Description',
+        ),
+        if (short.isEmpty && long.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'No description on this cache.',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+        if (short.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: _html(context, short, theme.textTheme.bodySmall),
+          ),
+        if (long.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _html(context, long, theme.textTheme.bodyMedium),
+          ),
+      ],
+    );
+  }
+
+  Widget _html(BuildContext context, String html, TextStyle? style) {
+    return HtmlWidget(
+      resolveHtmlLinks(html, pageUrl),
+      baseUrl: pageUrl,
+      renderMode: RenderMode.column,
+      textStyle: style,
+      onTapUrl: (url) {
+        final uri = Uri.tryParse(url);
+        if (uri != null) unawaited(openUrl(uri));
+        return true;
+      },
+      customWidgetBuilder: (element) =>
+          element.localName == 'img' ? _image(context, element) : null,
+    );
+  }
+
+  Widget _image(BuildContext context, dom.Element element) {
+    final src = element.attributes['src'];
+    if (src == null || src.isEmpty) return const SizedBox.shrink();
+    final caption = element.attributes['alt'];
+    return Semantics(
+      button: true,
+      label: caption == null || caption.isEmpty ? 'Photo' : caption,
+      child: GestureDetector(
+        key: ValueKey('description-image-$src'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => unawaited(
+          showCacheImages(context, [CacheImage(url: src, caption: caption)]),
+        ),
+        child: CachedNetworkImage(
+          imageUrl: src,
+          fit: BoxFit.cover,
+          placeholder: (context, url) => const SizedBox(height: 80),
+          errorWidget: (context, url, error) => const SizedBox(
+            height: 80,
+            child: Icon(Icons.broken_image_outlined),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Attributes extends StatelessWidget {
+  const _Attributes({required this.attributes});
+
+  final List<CacheAttribute> attributes;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          icon: PhosphorIconsFill.listChecks,
+          title: 'Attributes',
+          trailing: CacheHelpButton(
+            key: const ValueKey('help-attributes'),
+            title: 'Attributes',
+            body:
+                "Attributes are the site's facts about the cache: whether "
+                'dogs are allowed, if it is open at night, how long the walk '
+                'is. The owner sets them.',
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final attribute in attributes)
+                Container(
+                  key: ValueKey('attribute-${attribute.label}'),
+                  constraints: BoxConstraints(
+                    maxWidth: MediaQuery.sizeOf(context).width - 64,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: const BorderRadius.all(Radius.circular(12)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (attribute.iconUrl != null) ...[
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CachedNetworkImage(
+                            imageUrl: attribute.iconUrl!,
+                            placeholder: (context, url) =>
+                                const SizedBox.shrink(),
+                            errorWidget: (context, url, error) =>
+                                const SizedBox.shrink(),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Flexible(
+                        child: Text(
+                          attribute.label,
+                          style: theme.textTheme.labelMedium,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Waypoints extends StatelessWidget {
+  const _Waypoints({required this.waypoints});
+
+  final List<CacheWaypoint> waypoints;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const ValueKey('waypoints'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          icon: PhosphorIconsFill.signpost,
+          title: 'Waypoints',
+          trailing: CacheHelpButton(
+            key: const ValueKey('help-waypoints'),
+            title: 'Waypoints',
+            body:
+                'A waypoint is an extra place the owner points you to: '
+                'parking, a trailhead, or one stage of a multi-cache. It is '
+                "not the cache's own pin. For a mystery, the final is often "
+                'one of these.',
+          ),
+        ),
+        for (final waypoint in waypoints)
+          ListTile(
+            key: ValueKey('waypoint-${waypoint.name}'),
+            dense: true,
+            leading: Icon(
+              PhosphorIconsFill.mapPin,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            title: Text(waypoint.name),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (waypoint.type != null) Text(waypoint.type!),
+                Text(waypoint.coordinatesText),
+                if (waypoint.note != null) Text(waypoint.note!),
+              ],
+            ),
+            trailing: const Tooltip(
+              message: 'Copy coordinates',
+              child: Icon(Icons.copy, size: 18),
+            ),
+            onTap: () => _copy(context, waypoint),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _copy(BuildContext context, CacheWaypoint waypoint) async {
+    final text =
+        '${waypoint.lat.toStringAsFixed(6)}, '
+        '${waypoint.lon.toStringAsFixed(6)}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Coordinates copied')));
+  }
+}
+
+class _Trackables extends StatelessWidget {
+  const _Trackables({required this.trackables, required this.openUrl});
+
+  final List<CacheTrackable> trackables;
+  final Future<bool> Function(Uri url) openUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      key: const ValueKey('trackables'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          icon: PhosphorIconsFill.tag,
+          title: 'Trackables',
+          trailing: CacheHelpButton(
+            key: const ValueKey('help-trackables'),
+            title: 'Trackables',
+            body:
+                'A trackable is a tag with its own code that travels from '
+                'cache to cache. Finders move it and log where it went. These '
+                'are the ones currently in this cache.',
+          ),
+        ),
+        for (final trackable in trackables)
+          ListTile(
+            key: ValueKey('trackable-${trackable.name}'),
+            dense: true,
+            leading: Icon(
+              PhosphorIconsFill.tag,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            title: Text(trackable.name),
+            subtitle: trackable.code == null ? null : Text(trackable.code!),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: () => _open(context, trackable),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _open(BuildContext context, CacheTrackable trackable) async {
+    bool opened;
+    try {
+      opened = await openUrl(Uri.parse(trackable.url));
+    } on Exception {
+      opened = false;
+    }
+    if (opened || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not open geocaching.com')),
+    );
+  }
+}
+
+class _Fact extends StatelessWidget {
+  const _Fact({required this.icon, required this.label, required this.value});
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(width: 4),
+            Text(label, style: theme.textTheme.labelMedium),
+          ],
+        ),
+        Text(value, style: theme.textTheme.bodyLarge),
+      ],
+    );
+  }
+}
+
+class _Marker extends StatelessWidget {
+  const _Marker({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.background,
+    this.foreground,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color? background;
+  final Color? foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bg = background ?? theme.colorScheme.primaryContainer;
+    final fg = foreground ?? theme.colorScheme.onPrimaryContainer;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: fg),
+          const SizedBox(width: 4),
+          Text(label, style: theme.textTheme.labelMedium?.copyWith(color: fg)),
+        ],
+      ),
+    );
+  }
+}
+
+class _PremiumNotice extends StatelessWidget {
+  const _PremiumNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      key: const ValueKey('premium-notice'),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Row(
+        children: [
+          Icon(
+            PhosphorIconsFill.lock,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Details are for Premium members only')),
+        ],
+      ),
+    );
+  }
+}
+
+class _LoadingRow extends StatelessWidget {
+  const _LoadingRow({super.key, this.label = 'Loading details…'});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(label)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorRow extends StatelessWidget {
+  const _ErrorRow({super.key, required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+      child: Row(
+        children: [
+          Expanded(child: Text(message)),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    );
+  }
+}
+
+class _LogTile extends StatelessWidget {
+  const _LogTile({
+    super.key,
+    required this.index,
+    required this.log,
+    required this.pageUrl,
+    required this.openUrl,
+  });
+
+  final int index;
+  final CacheLog log;
+  final Uri pageUrl;
+  final Future<bool> Function(Uri url) openUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(log.type, style: theme.textTheme.titleSmall),
+          Text(
+            '${log.author} · ${log.date}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (log.text.isNotEmpty)
+            HtmlWidget(
+              resolveHtmlLinks(log.text, pageUrl),
+              baseUrl: pageUrl,
+              renderMode: RenderMode.column,
+              textStyle: theme.textTheme.bodyMedium,
+              onTapUrl: (url) {
+                final uri = Uri.tryParse(url);
+                if (uri != null) unawaited(openUrl(uri));
+                return true;
+              },
+            ),
+          if (log.images.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (
+                  var imageIndex = 0;
+                  imageIndex < log.images.length;
+                  imageIndex++
+                )
+                  Semantics(
+                    button: true,
+                    label:
+                        log.images[imageIndex].caption ??
+                        'Photo ${imageIndex + 1}',
+                    child: GestureDetector(
+                      key: ValueKey('log-image-$index-$imageIndex'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => unawaited(
+                        showCacheImages(context, log.images, index: imageIndex),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.all(
+                          Radius.circular(8),
+                        ),
+                        child: SizedBox(
+                          width: 64,
+                          height: 64,
+                          child: CachedNetworkImage(
+                            imageUrl: log.images[imageIndex].url,
+                            fit: BoxFit.cover,
+                            placeholder: (context, url) =>
+                                const SizedBox.shrink(),
+                            errorWidget: (context, url, error) =>
+                                const Icon(Icons.broken_image_outlined),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: theme.textTheme.labelMedium),
+          Text(value, style: theme.textTheme.bodyLarge),
+        ],
+      ),
+    );
+  }
+}
