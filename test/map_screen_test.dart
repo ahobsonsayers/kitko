@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/account/about_screen.dart';
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
@@ -2927,7 +2926,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('tapping the credit opens the about page', (tester) async {
+  testWidgets('tapping the credit shows the attribution', (tester) async {
     await pumpScreen(
       tester,
       client: await clientWith(fixtureRaw),
@@ -2935,10 +2934,14 @@ void main() {
     );
 
     await tester.tap(find.byType(MapCredit));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
 
-    expect(find.byType(AboutScreen), findsOneWidget);
+    expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('OpenStreetMap contributors'), findsNothing);
     await unmount(tester);
   });
 }

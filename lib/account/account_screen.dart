@@ -6,8 +6,8 @@ import '../api/error_message.dart';
 import '../api/geocaching_client.dart';
 import '../map/map_reference.dart';
 import '../widgets/error_card.dart';
-import 'about_screen.dart';
 import 'paged_cache_list.dart';
+import 'settings_screen.dart';
 
 /// The three lists on the account tab.
 enum AccountListKind { found, dnf, owned }
@@ -81,29 +81,6 @@ class AccountScreenState extends State<AccountScreen> {
     });
   }
 
-  Future<void> _confirmLogout() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text(
-          'The stored geocaching.com session will be removed from this device.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Log out'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) widget.onLogout();
-  }
-
   /// Returns to the hub. False when the hub is already showing.
   bool closeList() {
     if (_open == null) return false;
@@ -149,9 +126,9 @@ class AccountScreenState extends State<AccountScreen> {
         actions: [
           if (open == null)
             IconButton(
-              tooltip: 'Log out',
-              onPressed: _confirmLogout,
-              icon: const Icon(Icons.logout),
+              tooltip: 'Settings',
+              onPressed: () => showSettings(context, onLogout: widget.onLogout),
+              icon: const Icon(Icons.settings_outlined),
             ),
         ],
       ),
@@ -232,22 +209,14 @@ class AccountScreenState extends State<AccountScreen> {
         _hubRow(AccountListKind.found, PhosphorIconsFill.smiley),
         _hubRow(AccountListKind.dnf, PhosphorIconsFill.smileySad),
         _hubRow(AccountListKind.owned, PhosphorIconsFill.userList),
-        _sectionHeader('About', top: 16),
-        ListTile(
-          leading: const Icon(PhosphorIconsFill.info),
-          title: const Text('Credits & licences'),
-          subtitle: const Text('Map data and open source licences'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => showAbout(context),
-        ),
       ],
     );
   }
 
-  Widget _sectionHeader(String title, {double top = 8}) {
+  Widget _sectionHeader(String title) {
     final theme = Theme.of(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, top, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       child: Text(
         title,
         style: theme.textTheme.titleSmall?.copyWith(

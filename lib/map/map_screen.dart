@@ -13,7 +13,6 @@ import 'package:latlong2/latlong.dart';
 
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
-import '../account/about_screen.dart';
 import 'cache_pin.dart';
 import 'loading_pill.dart';
 import 'locate_button.dart';
@@ -1270,7 +1269,7 @@ class _MapScreenState extends State<MapScreen>
                       const LoadingPill(),
                       const SizedBox(width: 8),
                     ],
-                    MapCredit(onTap: () => showAbout(context)),
+                    MapCredit(onTap: () => showMapCredit(context)),
                   ],
                 ),
               ),

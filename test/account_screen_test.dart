@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/account/account_screen.dart';
+import 'package:geocache/account/settings_screen.dart';
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
@@ -35,14 +36,12 @@ var serverParameters = {
   late MapReference reference;
   Cache? shown;
   var expired = false;
-  var loggedOut = false;
 
   setUp(() {
     requests = [];
     reference = MapReference()..centre = (lat: 51.45, lon: -2.59);
     shown = null;
     expired = false;
-    loggedOut = false;
   });
 
   Future<void> wait(WidgetTester tester) async {
@@ -72,7 +71,7 @@ var serverParameters = {
           mapReference: reference,
           onShowOnMap: (cache) => shown = cache,
           onSessionExpired: () => expired = true,
-          onLogout: () => loggedOut = true,
+          onLogout: () {},
         ),
       ),
     );
@@ -116,6 +115,8 @@ var serverParameters = {
     expect(find.text('Found'), findsOneWidget);
     expect(find.text('Did Not Find (DNF)'), findsOneWidget);
     expect(find.text('Owned'), findsOneWidget);
+    expect(find.text('Credits & licences'), findsNothing);
+    expect(find.text('About'), findsNothing);
     expect(find.text('A Found Cache'), findsNothing);
     expect(
       requests.where((request) => request.url.path.contains('/search/')),
@@ -249,27 +250,15 @@ var serverParameters = {
     expect(find.text('No finds yet'), findsOneWidget);
   });
 
-  testWidgets('logout asks first and then reports back', (tester) async {
-    await pump(tester, (request) async {
-      if (request.url.path.contains('serverparameters')) {
-        return Response(profileRaw, 200);
-      }
-      return Response(foundRaw, 200);
-    });
+  testWidgets('the gear opens settings', (tester) async {
+    await pump(tester, foundHandler);
 
-    await tester.tap(find.byTooltip('Log out'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(loggedOut, isFalse);
 
-    await tester.tap(find.byTooltip('Log out'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
-    await tester.pumpAndSettle();
-    expect(loggedOut, isTrue);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.text('Licences & copyright'), findsOneWidget);
   });
-
   testWidgets('a profile failure can be retried', (tester) async {
     var fail = true;
     await pump(tester, (request) async {
@@ -307,25 +296,14 @@ var serverParameters = {
 
     await open(tester, 'Found');
     expect(find.text('A Found Cache'), findsOneWidget);
-    expect(find.byTooltip('Log out'), findsNothing);
+    expect(find.byTooltip('Settings'), findsNothing);
 
     await tester.tap(find.byType(BackButton));
     await tester.pump();
 
     expect(find.text('Your caches'), findsOneWidget);
     expect(find.text('A Found Cache'), findsNothing);
-    expect(find.byTooltip('Log out'), findsOneWidget);
+    expect(find.byTooltip('Settings'), findsOneWidget);
     expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
-  });
-
-  testWidgets('the hub opens an about page carrying the map credit', (
-    tester,
-  ) async {
-    await pump(tester, foundHandler);
-
-    await tester.tap(find.widgetWithText(ListTile, 'Credits & licences'));
-    await wait(tester);
-
-    expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
   });
 }
