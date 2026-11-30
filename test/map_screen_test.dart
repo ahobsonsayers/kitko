@@ -2926,6 +2926,41 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the credit keeps the left corner while the pill is out', (
+    tester,
+  ) async {
+    final answer = Completer<Response>();
+    final client = await clientWithHttp(mockSearchClient((_) => answer.future));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: client,
+          onSessionExpired: () {},
+          positionLoader: () async => (lat: 51.45, lon: -2.59),
+          tileProvider: NullTileProvider(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final credit = tester.getRect(find.byKey(const ValueKey('map-credit')));
+    final pill = tester.getRect(find.byKey(const ValueKey('loading-pill')));
+    expect(credit.left, 12);
+    expect(pill.left, greaterThan(credit.right));
+
+    answer.complete(Response(fixtureRaw, 200));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester.getRect(find.byKey(const ValueKey('map-credit'))).left,
+      credit.left,
+      reason: 'the © moved when the pill left',
+    );
+    await unmount(tester);
+  });
+
   testWidgets('the pill is hidden while an error card is up', (tester) async {
     final answer = Completer<Response>();
     final client = await clientWithHttp(mockSearchClient((_) => answer.future));

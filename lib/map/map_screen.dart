@@ -1263,13 +1263,13 @@ class _MapScreenState extends State<MapScreen>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    MapCredit(onTap: () => showMapCredit(context)),
                     if ((_searching || _awaitingFirstPins) &&
                         _locationError == null &&
                         _searchError == null) ...[
-                      const LoadingPill(),
                       const SizedBox(width: 8),
+                      const LoadingPill(),
                     ],
-                    MapCredit(onTap: () => showMapCredit(context)),
                   ],
                 ),
               ),
