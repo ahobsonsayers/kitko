@@ -101,11 +101,15 @@ String _innerHtml(Document document, String id) =>
 
 List<CacheAttribute> _attributes(Document document, Uri pageUrl) {
   final attributes = <CacheAttribute>[];
+  final seen = <String>{};
   for (final icon in document.querySelectorAll(
     'img[src*="/images/attributes/"]',
   )) {
     final label = icon.attributes['alt']?.trim();
     if (label == null || label.isEmpty) continue;
+    // The site repeats "blank" spacers and can repeat a label; a duplicate
+    // would collide on the chip's key.
+    if (label.toLowerCase() == 'blank' || !seen.add(label)) continue;
     final src = icon.attributes['src'];
     attributes.add(
       CacheAttribute(

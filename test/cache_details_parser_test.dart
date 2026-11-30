@@ -45,6 +45,21 @@ void main() {
     );
   });
 
+  test('skips blank and repeated attribute labels', () {
+    final details = parse('''
+      <h1 id="ctl00_ContentBody_CacheName">C</h1>
+      <img src="/images/attributes/blank.png" alt="blank">
+      <img src="/images/attributes/dogs.png" alt="Dogs allowed">
+      <img src="/images/attributes/dogs2.png" alt="Dogs allowed">
+      <img src="/images/attributes/night.png" alt="Available at night">
+    ''');
+
+    expect(details.attributes.map((a) => a.label), [
+      'Dogs allowed',
+      'Available at night',
+    ]);
+  });
+
   test('parses waypoints and trackables', () {
     final details = parse(page);
 
