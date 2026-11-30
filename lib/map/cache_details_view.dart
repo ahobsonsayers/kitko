@@ -454,36 +454,42 @@ class _Facts extends StatelessWidget {
     final facts = <Widget>[
       if (details.difficulty != null)
         _Fact(
+          key: const ValueKey('fact-Difficulty'),
           icon: PhosphorIconsFill.gauge,
           label: 'Difficulty',
           value: details.difficulty!.toStringAsFixed(1),
         ),
       if (details.terrain != null)
         _Fact(
+          key: const ValueKey('fact-Terrain'),
           icon: PhosphorIconsFill.mountains,
           label: 'Terrain',
           value: details.terrain!.toStringAsFixed(1),
         ),
       if (details.size != null)
         _Fact(
+          key: const ValueKey('fact-Size'),
           icon: PhosphorIconsFill.cube,
           label: 'Size',
           value: details.size!,
         ),
       if (details.favoritePoints != null)
         _Fact(
+          key: const ValueKey('fact-Favourites'),
           icon: PhosphorIconsFill.heart,
           label: 'Favourites',
           value: '${details.favoritePoints}',
         ),
       if (details.owner != null)
         _Fact(
+          key: const ValueKey('fact-Owner'),
           icon: PhosphorIconsFill.user,
           label: 'Owner',
           value: details.owner!,
         ),
       if (details.placedDate != null)
         _Fact(
+          key: const ValueKey('fact-Placed'),
           icon: PhosphorIconsFill.calendarBlank,
           label: 'Placed',
           value: details.placedDate!,
@@ -492,7 +498,28 @@ class _Facts extends StatelessWidget {
     if (facts.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Wrap(spacing: 20, runSpacing: 12, children: facts),
+      child: Column(
+        children: [
+          for (var index = 0; index < facts.length; index += 2)
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: index + 2 < facts.length ? 12 : 0,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: facts[index]),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: index + 1 < facts.length
+                        ? facts[index + 1]
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -716,9 +743,9 @@ class _Waypoints extends StatelessWidget {
                 'one of these.',
           ),
         ),
-        for (final waypoint in waypoints)
+        for (final (index, waypoint) in waypoints.indexed)
           ListTile(
-            key: ValueKey('waypoint-${waypoint.name}'),
+            key: ValueKey('waypoint-$index-${waypoint.name}'),
             dense: true,
             leading: Icon(
               PhosphorIconsFill.mapPin,
@@ -779,9 +806,9 @@ class _Trackables extends StatelessWidget {
                 'are the ones currently in this cache.',
           ),
         ),
-        for (final trackable in trackables)
+        for (final (index, trackable) in trackables.indexed)
           ListTile(
-            key: ValueKey('trackable-${trackable.name}'),
+            key: ValueKey('trackable-$index-${trackable.name}'),
             dense: true,
             leading: Icon(
               PhosphorIconsFill.tag,
@@ -811,7 +838,12 @@ class _Trackables extends StatelessWidget {
 }
 
 class _Fact extends StatelessWidget {
-  const _Fact({required this.icon, required this.label, required this.value});
+  const _Fact({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
 
   final IconData icon;
   final String label;
@@ -829,7 +861,7 @@ class _Fact extends StatelessWidget {
           children: [
             Icon(icon, size: 16, color: theme.colorScheme.onSurfaceVariant),
             const SizedBox(width: 4),
-            Text(label, style: theme.textTheme.labelMedium),
+            Flexible(child: Text(label, style: theme.textTheme.labelMedium)),
           ],
         ),
         Text(value, style: theme.textTheme.bodyLarge),

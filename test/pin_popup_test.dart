@@ -186,7 +186,9 @@ void main() {
   }
 
   // The details rows exist only while the card is expanded.
-  bool isExpanded() => find.text('Code').evaluate().isNotEmpty;
+  // The header keeps its Collapse button while expanded; the body's rows are
+  // built even when scrolled out of view, so content presence is not the test.
+  bool isExpanded() => find.byTooltip('Collapse').evaluate().isNotEmpty;
   bool isOpen() => find.text(_cache.name).evaluate().isNotEmpty;
 
   testWidgets('a slow swipe to the top of the screen expands the card', (
@@ -365,7 +367,7 @@ void main() {
         textScaler: TextScaler.linear(scale),
       );
 
-      final peek = tester.getRect(find.byType(ListView));
+      final peek = tester.getRect(find.byType(CustomScrollView));
       final distance = tester.getRect(find.text('523 m'));
       final scroll = tester
           .state<ScrollableState>(find.byType(Scrollable))
@@ -398,6 +400,30 @@ void main() {
     expect(loader.pageCalls, 1);
   });
 
+  testWidgets('the handle and buttons stay while the details scroll', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(10));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Collapse'));
+    await tester.pumpAndSettle();
+
+    expect(isExpanded(), isFalse);
+    expect(
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .pixels,
+      0,
+      reason: 'the peek must show the type and distance again',
+    );
+  });
+
   testWidgets('facts are shown in words', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, loader: loader);
@@ -418,6 +444,41 @@ void main() {
     expect(find.byIcon(PhosphorIconsFill.gauge), findsOneWidget);
     expect(find.byIcon(PhosphorIconsFill.heart), findsOneWidget);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('facts form two equal columns at text scale $scale', (
+      tester,
+    ) async {
+      final loader = FakeDetailsLoader(
+        page: const CacheDetails(
+          geocode: 'GC9XKQ1',
+          difficulty: 2,
+          terrain: 3.5,
+          size: 'A very large container indeed',
+          favoritePoints: 1234,
+          owner: 'A Rather Long Owner Name That Will Not Fit In Half A Row',
+          placedDate: '05/03/2019',
+        ),
+      );
+      await pumpCard(
+        tester,
+        loader: loader,
+        textScaler: TextScaler.linear(scale),
+      );
+      await expand(tester);
+
+      Rect fact(String label) =>
+          tester.getRect(find.byKey(ValueKey('fact-$label')));
+
+      expect(fact('Difficulty').width, fact('Owner').width);
+      expect(fact('Terrain').top, fact('Difficulty').top);
+      expect(fact('Size').top, greaterThan(fact('Difficulty').top));
+      expect(fact('Favourites').top, fact('Size').top);
+      expect(fact('Owner').top, greaterThan(fact('Size').top));
+      expect(fact('Placed').top, fact('Owner').top);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a found cache says so under the title', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
@@ -673,11 +734,45 @@ void main() {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, loader: loader);
     await expand(tester);
-    await tapVisible(tester, find.byKey(const ValueKey('waypoint-Parking')));
+    await tapVisible(tester, find.byKey(const ValueKey('waypoint-0-Parking')));
 
     expect(calls, hasLength(1));
     expect((calls.single.arguments as Map)['text'], '51.451667, -2.586667');
     expect(find.text('Coordinates copied'), findsOneWidget);
+  });
+
+  testWidgets('waypoints and trackables with the same name do not collide', (
+    tester,
+  ) async {
+    const point = CacheWaypoint(
+      name: 'Parking',
+      coordinatesText: 'N 51° 27.100 W 002° 35.200',
+      lat: 51.451667,
+      lon: -2.586667,
+    );
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        waypoints: [point, point],
+        trackables: [
+          CacheTrackable(
+            name: 'Blue Bug',
+            url: 'https://www.geocaching.com/track/details.aspx?tracker=TB1ABC',
+          ),
+          CacheTrackable(
+            name: 'Blue Bug',
+            url: 'https://www.geocaching.com/track/details.aspx?tracker=TB1ABD',
+          ),
+        ],
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('waypoint-0-Parking')), findsOneWidget);
+    expect(find.byKey(const ValueKey('waypoint-1-Parking')), findsOneWidget);
+    expect(find.byKey(const ValueKey('trackable-0-Blue Bug')), findsOneWidget);
+    expect(find.byKey(const ValueKey('trackable-1-Blue Bug')), findsOneWidget);
   });
 
   testWidgets('waypoints explain themselves on request', (tester) async {
@@ -702,7 +797,10 @@ void main() {
       },
     );
     await expand(tester);
-    await tapVisible(tester, find.byKey(const ValueKey('trackable-Blue Bug')));
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('trackable-0-Blue Bug')),
+    );
 
     expect(
       opened.single.toString(),
@@ -750,7 +848,7 @@ void main() {
     await expand(tester);
 
     await scrollTo(tester, find.byKey(const ValueKey('photos')));
-    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('photo-0')));
     await tester.pumpAndSettle();
@@ -997,6 +1095,31 @@ void main() {
     await tapVisible(tester, find.byKey(const ValueKey('log-image-0-1')));
 
     expect(find.text('2 / 2'), findsOneWidget);
+  });
+
+  testWidgets('a fling on the expanded content keeps moving after lift', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(10));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    final content = find.byType(CustomScrollView);
+    await tester.drag(content, const Offset(0, -150));
+    await tester.pumpAndSettle();
+
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    final before = position.pixels;
+
+    await tester.fling(content, const Offset(0, -100), 2000);
+    await tester.pump();
+    final atLift = position.pixels;
+    await tester.pump(const Duration(milliseconds: 150));
+    final later = position.pixels;
+
+    expect(atLift, greaterThan(before));
+    expect(later, greaterThan(atLift), reason: 'the fling stopped at lift');
   });
 
   testWidgets('the type help explains the cache type', (tester) async {

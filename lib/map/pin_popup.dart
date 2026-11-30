@@ -83,6 +83,10 @@ class _PinPopupState extends State<PinPopup>
   double _dragMoved = 0;
   double _downY = 0;
 
+  /// The sheet's own scroll controller, so collapsing can return the body to
+  /// its top.
+  ScrollController? _scroll;
+
   @override
   void initState() {
     super.initState();
@@ -128,6 +132,9 @@ class _PinPopupState extends State<PinPopup>
   /// always means the details, however short.
   void _settle() {
     if (!_sheet.isAttached || _dragMoved < _dragSlop) return;
+    // At full height the list owns the gesture; animating the sheet here
+    // would stop the list's fling.
+    if (_sheet.size >= _maxSize - 1e-3) return;
     _sheet.animateTo(
       _restingStop(_sheet.size),
       duration: _slide,
@@ -147,44 +154,62 @@ class _PinPopupState extends State<PinPopup>
   }
 
   void _collapse() {
+    final scroll = _scroll;
+    if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
     _sheet.animateTo(_peek, duration: _slide, curve: Curves.easeOutCubic);
+  }
+
+  /// The height of the pinned header: the handle, the title row and its room.
+  double _headerHeight(BuildContext context, double width) {
+    final theme = Theme.of(context);
+    final titleStyle = theme.textTheme.titleLarge ?? const TextStyle();
+    // The title shares its row with two icon buttons and loses the row's
+    // padding.
+    final title = _textHeight(
+      context,
+      widget.cache.name,
+      titleStyle,
+      width - 116,
+      2,
+    );
+    // The title's top padding makes its row, unless the icon buttons are taller.
+    final row = title + 8 > 48 ? title + 8 : 48.0;
+    // Handle 16 and bottom room 8 sit outside the row.
+    return 24 + row;
   }
 
   /// The height of the peek's rows, measured with the font that will render
   /// them: a fixed height under-sizes the card as soon as text wraps.
   double _peekHeight(BuildContext context, double width) {
-    final theme = Theme.of(context);
-    final titleStyle = theme.textTheme.titleLarge ?? const TextStyle();
-    final bodyStyle = theme.textTheme.bodyMedium ?? const TextStyle();
-    final scaler = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
+    final bodyStyle =
+        Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
+    // The type row carries the glyph and its gap; the distance has the padding.
+    final type = _textHeight(
+      context,
+      widget.cache.typeName,
+      bodyStyle,
+      width - 56,
+    );
+    final distance = _textHeight(context, _distanceText, bodyStyle, width - 32);
+    return _headerHeight(context, width) + type + distance;
+  }
 
-    double textHeight(
-      String text,
-      TextStyle style,
-      double maxWidth, [
-      int? maxLines,
-    ]) {
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        maxLines: maxLines,
-        textDirection: direction,
-        textScaler: scaler,
-      )..layout(maxWidth: maxWidth);
-      final height = painter.height;
-      painter.dispose();
-      return height;
-    }
-
-    // The title shares its row with two icon buttons and loses the row's
-    // padding; the type row carries the glyph and its gap.
-    final title = textHeight(widget.cache.name, titleStyle, width - 116, 2);
-    final type = textHeight(widget.cache.typeName, bodyStyle, width - 56);
-    final distance = textHeight(_distanceText, bodyStyle, width - 32);
-    // The title's top padding makes its row, unless the icon buttons are taller.
-    final row = title + 8 > 48 ? title + 8 : 48;
-    // Handle 16 and bottom room 8 sit outside the rows.
-    return 24 + row + type + distance;
+  double _textHeight(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double maxWidth, [
+    int? maxLines,
+  ]) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: maxLines,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: maxWidth);
+    final height = painter.height;
+    painter.dispose();
+    return height;
   }
 
   @override
@@ -235,6 +260,7 @@ class _PinPopupState extends State<PinPopup>
   Widget _buildSheet(BuildContext context, ScrollController scrollController) {
     final theme = Theme.of(context);
     final typeStyle = pinStyleFor(widget.cache.typeId);
+    _scroll = scrollController;
     return Material(
       elevation: 8,
       color: theme.colorScheme.surface,
@@ -244,98 +270,143 @@ class _PinPopupState extends State<PinPopup>
         top: false,
         child: ValueListenableBuilder<bool>(
           valueListenable: _expanded,
-          builder: (context, expanded, _) => ListView(
+          builder: (context, expanded, _) => CustomScrollView(
             controller: scrollController,
-            padding: EdgeInsets.zero,
-            children: [
-              const _DragHandle(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          widget.cache.name,
-                          style: theme.textTheme.titleLarge,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+            slivers: [
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _PinnedHeader(
+                  extent: _headerHeight(
+                    context,
+                    MediaQuery.sizeOf(context).width,
+                  ),
+                  child: Column(
+                    children: [
+                      const _DragHandle(),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  widget.cache.name,
+                                  style: theme.textTheme.titleLarge,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: expanded ? _collapse : _expand,
+                              tooltip: expanded ? 'Collapse' : 'Expand',
+                              icon: Icon(
+                                expanded
+                                    ? Icons.keyboard_arrow_down
+                                    : Icons.keyboard_arrow_up,
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: widget.onClose,
+                              tooltip: 'Close',
+                              icon: const Icon(Icons.close),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    IconButton(
-                      onPressed: expanded ? _collapse : _expand,
-                      tooltip: expanded ? 'Collapse' : 'Expand',
-                      icon: Icon(
-                        expanded
-                            ? Icons.keyboard_arrow_down
-                            : Icons.keyboard_arrow_up,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: widget.onClose,
-                      tooltip: 'Close',
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                    ],
+                  ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+              SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            CacheGlyph(
-                              style: typeStyle,
-                              size: 18,
-                              color: typeStyle.color,
-                            ),
-                            if (widget.cache.userFound ||
-                                widget.cache.userDidNotFind)
-                              Positioned(
-                                right: -2,
-                                top: -2,
-                                child: StatusFace(
-                                  found: widget.cache.userFound,
-                                  glyphSize: 18,
-                                  semanticLabel: widget.cache.userFound
-                                      ? 'Found'
-                                      : 'Did not find',
-                                ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  CacheGlyph(
+                                    style: typeStyle,
+                                    size: 18,
+                                    color: typeStyle.color,
+                                  ),
+                                  if (widget.cache.userFound ||
+                                      widget.cache.userDidNotFind)
+                                    Positioned(
+                                      right: -2,
+                                      top: -2,
+                                      child: StatusFace(
+                                        found: widget.cache.userFound,
+                                        glyphSize: 18,
+                                        semanticLabel: widget.cache.userFound
+                                            ? 'Found'
+                                            : 'Did not find',
+                                      ),
+                                    ),
+                                ],
                               ),
-                          ],
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(child: Text(widget.cache.typeName)),
-                      ],
+                              const SizedBox(width: 6),
+                              Flexible(child: Text(widget.cache.typeName)),
+                            ],
+                          ),
+                          Text(_distanceText),
+                        ],
+                      ),
                     ),
-                    Text(_distanceText),
+                    if (_detailsStarted) ...[
+                      const Divider(height: 24),
+                      CacheDetailsView(
+                        key: ValueKey('details-${widget.cache.geocode}'),
+                        cache: widget.cache,
+                        loader: widget.loader,
+                        onSessionExpired: widget.onSessionExpired ?? () {},
+                        openUrl: widget.openUrl ?? _openExternal,
+                      ),
+                    ],
                   ],
                 ),
               ),
-              if (_detailsStarted) ...[
-                const Divider(height: 24),
-                CacheDetailsView(
-                  key: ValueKey('details-${widget.cache.geocode}'),
-                  cache: widget.cache,
-                  loader: widget.loader,
-                  onSessionExpired: widget.onSessionExpired ?? () {},
-                  openUrl: widget.openUrl ?? _openExternal,
-                ),
-              ],
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// The pinned card header: the drag handle and the title's buttons stay at the
+/// top while the body scrolls under them.
+class _PinnedHeader extends SliverPersistentHeaderDelegate {
+  _PinnedHeader({required this.extent, required this.child});
+
+  final double extent;
+  final Widget child;
+
+  @override
+  double get minExtent => extent;
+
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => ColoredBox(color: Theme.of(context).colorScheme.surface, child: child);
+
+  @override
+  bool shouldRebuild(covariant _PinnedHeader oldDelegate) => true;
 }
 
 class _DragHandle extends StatelessWidget {
