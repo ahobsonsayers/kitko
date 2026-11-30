@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/cache.dart';
@@ -53,6 +54,10 @@ class _SearchScreenState extends State<SearchScreen> {
   List<String> _notices = const [];
   bool _loading = false;
   bool _searched = false;
+
+  /// The term the results describe, not what the field holds now: typing
+  /// afterwards must not change a line about the last search.
+  String _lastQuery = '';
   int _seq = 0;
 
   @override
@@ -72,8 +77,8 @@ class _SearchScreenState extends State<SearchScreen> {
 
   String get _query => _controller.text.trim();
 
-  String get _hint {
-    if (_query.isEmpty) return 'Place, GC code (cache) or TB code (trackable)';
+  String? get _hint {
+    if (_query.isEmpty) return null;
     final upper = _query.toUpperCase();
     if (upper.startsWith('GC')) return 'GC code';
     if (upper.startsWith('TB')) return 'Trackable code';
@@ -94,6 +99,7 @@ class _SearchScreenState extends State<SearchScreen> {
     setState(() {
       _loading = true;
       _searched = true;
+      _lastQuery = query;
       _clearResults();
     });
 
@@ -188,6 +194,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final hint = _hint;
     return Scaffold(
       appBar: AppBar(title: const Text('Search')),
       body: Column(
@@ -200,8 +207,8 @@ class _SearchScreenState extends State<SearchScreen> {
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 hintText: 'Place, GC or TB code',
-                helperText: _hint,
-                helperMaxLines: 2,
+                helperText: hint,
+                helperMaxLines: hint == null ? null : 2,
                 prefixIcon: Icon(
                   isGcCode(_query)
                       ? Icons.tag
@@ -229,12 +236,13 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _buildBody(ThemeData theme) {
     if (!_searched) {
-      return Center(
-        child: Text(
-          'Place, GC code (cache) or TB code (trackable)',
-          style: theme.textTheme.bodyLarge,
-          textAlign: TextAlign.center,
-        ),
+      return const _EmptySearch(
+        icon: PhosphorIconsFill.magnifyingGlass,
+        title: 'Search geocaching.com',
+        lines: [
+          'A place, a cache code (GC…) or a trackable code (TB…).',
+          'Results open on the map.',
+        ],
       );
     }
 
@@ -242,8 +250,10 @@ class _SearchScreenState extends State<SearchScreen> {
         _caches.isNotEmpty || _trackables.isNotEmpty || _places.isNotEmpty;
     if (!hasSections && _notices.isEmpty) {
       if (_loading) return const SizedBox.shrink();
-      return Center(
-        child: Text('No results', style: theme.textTheme.bodyLarge),
+      return _EmptySearch(
+        icon: PhosphorIconsFill.magnifyingGlass,
+        title: 'No results',
+        lines: ['Nothing matched “$_lastQuery”. Try a place name or a code.'],
       );
     }
 
@@ -288,7 +298,7 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          FilledButton(onPressed: _submit, child: const Text('Retry')),
+          TextButton(onPressed: _submit, child: const Text('Retry')),
         ],
       ),
     );
@@ -297,7 +307,12 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _sectionHeader(ThemeData theme, String title) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Text(title, style: theme.textTheme.titleSmall),
+      child: Text(
+        title,
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 
@@ -308,29 +323,67 @@ class _SearchScreenState extends State<SearchScreen> {
       trackable.owner,
       trackable.lastSeen,
     ].whereType<String>().join(' · ');
-    return Card(
+    return ListTile(
       key: ValueKey('search-trackable-${trackable.code}'),
-      child: ListTile(
-        leading: const Icon(Icons.travel_explore),
-        title: Text(
-          trackable.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(facts, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: const Icon(Icons.open_in_new),
-        onTap: () => _openTrackable(trackable),
-      ),
+      leading: const Icon(PhosphorIconsFill.tag),
+      title: Text(trackable.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(facts, maxLines: 2, overflow: TextOverflow.ellipsis),
+      trailing: const Icon(Icons.open_in_new),
+      onTap: () => _openTrackable(trackable),
     );
   }
 
   Widget _buildPlace(Place place) {
     return ListTile(
       key: ValueKey('search-place-${place.lat},${place.lon}'),
-      leading: const Icon(Icons.place_outlined),
+      leading: const Icon(PhosphorIconsFill.mapPin),
       title: Text(place.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(place.label, maxLines: 1, overflow: TextOverflow.ellipsis),
       onTap: () => widget.onShowPlace(place),
+    );
+  }
+}
+
+/// The search screen's empty state: what to search for, and where it goes.
+class _EmptySearch extends StatelessWidget {
+  const _EmptySearch({
+    required this.icon,
+    required this.title,
+    required this.lines,
+  });
+
+  final IconData icon;
+  final String title;
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 40, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: theme.textTheme.bodyLarge,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 4),
+            for (final line in lines)
+              Text(
+                line,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

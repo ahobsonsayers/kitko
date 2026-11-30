@@ -126,21 +126,22 @@ void main() {
     expect(find.text('Trackable code'), findsOneWidget);
   });
 
-  testWidgets('the empty search names what it can find', (tester) async {
+  testWidgets('the empty search teaches once', (tester) async {
     await pump(tester);
 
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.decoration?.hintText, 'Place, GC or TB code');
-    expect(
-      field.decoration?.helperText,
-      'Place, GC code (cache) or TB code (trackable)',
-    );
-    expect(field.decoration?.helperMaxLines, 2);
+    expect(field.decoration?.helperText, isNull);
     expect(find.text('Place, GC or TB code'), findsOneWidget);
-    // Helper plus empty-state body.
+    expect(find.text('Search geocaching.com'), findsOneWidget);
+    expect(
+      find.text('A place, a cache code (GC…) or a trackable code (TB…).'),
+      findsOneWidget,
+    );
+    expect(find.text('Results open on the map.'), findsOneWidget);
     expect(
       find.text('Place, GC code (cache) or TB code (trackable)'),
-      findsNWidgets(2),
+      findsNothing,
     );
   });
 
@@ -174,6 +175,11 @@ void main() {
     );
     final row = find.widgetWithText(ListTile, 'Bristol');
     expect(row, findsOneWidget);
+    expect(
+      find.descendant(of: row, matching: find.byIcon(PhosphorIconsFill.mapPin)),
+      findsOneWidget,
+      reason: 'a place is content: Phosphor, like the cache glyphs',
+    );
 
     await tester.tap(row);
     expect(shownPlace!.lat, 51.4538022);
@@ -236,6 +242,17 @@ void main() {
 
     expect(find.text('Test Bug'), findsOneWidget);
     expect(find.textContaining('OwnerName'), findsOneWidget);
+    final row = find.byKey(const ValueKey('search-trackable-TB7VEQH'));
+    expect(
+      tester.widget(row),
+      isA<ListTile>(),
+      reason: 'trackables use the same row as caches and places',
+    );
+    expect(
+      find.descendant(of: row, matching: find.byIcon(PhosphorIconsFill.tag)),
+      findsOneWidget,
+      reason: 'content icons are Phosphor, like the cache glyphs',
+    );
 
     await tester.tap(find.byKey(const ValueKey('search-trackable-TB7VEQH')));
     await tester.pump();
@@ -285,14 +302,36 @@ void main() {
 
     expect(find.text('Riverside Walk'), findsOneWidget);
     expect(find.textContaining('place search failed'), findsOneWidget);
+    expect(
+      find.byType(FilledButton),
+      findsNothing,
+      reason: 'a Retry inside a row is a text button, like every other row',
+    );
   });
 
-  testWidgets('no results says so', (tester) async {
+  testWidgets('no results says so, and what to change', (tester) async {
     await pump(tester);
 
     await searchFor(tester, 'zzz');
 
     expect(find.text('No results'), findsOneWidget);
+    expect(find.textContaining('Nothing matched'), findsOneWidget);
+  });
+
+  testWidgets('the no-results line names the term that was searched', (
+    tester,
+  ) async {
+    await pump(tester);
+
+    await searchFor(tester, 'zzz');
+    expect(find.textContaining('“zzz”'), findsOneWidget);
+
+    // Typing does not search: the line must keep describing the last search.
+    await tester.enterText(find.byType(TextField), 'London');
+    await tester.pump();
+
+    expect(find.textContaining('“zzz”'), findsOneWidget);
+    expect(find.textContaining('“London”'), findsNothing);
   });
 
   testWidgets('an expired session reports back', (tester) async {
