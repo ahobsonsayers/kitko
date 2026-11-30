@@ -5,7 +5,9 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
+import 'package:geocache/auth/welcome_screen.dart';
 import 'package:geocache/main.dart';
+import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
@@ -211,6 +213,37 @@ void main() {
     final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
     expect(map.options.initialCenter, const LatLng(48.86, 2.35));
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('the scheme is seeded from the map green, not Flutter violet', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      GeocacheApp(sessionGateway: InMemorySecureStorage()),
+    );
+    await tester.pump();
+
+    final theme = Theme.of(tester.element(find.byType(WelcomeScreen)))
+        .colorScheme;
+    expect(theme.primary, isNot(const Color(0xFF6750A4)));
+    expect(
+      theme.primary,
+      ColorScheme.fromSeed(seedColor: const Color(0xFF388E3C)).primary,
+    );
+  });
+
+  testWidgets('the welcome hero is the app pin and the joke stays', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      GeocacheApp(sessionGateway: InMemorySecureStorage()),
+    );
+    await tester.pump();
+
+    expect(find.byType(PinMark), findsOneWidget);
+    expect(find.byIcon(Icons.travel_explore), findsNothing);
+    expect(find.text('Gotta\u2019 Cache \u2019em All!'), findsOneWidget);
+    expect(find.text('Geocache'), findsOneWidget);
   });
 }
 

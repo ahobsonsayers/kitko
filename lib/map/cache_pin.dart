@@ -117,6 +117,33 @@ class StatusFace extends StatelessWidget {
   }
 }
 
+/// The app's mark: the pin silhouette, drawn large from the same shape.
+class PinMark extends StatelessWidget {
+  const PinMark({super.key});
+
+  static const height = 112.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: height * CachePin._width / CachePin._height,
+      height: height,
+      child: FittedBox(
+        child: SizedBox(
+          width: CachePin._width,
+          height: CachePin._height,
+          child: CustomPaint(
+            painter: _PinPainter(
+              color: Theme.of(context).colorScheme.primary,
+              selected: false,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The glyph a pin or the detail card draws for a cache type.
 class CacheGlyph extends StatelessWidget {
   const CacheGlyph({

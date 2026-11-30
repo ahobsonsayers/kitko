@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../map/cache_pin.dart';
 import 'session_store.dart';
 
 typedef LoginBuilder = Widget Function(
@@ -29,7 +30,7 @@ class WelcomeScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.travel_explore, size: 96),
+            const PinMark(),
             const SizedBox(height: 24),
             Transform.rotate(
               angle: -0.08,

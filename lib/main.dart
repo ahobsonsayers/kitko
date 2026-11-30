@@ -39,6 +39,11 @@ class GeocacheApp extends StatefulWidget {
 }
 
 class _GeocacheAppState extends State<GeocacheApp> {
+  /// The app's own green: the Traditional-cache pin, seeded into Material so
+  /// primary actions and selection follow the map instead of a framework
+  /// default.
+  static const brandSeed = Color(0xFF388E3C);
+
   late final SessionStore _session;
   late final GeocachingClient _client;
   MapView? _initialView;
@@ -99,6 +104,7 @@ class _GeocacheAppState extends State<GeocacheApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'geocache',
+      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: brandSeed)),
       home: FutureBuilder<bool>(
         future: _hasSession,
         // A stored session decides the first screen; while unread, neither.
