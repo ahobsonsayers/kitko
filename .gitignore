@@ -1,3 +1,8 @@
+# -----------------------------------------------------------------
+# Flutter gitignore
+# https://github.com/flutter/flutter/blob/master/.gitignore
+# -----------------------------------------------------------------
+
 # Miscellaneous
 *.class
 
@@ -278,19 +283,15 @@ tags
 # Persistent undo
 [._]*.un~
 
-# Repo ignore
-
-# IDE workspace state (personal, all of it)
+# Ignore certain directories
+.agents/
 .idea/
-
-# Local working area — never committed
+.impeccable/
+.opencode/
+.superpowers/
+docs/
 scratch/
 
-# Local design/planning docs — never committed
-docs/
-
-# Local environment (never committed)
+# Ignore certain files
 .env*
-
-# Agent plan workspace
-.superpowers/
+skills-lock.json

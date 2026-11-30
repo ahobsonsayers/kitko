@@ -38,7 +38,7 @@ class Cache {
   final double lon;
 
   /// Whether any find log exists. This wins over [userDidNotFind], matching
-  /// the site's search result and map marker rule.
+  /// the order the site's own marker uses.
   final bool userFound;
 
   /// Whether a Did Not Find log exists.
@@ -78,7 +78,7 @@ class Cache {
   }
 
   /// Groundspeak public waypoint-type ids → display name and a one-line
-  /// summary in our own words, from the site's cache-type guide.
+  /// summary in our own words, from the site's own cache-type descriptions.
   static const types = <int, ({String name, String description})>{
     2: (
       name: 'Traditional Cache',

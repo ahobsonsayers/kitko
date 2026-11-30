@@ -32,4 +32,3 @@ tasks:
     desc: Build debug APK, split per ABI (one small APK per device architecture)
     cmds:
       - flutter build apk --debug --split-per-abi
-

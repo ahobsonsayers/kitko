@@ -640,8 +640,8 @@ class GeocachingClient implements CacheDetailsLoader {
 
   /// Resolves a GC code to a cache from its cache page.
   ///
-  /// The JSON search is a keyword search, so it is not tried: the page is the
-  /// only place that resolves a code from the site's response.
+  /// The JSON search is a keyword search, so it is not tried: the cache page
+  /// is the only place that resolves a code exactly.
   Future<Cache> lookupCode(String code) async {
     final normalized = code.trim().toUpperCase();
     if (!isGcCode(normalized)) {

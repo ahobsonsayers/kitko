@@ -17,9 +17,12 @@ Agent rules for this repo. Binding on every session working in it.
 
 ## Working area
 
-- `scratch/` (gitignored) is a working area for tests and playing — **nothing in it is committed**.
-- **`.env` is never read by an agent.**
-
+- `scratch/` (gitignored) is a local working area for tests and experiments —
+  **nothing in it is committed**.
+- **Everything in this repo is written for it.** No code, config or assets from
+  elsewhere may be copied in; read, model, and write our own.
+- **`.env` is never read by an agent.** It holds local credentials; source it
+  in scripts, never open or print it.
 
 ## Testing
 
@@ -43,7 +46,7 @@ A review in this repo runs under the `review-code` skill. Its rules bind here:
 - **Nits are listed once**, in the final message. They never trigger a round.
 - **Decisions here are settled.** The rulings below and the ones in the plan ledger are not re-raised by a reviewer.
 
-The ledger for this milestone is `.superpowers/sdd/2026-11-02-geocache-map-mvp/progress.md`. It records what was already ruled on, including the `.gitignore` and the working area. Read it before reviewing.
+The ledger for this milestone is `.superpowers/sdd/2026-11-02-geocache-map-mvp/progress.md`. It records what was already ruled on, including the `.gitignore` and the working-area rulings. Read it before reviewing.
 
 ## Task commands
 
