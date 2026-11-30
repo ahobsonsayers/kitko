@@ -154,7 +154,16 @@ void main() {
   }
 
   Future<void> expand(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('Expand'));
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, -400),
+      2500,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> collapse(WidgetTester tester) async {
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 500));
     await tester.pumpAndSettle();
   }
 
@@ -185,10 +194,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  // The details rows exist only while the card is expanded.
-  // The header keeps its Collapse button while expanded; the body's rows are
-  // built even when scrolled out of view, so content presence is not the test.
-  bool isExpanded() => find.byTooltip('Collapse').evaluate().isNotEmpty;
+  // The details rows exist only while the card is expanded. The sheet's own
+  // extent says where it came to rest; content presence is not the test,
+  // because the body's rows are built even when scrolled out of view.
+  bool isExpanded() => extents.isNotEmpty && extents.last > 0.5;
   bool isOpen() => find.text(_cache.name).evaluate().isNotEmpty;
 
   testWidgets('a slow swipe to the top of the screen expands the card', (
@@ -278,32 +287,35 @@ void main() {
     expect(closed, isTrue);
   });
 
-  testWidgets('the header button expands and collapses the card', (
-    tester,
-  ) async {
+  testWidgets('the header carries close and no expand button', (tester) async {
     await pumpCard(tester);
 
-    await tester.tap(find.byTooltip('Expand'));
-    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close'), findsOneWidget);
+    expect(find.byTooltip('Expand'), findsNothing);
+    expect(find.byTooltip('Collapse'), findsNothing);
+  });
 
+  testWidgets('a drag expands and collapses the card', (tester) async {
+    await pumpCard(tester);
+
+    await expand(tester);
     expect(isExpanded(), isTrue);
 
-    await tester.tap(find.byTooltip('Collapse'));
-    await tester.pumpAndSettle();
-
+    await collapse(tester);
     expect(isExpanded(), isFalse);
     expect(isOpen(), isTrue);
   });
 
-  testWidgets('collapsing while the card expands does not push it back up', (
-    tester,
-  ) async {
+  testWidgets('a downward drag stops the card rising', (tester) async {
     await pumpCard(tester);
 
-    await tester.tap(find.byTooltip('Expand'));
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, -400),
+      3000,
+    );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.tap(find.byTooltip('Collapse'));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 400));
     final before = extents.length;
     await tester.pumpAndSettle();
 
@@ -378,6 +390,20 @@ void main() {
     });
   }
 
+  testWidgets('the peek reads title, type, then a quiet distance', (
+    tester,
+  ) async {
+    await pumpCard(tester);
+
+    final distance = tester.widget<Text>(find.text('523 m'));
+    final scheme = Theme.of(tester.element(find.text('523 m'))).colorScheme;
+    expect(distance.style?.color, scheme.onSurfaceVariant);
+    expect(
+      tester.getTopLeft(find.text('523 m')).dy,
+      greaterThan(tester.getTopLeft(find.text('Traditional Cache')).dy),
+    );
+  });
+
   testWidgets('the peek never loads details', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, loader: loader);
@@ -393,14 +419,13 @@ void main() {
     await expand(tester);
     expect(loader.pageCalls, 1);
 
-    await tester.tap(find.byTooltip('Collapse'));
-    await tester.pumpAndSettle();
+    await collapse(tester);
     await expand(tester);
 
     expect(loader.pageCalls, 1);
   });
 
-  testWidgets('the handle and buttons stay while the details scroll', (
+  testWidgets('the handle and close stay while the details scroll', (
     tester,
   ) async {
     final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(10));
@@ -410,8 +435,14 @@ void main() {
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Collapse'));
+    // The header stays pinned over the scrolled body.
+    expect(find.byTooltip('Close'), findsOneWidget);
+    expect(find.text(_cache.name), findsOneWidget);
+
+    // A scrolled list owns the drag, so the card is collapsed from its top.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 800));
     await tester.pumpAndSettle();
+    await collapse(tester);
 
     expect(isExpanded(), isFalse);
     expect(
@@ -518,6 +549,14 @@ void main() {
                     .decoration
                 as BoxDecoration)
             .color!;
+    expect(
+      fill,
+      Color.alphaBlend(
+        foundFaceColor.withValues(alpha: 0.12),
+        Theme.of(tester.element(marker)).colorScheme.surface,
+      ),
+      reason: 'a 12% tint over the surface, the same weight as the DNF chip',
+    );
     expect(fill.g, greaterThan(fill.r), reason: 'the chip fill is green');
   });
 
@@ -535,7 +574,13 @@ void main() {
       find.descendant(of: marker, matching: find.byType(Container)).first,
     );
     final scheme = Theme.of(tester.element(marker)).colorScheme;
-    expect((chip.decoration as BoxDecoration).color, scheme.errorContainer);
+    final fill = (chip.decoration as BoxDecoration).color!;
+    // The same weight as the found chip: a 12% tint over the surface.
+    expect(
+      fill,
+      Color.alphaBlend(dnfFaceColor.withValues(alpha: 0.12), scheme.surface),
+    );
+    expect(fill.r, greaterThan(fill.g), reason: 'the chip fill is red');
     expect(
       tester
           .widget<Icon>(

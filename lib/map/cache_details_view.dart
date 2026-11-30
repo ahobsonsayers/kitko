@@ -359,16 +359,18 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
 
   Widget _markers(CacheDetails? page) {
     final theme = Theme.of(context);
+    // One weight for every logged-state marker: a 12% tint of its own colour.
+    Color tint(Color color) => Color.alphaBlend(
+      color.withValues(alpha: 0.12),
+      theme.colorScheme.surface,
+    );
     final markers = <Widget>[
       if (widget.cache.userFound)
         _Marker(
           key: const ValueKey('found-marker'),
           icon: PhosphorIconsFill.smiley,
           label: 'You found this',
-          background: Color.alphaBlend(
-            foundFaceColor.withValues(alpha: 0.12),
-            theme.colorScheme.surface,
-          ),
+          background: tint(foundFaceColor),
           foreground: foundChipTextColor,
         ),
       if (widget.cache.userDidNotFind && !widget.cache.userFound)
@@ -376,7 +378,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           key: const ValueKey('dnf-marker'),
           icon: PhosphorIconsFill.smileySad,
           label: 'You did not find this',
-          background: theme.colorScheme.errorContainer,
+          background: tint(dnfFaceColor),
           foreground: theme.colorScheme.onErrorContainer,
         ),
       if (page != null && page.disabled)
@@ -384,7 +386,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           key: const ValueKey('disabled-marker'),
           icon: PhosphorIconsFill.warning,
           label: 'Temporarily disabled',
-          background: theme.colorScheme.errorContainer,
+          background: tint(theme.colorScheme.error),
           foreground: theme.colorScheme.onErrorContainer,
         ),
       if (page != null && page.archived)

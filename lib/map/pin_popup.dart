@@ -66,7 +66,6 @@ class _PinPopupState extends State<PinPopup>
   /// Built only when expanded: at the peek the rows would be off-screen but
   /// still in the tree. A notifier, not setState, because rebuilding the sheet
   /// replaces its extent and leaves a running animation that cannot be cancelled.
-  final ValueNotifier<bool> _expanded = ValueNotifier(false);
 
   double _peek = 0.2;
 
@@ -83,10 +82,6 @@ class _PinPopupState extends State<PinPopup>
   double _dragMoved = 0;
   double _downY = 0;
 
-  /// The sheet's own scroll controller, so collapsing can return the body to
-  /// its top.
-  ScrollController? _scroll;
-
   @override
   void initState() {
     super.initState();
@@ -98,7 +93,6 @@ class _PinPopupState extends State<PinPopup>
 
   @override
   void dispose() {
-    _expanded.dispose();
     _entranceCurve.dispose();
     _entrance.dispose();
     _sheet.dispose();
@@ -123,8 +117,15 @@ class _PinPopupState extends State<PinPopup>
     final expanded =
         notification.extent >
         (notification.minExtent + notification.maxExtent) / 2;
-    if (expanded && !_detailsStarted) _detailsStarted = true;
-    if (expanded != _expanded.value) _expanded.value = expanded;
+    // The first expansion is what makes the body build; the notification fires
+    // mid-drag, so the rebuild is deferred rather than set during layout.
+    if (expanded && !_detailsStarted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_detailsStarted) {
+          setState(() => _detailsStarted = true);
+        }
+      });
+    }
     return false;
   }
 
@@ -149,27 +150,17 @@ class _PinPopupState extends State<PinPopup>
     return 0;
   }
 
-  void _expand() {
-    _sheet.animateTo(_maxSize, duration: _slide, curve: Curves.easeOutCubic);
-  }
-
-  void _collapse() {
-    final scroll = _scroll;
-    if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
-    _sheet.animateTo(_peek, duration: _slide, curve: Curves.easeOutCubic);
-  }
-
   /// The height of the pinned header: the handle, the title row and its room.
   double _headerHeight(BuildContext context, double width) {
     final theme = Theme.of(context);
     final titleStyle = theme.textTheme.titleLarge ?? const TextStyle();
-    // The title shares its row with two icon buttons and loses the row's
+    // The title shares its row with the close button and loses the row's
     // padding.
     final title = _textHeight(
       context,
       widget.cache.name,
       titleStyle,
-      width - 116,
+      width - 68,
       2,
     );
     // The title's top padding makes its row, unless the icon buttons are taller.
@@ -191,7 +182,8 @@ class _PinPopupState extends State<PinPopup>
       width - 56,
     );
     final distance = _textHeight(context, _distanceText, bodyStyle, width - 32);
-    return _headerHeight(context, width) + type + distance;
+    // 2 dp between type and distance, 12 dp under the distance.
+    return _headerHeight(context, width) + type + 2 + distance + 12;
   }
 
   double _textHeight(
@@ -260,7 +252,6 @@ class _PinPopupState extends State<PinPopup>
   Widget _buildSheet(BuildContext context, ScrollController scrollController) {
     final theme = Theme.of(context);
     final typeStyle = pinStyleFor(widget.cache.typeId);
-    _scroll = scrollController;
     return Material(
       elevation: 8,
       color: theme.colorScheme.surface,
@@ -268,116 +259,110 @@ class _PinPopupState extends State<PinPopup>
       clipBehavior: Clip.antiAlias,
       child: SafeArea(
         top: false,
-        child: ValueListenableBuilder<bool>(
-          valueListenable: _expanded,
-          builder: (context, expanded, _) => CustomScrollView(
-            controller: scrollController,
-            slivers: [
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _PinnedHeader(
-                  extent: _headerHeight(
-                    context,
-                    MediaQuery.sizeOf(context).width,
-                  ),
-                  child: Column(
-                    children: [
-                      const _DragHandle(),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 8),
-                                child: Text(
-                                  widget.cache.name,
-                                  style: theme.textTheme.titleLarge,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: expanded ? _collapse : _expand,
-                              tooltip: expanded ? 'Collapse' : 'Expand',
-                              icon: Icon(
-                                expanded
-                                    ? Icons.keyboard_arrow_down
-                                    : Icons.keyboard_arrow_up,
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: widget.onClose,
-                              tooltip: 'Close',
-                              icon: const Icon(Icons.close),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
+        child: CustomScrollView(
+          controller: scrollController,
+          slivers: [
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _PinnedHeader(
+                extent: _headerHeight(
+                  context,
+                  MediaQuery.sizeOf(context).width,
                 ),
-              ),
-              SliverToBoxAdapter(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const _DragHandle(),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+                      child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  CacheGlyph(
-                                    style: typeStyle,
-                                    size: 18,
-                                    color: typeStyle.color,
-                                  ),
-                                  if (widget.cache.userFound ||
-                                      widget.cache.userDidNotFind)
-                                    Positioned(
-                                      right: -2,
-                                      top: -2,
-                                      child: StatusFace(
-                                        found: widget.cache.userFound,
-                                        glyphSize: 18,
-                                        semanticLabel: widget.cache.userFound
-                                            ? 'Found'
-                                            : 'Did not find',
-                                      ),
-                                    ),
-                                ],
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                widget.cache.name,
+                                style: theme.textTheme.titleLarge,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(width: 6),
-                              Flexible(child: Text(widget.cache.typeName)),
-                            ],
+                            ),
                           ),
-                          Text(_distanceText),
+                          IconButton(
+                            onPressed: widget.onClose,
+                            tooltip: 'Close',
+                            icon: const Icon(Icons.close),
+                          ),
                         ],
                       ),
                     ),
-                    if (_detailsStarted) ...[
-                      const Divider(height: 24),
-                      CacheDetailsView(
-                        key: ValueKey('details-${widget.cache.geocode}'),
-                        cache: widget.cache,
-                        loader: widget.loader,
-                        onSessionExpired: widget.onSessionExpired ?? () {},
-                        openUrl: widget.openUrl ?? _openExternal,
-                      ),
-                    ],
+                    const SizedBox(height: 8),
                   ],
                 ),
               ),
-            ],
-          ),
+            ),
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                CacheGlyph(
+                                  style: typeStyle,
+                                  size: 18,
+                                  color: typeStyle.color,
+                                ),
+                                if (widget.cache.userFound ||
+                                    widget.cache.userDidNotFind)
+                                  Positioned(
+                                    right: -2,
+                                    top: -2,
+                                    child: StatusFace(
+                                      found: widget.cache.userFound,
+                                      glyphSize: 18,
+                                      semanticLabel: widget.cache.userFound
+                                          ? 'Found'
+                                          : 'Did not find',
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(child: Text(widget.cache.typeName)),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _distanceText,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_detailsStarted) ...[
+                    const Divider(height: 24),
+                    CacheDetailsView(
+                      key: ValueKey('details-${widget.cache.geocode}'),
+                      cache: widget.cache,
+                      loader: widget.loader,
+                      onSessionExpired: widget.onSessionExpired ?? () {},
+                      openUrl: widget.openUrl ?? _openExternal,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

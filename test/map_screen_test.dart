@@ -804,7 +804,7 @@ void main() {
     expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsNothing);
   });
 
-  testWidgets('the expand button shows the code and coordinates', (
+  testWidgets('expanding the card shows the code and coordinates', (
     tester,
   ) async {
     await pumpScreen(
@@ -814,7 +814,7 @@ void main() {
     );
     await openFirstPin(tester);
 
-    await tester.tap(find.byTooltip('Expand'));
+    await tester.drag(find.text('Riverside Walk'), const Offset(0, -400));
     await tester.pumpAndSettle();
 
     expect(find.text('Type'), findsOneWidget);
@@ -828,8 +828,9 @@ void main() {
     expect(find.text('GC9XKQ1'), findsOneWidget);
     expect(find.text('Coordinates'), findsOneWidget);
     expect(find.text('51.45451, -2.58791'), findsOneWidget);
+    expect(find.byTooltip('Close'), findsOneWidget);
     expect(find.byTooltip('Expand'), findsNothing);
-    expect(find.byTooltip('Collapse'), findsOneWidget);
+    expect(find.byTooltip('Collapse'), findsNothing);
   });
 
   testWidgets('expanding a pin card requests its cache page', (tester) async {
@@ -847,7 +848,7 @@ void main() {
     await pumpScreen(tester, client: client, onSessionExpired: () {});
     await openFirstPin(tester);
 
-    await tester.tap(find.byTooltip('Expand'));
+    await tester.drag(find.text('Riverside Walk'), const Offset(0, -400));
     await tester.pumpAndSettle();
 
     final pageRequest = requests.singleWhere(
