@@ -3,15 +3,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/account/settings_screen.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/auth/welcome_screen.dart';
 import 'package:geocache/main.dart';
+import 'package:geocache/main.dart' as app;
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/map_screen.dart';
+import 'package:geocache/theme/theme_store.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_view_store.dart';
 import 'support/in_memory_secure_storage.dart';
@@ -19,6 +23,8 @@ import 'support/mock_client.dart';
 import 'support/tile_provider.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('app boots to the map and renders pins for a stored session', (
     tester,
   ) async {
@@ -245,6 +251,144 @@ void main() {
     expect(find.text('Gotta\u2019 Cache \u2019em All!'), findsOneWidget);
     expect(find.text('Geocache'), findsOneWidget);
   });
+
+  testWidgets('a stored dark theme boots dark', (tester) async {
+    await tester.pumpWidget(
+      GeocacheApp(
+        sessionGateway: InMemorySecureStorage(),
+        initialThemeMode: ThemeMode.dark,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      Theme.of(tester.element(find.byType(WelcomeScreen))).brightness,
+      Brightness.dark,
+    );
+  });
+
+  testWidgets('with nothing stored the app follows the system', (tester) async {
+    await tester.pumpWidget(
+      GeocacheApp(
+        sessionGateway: InMemorySecureStorage(),
+        initialThemeMode: ThemeMode.system,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.system,
+    );
+  });
+
+  testWidgets('boot applies the stored mode', (tester) async {
+    SharedPreferences.setMockInitialValues({'theme.mode': 'dark'});
+
+    await app.main();
+    await tester.pump();
+
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+      reason: 'main() reads the store before runApp',
+    );
+    // Let the session read's timeout elapse so no timer outlives the test.
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('choosing dark in settings turns the app dark', (tester) async {
+    final gateway = InMemorySecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'tok'});
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) {
+          return tokenResponse();
+        }
+        if (request.url.path.contains('serverparameters/params')) {
+          return Response(
+            '{"user:info":{"isLoggedIn":true,"username":"MapFan"}}',
+            200,
+          );
+        }
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+    final fake = FakeThemeStore(ThemeMode.system);
+
+    await tester.pumpWidget(
+      GeocacheApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        tileProvider: NullTileProvider(),
+        themeStore: fake,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+
+    expect(
+      Theme.of(tester.element(find.byType(SettingsScreen))).brightness,
+      Brightness.dark,
+    );
+    expect(
+      tester
+          .widget<SegmentedButton<ThemeMode>>(
+            find.byType(SegmentedButton<ThemeMode>),
+          )
+          .selected,
+      {ThemeMode.dark},
+      reason: 'the control shows the mode it just set',
+    );
+    expect(fake.saved, ThemeMode.dark);
+  });
+
+  testWidgets('system mode follows the OS switching to dark', (tester) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    await tester.pumpWidget(
+      GeocacheApp(
+        sessionGateway: InMemorySecureStorage(),
+        initialThemeMode: ThemeMode.system,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      Theme.of(tester.element(find.byType(WelcomeScreen))).brightness,
+      Brightness.dark,
+    );
+  });
+}
+
+/// A theme store whose answer is fixed, recording what the app saves.
+class FakeThemeStore implements ThemeStore {
+  FakeThemeStore(this.mode);
+
+  ThemeMode mode;
+  ThemeMode? saved;
+
+  @override
+  Future<ThemeMode> read() async => mode;
+
+  @override
+  Future<void> save(ThemeMode value) async {
+    saved = value;
+    mode = value;
+  }
 }
 
 const _fixtureCacheBody = '''

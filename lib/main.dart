@@ -7,9 +7,20 @@ import 'package:geocache/auth/welcome_screen.dart';
 import 'package:geocache/home_shell.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/map_view_store.dart';
+import 'package:geocache/theme/theme_store.dart';
 import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
 
-void main() => runApp(GeocacheApp(viewStore: SharedPreferencesMapViewStore()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const store = SharedPreferencesThemeStore();
+  runApp(
+    GeocacheApp(
+      viewStore: SharedPreferencesMapViewStore(),
+      themeStore: store,
+      initialThemeMode: await store.read(),
+    ),
+  );
+}
 
 typedef ClientBuilder = GeocachingClient Function(SessionStore session);
 
@@ -25,6 +36,8 @@ class GeocacheApp extends StatefulWidget {
     this.positionLoader,
     this.tileProvider,
     this.viewStore,
+    this.themeStore,
+    this.initialThemeMode = ThemeMode.system,
   });
 
   final SecureStorageGateway? sessionGateway;
@@ -33,6 +46,10 @@ class GeocacheApp extends StatefulWidget {
   final PositionLoader? positionLoader;
   final TileProvider? tileProvider;
   final MapViewStore? viewStore;
+  final ThemeStore? themeStore;
+
+  /// Read before the first frame so a stored dark theme never flashes light.
+  final ThemeMode initialThemeMode;
 
   @override
   State<GeocacheApp> createState() => _GeocacheAppState();
@@ -46,8 +63,10 @@ class _GeocacheAppState extends State<GeocacheApp> {
 
   late final SessionStore _session;
   late final GeocachingClient _client;
+  late final ThemeStore _themeStore;
   MapView? _initialView;
   late Future<bool> _hasSession;
+  late ThemeMode _themeMode;
   bool _forceLogin = false;
 
   @override
@@ -59,6 +78,8 @@ class _GeocacheAppState extends State<GeocacheApp> {
     _client = (widget.clientBuilder ?? (session) => GeocachingClient(session))(
       _session,
     );
+    _themeStore = widget.themeStore ?? const SharedPreferencesThemeStore();
+    _themeMode = widget.initialThemeMode;
     _hasSession = _start();
   }
 
@@ -95,6 +116,11 @@ class _GeocacheAppState extends State<GeocacheApp> {
     setState(() => _forceLogin = true);
   }
 
+  void _setThemeMode(ThemeMode mode) {
+    setState(() => _themeMode = mode);
+    _themeStore.save(mode).ignore();
+  }
+
   void _loggedIn() => setState(() {
     _forceLogin = false;
     _hasSession = Future.value(true);
@@ -105,6 +131,13 @@ class _GeocacheAppState extends State<GeocacheApp> {
     return MaterialApp(
       title: 'geocache',
       theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: brandSeed)),
+      darkTheme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: brandSeed,
+          brightness: Brightness.dark,
+        ),
+      ),
+      themeMode: _themeMode,
       home: FutureBuilder<bool>(
         future: _hasSession,
         // A stored session decides the first screen; while unread, neither.
@@ -131,6 +164,8 @@ class _GeocacheAppState extends State<GeocacheApp> {
           }
           return HomeShell(
             client: _client,
+            themeMode: _themeMode,
+            onThemeModeChanged: _setThemeMode,
             onSessionExpired: _goToLogin,
             onLogout: _goToLogin,
             positionLoader: widget.positionLoader,

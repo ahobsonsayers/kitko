@@ -5,15 +5,28 @@ import 'package:geocache/account/settings_screen.dart';
 
 void main() {
   var loggedOut = false;
+  ThemeMode? chosen;
+  final picks = <ThemeMode>[];
 
-  setUp(() => loggedOut = false);
+  setUp(() {
+    loggedOut = false;
+    chosen = null;
+    picks.clear();
+  });
 
   Widget host() => MaterialApp(
     home: Builder(
       builder: (context) => Scaffold(
         body: TextButton(
-          onPressed: () =>
-              showSettings(context, onLogout: () => loggedOut = true),
+          onPressed: () => showSettings(
+            context,
+            onLogout: () => loggedOut = true,
+            themeMode: ThemeMode.system,
+            onThemeModeChanged: (mode) {
+              chosen = mode;
+              picks.add(mode);
+            },
+          ),
           child: const Text('open settings'),
         ),
       ),
@@ -52,6 +65,53 @@ void main() {
     expect(account.top, lessThan(logout.top));
     expect(app.top, greaterThan(logout.bottom));
     expect(app.top, lessThan(licences.top));
+  });
+
+  testWidgets('the theme row offers system, light and dark', (tester) async {
+    await open(tester);
+
+    for (final label in ['System', 'Light', 'Dark']) {
+      expect(
+        find.widgetWithText(SegmentedButton<ThemeMode>, label),
+        findsOneWidget,
+      );
+    }
+    expect(
+      tester
+          .widget<SegmentedButton<ThemeMode>>(
+            find.byType(SegmentedButton<ThemeMode>),
+          )
+          .selected,
+      {ThemeMode.system},
+      reason: 'the control shows the mode in force',
+    );
+  });
+
+  testWidgets('picking dark reports the choice', (tester) async {
+    await open(tester);
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+
+    expect(chosen, ThemeMode.dark);
+  });
+
+  testWidgets('the control follows the choice and goes back to system', (
+    tester,
+  ) async {
+    await open(tester);
+    SegmentedButton<ThemeMode> control() =>
+        tester.widget(find.byType(SegmentedButton<ThemeMode>));
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    expect(control().selected, {ThemeMode.dark});
+
+    await tester.tap(find.text('System'));
+    await tester.pumpAndSettle();
+
+    expect(control().selected, {ThemeMode.system});
+    expect(picks, [ThemeMode.dark, ThemeMode.system]);
   });
 
   testWidgets('cancel keeps settings open', (tester) async {

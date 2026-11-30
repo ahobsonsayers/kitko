@@ -26,6 +26,8 @@ class HomeShell extends StatefulWidget {
     this.initialView,
     this.viewStore,
     this.placeSearch,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
   });
 
   final GeocachingClient client;
@@ -36,6 +38,8 @@ class HomeShell extends StatefulWidget {
   final MapView? initialView;
   final MapViewStore? viewStore;
   final PlaceSearch? placeSearch;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -142,6 +146,8 @@ class _HomeShellState extends State<HomeShell> {
                     onShowOnMap: _showOnMap,
                     onSessionExpired: widget.onSessionExpired,
                     onLogout: widget.onLogout,
+                    themeMode: widget.themeMode,
+                    onThemeModeChanged: widget.onThemeModeChanged,
                   )
                 : const SizedBox.shrink(),
           ],
