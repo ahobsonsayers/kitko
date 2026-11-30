@@ -152,19 +152,22 @@ class AccountScreenState extends State<AccountScreen> {
     return IndexedStack(
       index: open == null ? 0 : open.index + 1,
       children: [
-        _hub(profile),
+        Material(type: MaterialType.transparency, child: _hub(profile)),
         for (final kind in AccountListKind.values)
           _visited.contains(kind)
-              ? PagedCacheList(
-                  key: ValueKey(kind),
-                  fetch: _fetcher(kind, username),
-                  emptyText: _emptyText(kind),
-                  mapReference: widget.mapReference,
-                  onShowOnMap: widget.onShowOnMap,
-                  onSessionExpired: widget.onSessionExpired,
-                  loadingText: kind == AccountListKind.dnf
-                      ? 'Checking DNFs…'
-                      : null,
+              ? Material(
+                  type: MaterialType.transparency,
+                  child: PagedCacheList(
+                    key: ValueKey(kind),
+                    fetch: _fetcher(kind, username),
+                    emptyText: _emptyText(kind),
+                    mapReference: widget.mapReference,
+                    onShowOnMap: widget.onShowOnMap,
+                    onSessionExpired: widget.onSessionExpired,
+                    loadingText: kind == AccountListKind.dnf
+                        ? 'Checking DNFs…'
+                        : null,
+                  ),
                 )
               : const SizedBox.shrink(),
       ],

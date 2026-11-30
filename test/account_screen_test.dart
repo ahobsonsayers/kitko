@@ -124,6 +124,21 @@ var serverParameters = {
     );
   });
 
+  testWidgets('the hub paints its ink on a page-scoped Material', (
+    tester,
+  ) async {
+    await pump(tester, foundHandler);
+
+    final tile = find.widgetWithText(ListTile, 'Found');
+    expect(
+      find.descendant(
+        of: find.byType(IndexedStack),
+        matching: find.ancestor(of: tile, matching: find.byType(Material)),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('the rows are Found, Did Not Find (DNF), Owned top to bottom', (
     tester,
   ) async {
