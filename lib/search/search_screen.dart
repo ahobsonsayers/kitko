@@ -257,6 +257,7 @@ class _SearchScreenState extends State<SearchScreen> {
               key: ValueKey('search-${cache.geocode}'),
               cache: cache,
               distanceMeters: widget.mapReference.distanceTo(cache),
+              showStatus: true,
               onTap: () => widget.onShowOnMap(cache),
             ),
         ],

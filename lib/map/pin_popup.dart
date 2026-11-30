@@ -289,10 +289,28 @@ class _PinPopupState extends State<PinPopup>
                   children: [
                     Row(
                       children: [
-                        CacheGlyph(
-                          style: typeStyle,
-                          size: 18,
-                          color: typeStyle.color,
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            CacheGlyph(
+                              style: typeStyle,
+                              size: 18,
+                              color: typeStyle.color,
+                            ),
+                            if (widget.cache.userFound ||
+                                widget.cache.userDidNotFind)
+                              Positioned(
+                                right: -2,
+                                top: -2,
+                                child: StatusFace(
+                                  found: widget.cache.userFound,
+                                  glyphSize: 18,
+                                  semanticLabel: widget.cache.userFound
+                                      ? 'Found'
+                                      : 'Did not find',
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(width: 6),
                         Flexible(child: Text(widget.cache.typeName)),

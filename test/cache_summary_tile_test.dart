@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/cache.dart';
+import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/widgets/cache_summary_tile.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 void main() {
   const cache = Cache(
@@ -11,6 +13,16 @@ void main() {
     typeName: 'Traditional Cache',
     lat: 51.45,
     lon: -2.59,
+  );
+
+  const dnfCache = Cache(
+    geocode: 'GC5678',
+    name: 'A cache you missed',
+    typeId: 2,
+    typeName: 'Traditional Cache',
+    lat: 51.45,
+    lon: -2.59,
+    userDidNotFind: true,
   );
 
   testWidgets('shows the cache facts and the distance', (tester) async {
@@ -72,5 +84,59 @@ void main() {
     await tester.tap(find.text('A cache by the bridge'));
 
     expect(taps, 1);
+  });
+
+  testWidgets('shows no status face by default', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(cache: dnfCache, onTap: () {}),
+        ),
+      ),
+    );
+
+    expect(find.byType(StatusFace), findsNothing);
+  });
+
+  testWidgets('marks a Did Not Find row red when asked', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(
+            cache: dnfCache,
+            onTap: () {},
+            showStatus: true,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(StatusFace), findsOneWidget);
+    final icon = tester.widget<Icon>(find.byIcon(PhosphorIconsFill.smileySad));
+    expect(icon.color, dnfFaceColor);
+    expect(icon.semanticLabel, 'Did not find');
+  });
+
+  testWidgets('marks a found row green when asked', (tester) async {
+    const found = Cache(
+      geocode: 'GC9012',
+      name: 'A cache you found',
+      typeId: 2,
+      typeName: 'Traditional Cache',
+      lat: 51.45,
+      lon: -2.59,
+      userFound: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(cache: found, onTap: () {}, showStatus: true),
+        ),
+      ),
+    );
+
+    final icon = tester.widget<Icon>(find.byIcon(PhosphorIconsFill.smiley));
+    expect(icon.color, foundFaceColor);
+    expect(icon.semanticLabel, 'Found');
   });
 }

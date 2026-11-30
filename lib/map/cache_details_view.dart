@@ -358,28 +358,42 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
   }
 
   Widget _markers(CacheDetails? page) {
+    final theme = Theme.of(context);
     final markers = <Widget>[
       if (widget.cache.userFound)
-        const _Marker(
-          key: ValueKey('found-marker'),
+        _Marker(
+          key: const ValueKey('found-marker'),
           icon: PhosphorIconsFill.smiley,
           label: 'You found this',
+          background: Color.alphaBlend(
+            foundFaceColor.withValues(alpha: 0.12),
+            theme.colorScheme.surface,
+          ),
+          foreground: foundChipTextColor,
+        ),
+      if (widget.cache.userDidNotFind && !widget.cache.userFound)
+        _Marker(
+          key: const ValueKey('dnf-marker'),
+          icon: PhosphorIconsFill.smileySad,
+          label: 'You did not find this',
+          background: theme.colorScheme.errorContainer,
+          foreground: theme.colorScheme.onErrorContainer,
         ),
       if (page != null && page.disabled)
         _Marker(
           key: const ValueKey('disabled-marker'),
           icon: PhosphorIconsFill.warning,
           label: 'Temporarily disabled',
-          background: Theme.of(context).colorScheme.errorContainer,
-          foreground: Theme.of(context).colorScheme.onErrorContainer,
+          background: theme.colorScheme.errorContainer,
+          foreground: theme.colorScheme.onErrorContainer,
         ),
       if (page != null && page.archived)
         _Marker(
           key: const ValueKey('archived-marker'),
           icon: PhosphorIconsFill.archive,
           label: 'Archived',
-          background: Theme.of(context).colorScheme.surfaceContainerHighest,
-          foreground: Theme.of(context).colorScheme.onSurfaceVariant,
+          background: theme.colorScheme.surfaceContainerHighest,
+          foreground: theme.colorScheme.onSurfaceVariant,
         ),
     ];
     if (markers.isEmpty) return const SizedBox.shrink();

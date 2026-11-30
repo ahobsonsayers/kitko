@@ -130,9 +130,13 @@ void main() {
 
     expect(find.byIcon(PhosphorIconsFill.smiley), findsOneWidget);
     expect(find.byIcon(PhosphorIconsFill.smileySad), findsNothing);
+    expect(
+      tester.widget<Icon>(find.byIcon(PhosphorIconsFill.smiley)).color,
+      foundFaceColor,
+    );
   });
 
-  testWidgets('a DNF pin shows the sad-face badge', (tester) async {
+  testWidgets('a DNF pin shows the red sad-face badge', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Center(child: CachePin(typeId: 2, userDidNotFind: true)),
@@ -141,6 +145,27 @@ void main() {
 
     expect(find.byIcon(PhosphorIconsFill.smileySad), findsOneWidget);
     expect(find.byIcon(PhosphorIconsFill.smiley), findsNothing);
+    expect(
+      tester.widget<Icon>(find.byIcon(PhosphorIconsFill.smileySad)).color,
+      dnfFaceColor,
+    );
+  });
+
+  test('the face badge scales with the glyph, 11 to 14dp', () {
+    expect(StatusFace.sizeFor(18), 11);
+    expect(StatusFace.sizeFor(24), 12);
+    expect(StatusFace.sizeFor(28), 14);
+    expect(StatusFace.sizeFor(48), 14);
+  });
+
+  testWidgets('a pin keeps its 14dp badge', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(child: CachePin(typeId: 2, userDidNotFind: true)),
+      ),
+    );
+
+    expect(tester.getSize(find.byType(StatusFace)), const Size(14, 14));
   });
 
   testWidgets('an unknown status pin has no badge', (tester) async {

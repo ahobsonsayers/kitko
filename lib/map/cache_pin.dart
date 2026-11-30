@@ -64,6 +64,59 @@ const _unknownStyle = CachePinStyle.icon(
 
 CachePinStyle pinStyleFor(int? typeId) => _styles[typeId] ?? _unknownStyle;
 
+/// The logged-status colours. The face and its chip keep the pin's green and
+/// red; the chip text is darker so it passes 4.5:1 on its tint.
+const foundFaceColor = _green;
+const dnfFaceColor = _red;
+const foundChipTextColor = Color(0xFF1B5E20);
+
+/// The white corner badge that marks a logged find or Did Not Find.
+///
+/// Sized from the glyph it sits on, so the pin, the card's peek row and the
+/// list rows all show the same badge at their own scale.
+class StatusFace extends StatelessWidget {
+  const StatusFace({
+    super.key,
+    required this.found,
+    required this.glyphSize,
+    this.semanticLabel,
+  });
+
+  final bool found;
+
+  /// The glyph the badge sits on; the badge is half its size, 11–14dp.
+  final double glyphSize;
+
+  /// Read by screen readers where nothing else states the status. The map
+  /// pin leaves it null: its marker label already says "found".
+  final String? semanticLabel;
+
+  static double sizeFor(double glyphSize) =>
+      (glyphSize * 0.5).clamp(11.0, 14.0);
+
+  @override
+  Widget build(BuildContext context) {
+    final size = sizeFor(glyphSize);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.black12),
+        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2)],
+      ),
+      child: Icon(
+        found ? PhosphorIconsFill.smiley : PhosphorIconsFill.smileySad,
+        size: size * 0.8,
+        color: found ? foundFaceColor : dnfFaceColor,
+        semanticLabel: semanticLabel,
+      ),
+    );
+  }
+}
+
 /// The glyph a pin or the detail card draws for a cache type.
 class CacheGlyph extends StatelessWidget {
   const CacheGlyph({
@@ -219,10 +272,6 @@ class CachePin extends StatelessWidget {
     final style = pinStyleFor(typeId);
     final glyphSize = _circleSize * 0.52;
     final showStatus = userFound || userDidNotFind;
-    final statusIcon = userFound
-        ? PhosphorIconsFill.smiley
-        : PhosphorIconsFill.smileySad;
-    final statusColor = userFound ? _green : _blue;
     return SizedBox(
       width: _width,
       height: _height,
@@ -243,20 +292,7 @@ class CachePin extends StatelessWidget {
               right: 0,
               top: 0,
               child: ExcludeSemantics(
-                child: Container(
-                  width: 14,
-                  height: 14,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.black12),
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black26, blurRadius: 2),
-                    ],
-                  ),
-                  child: Icon(statusIcon, size: 11, color: statusColor),
-                ),
+                child: StatusFace(found: userFound, glyphSize: _circleSize),
               ),
             ),
         ],

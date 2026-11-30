@@ -11,6 +11,7 @@ import 'package:geocache/search/place_search.dart';
 import 'package:geocache/search/search_screen.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import 'support/in_memory_secure_storage.dart';
 import 'support/mock_client.dart';
@@ -26,6 +27,17 @@ void main() {
   <span class="CoordInfoCode">GC9XKQ1</span>
   <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
   <svg><use xlink:href="/app/ui-icons/sprites/cache-types.svg#icon-2" /></svg>
+</body></html>
+''';
+
+  const dnfCodePage = '''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">Riverside Walk</span>
+  <span class="CoordInfoCode">GC9XKQ1</span>
+  <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
+  <svg><use xlink:href="/app/ui-icons/sprites/cache-types.svg#icon-2" /></svg>
+  <img id="ctl00_ContentBody_GeoNav_logTypeImage"
+       src="/app/ui-icons/logtypes/48/3.png" />
 </body></html>
 ''';
 
@@ -190,6 +202,23 @@ void main() {
     expect(find.text('Places'), findsOneWidget);
     expect(find.text('Riverside Walk'), findsOneWidget);
     expect(find.text('Clifton'), findsOneWidget);
+  });
+
+  testWidgets('a result row carries the DNF face', (tester) async {
+    await pump(
+      tester,
+      site: (_) async => Response.bytes(utf8.encode(dnfCodePage), 200),
+    );
+
+    await searchFor(tester, 'GC9XKQ1');
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('search-GC9XKQ1')),
+        matching: find.byIcon(PhosphorIconsFill.smileySad),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a TB code shows details and opens the site', (tester) async {

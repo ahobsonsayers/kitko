@@ -5,6 +5,7 @@ import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/cache_details_loader.dart';
 import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
@@ -27,6 +28,16 @@ const _foundCache = Cache(
   lat: 51.45451,
   lon: -2.58791,
   userFound: true,
+);
+
+const _dnfCache = Cache(
+  geocode: 'GC9XKQ1',
+  name: 'Riverside Walk',
+  typeId: 2,
+  typeName: 'Traditional Cache',
+  lat: 51.45451,
+  lon: -2.58791,
+  userDidNotFind: true,
 );
 
 const _page = CacheDetails(
@@ -414,7 +425,113 @@ void main() {
     await expand(tester);
 
     expect(find.text('You found this'), findsOneWidget);
-    expect(find.byIcon(PhosphorIconsFill.smiley), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('found-marker')),
+        matching: find.byIcon(PhosphorIconsFill.smiley),
+      ),
+      findsOneWidget,
+    );
+    final marker = find.byKey(const ValueKey('found-marker'));
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: marker,
+              matching: find.byIcon(PhosphorIconsFill.smiley),
+            ),
+          )
+          .color,
+      foundChipTextColor,
+    );
+    final fill =
+        (tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: marker,
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration)
+            .color!;
+    expect(fill.g, greaterThan(fill.r), reason: 'the chip fill is green');
+  });
+
+  testWidgets('a DNF cache says so under the title', (tester) async {
+    await pumpCard(
+      tester,
+      cache: _dnfCache,
+      loader: FakeDetailsLoader(page: _page),
+    );
+    await expand(tester);
+
+    expect(find.text('You did not find this'), findsOneWidget);
+    final marker = find.byKey(const ValueKey('dnf-marker'));
+    final chip = tester.widget<Container>(
+      find.descendant(of: marker, matching: find.byType(Container)).first,
+    );
+    final scheme = Theme.of(tester.element(marker)).colorScheme;
+    expect((chip.decoration as BoxDecoration).color, scheme.errorContainer);
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: marker,
+              matching: find.byIcon(PhosphorIconsFill.smileySad),
+            ),
+          )
+          .color,
+      scheme.onErrorContainer,
+    );
+  });
+
+  testWidgets('a cache found after a DNF shows only the find', (tester) async {
+    const both = Cache(
+      geocode: 'GC9XKQ1',
+      name: 'Riverside Walk',
+      typeId: 2,
+      typeName: 'Traditional Cache',
+      lat: 51.45451,
+      lon: -2.58791,
+      userFound: true,
+      userDidNotFind: true,
+    );
+    await pumpCard(
+      tester,
+      cache: both,
+      loader: FakeDetailsLoader(page: _page),
+    );
+    await expand(tester);
+
+    expect(find.text('You found this'), findsOneWidget);
+    expect(find.text('You did not find this'), findsNothing);
+  });
+
+  testWidgets('the peek row marks a found cache without expanding', (
+    tester,
+  ) async {
+    await pumpCard(tester, cache: _foundCache);
+
+    expect(find.byType(StatusFace), findsOneWidget);
+    expect(
+      tester.widget<Icon>(find.byIcon(PhosphorIconsFill.smiley)).color,
+      foundFaceColor,
+    );
+  });
+
+  testWidgets('the peek row marks a DNF cache red without expanding', (
+    tester,
+  ) async {
+    await pumpCard(tester, cache: _dnfCache);
+
+    expect(find.byType(StatusFace), findsOneWidget);
+    expect(
+      tester.widget<Icon>(find.byIcon(PhosphorIconsFill.smileySad)).color,
+      dnfFaceColor,
+    );
   });
 
   testWidgets('a disabled cache warns under the title', (tester) async {
