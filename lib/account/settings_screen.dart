@@ -50,6 +50,7 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         children: [
+          _sectionHeader(context, 'Account'),
           ListTile(
             iconColor: theme.colorScheme.error,
             textColor: theme.colorScheme.error,
@@ -58,6 +59,7 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => _confirmLogout(context),
           ),
           const Divider(height: 1),
+          _sectionHeader(context, 'App'),
           ListTile(
             leading: const Icon(Icons.gavel_outlined),
             title: const Text('Licences & copyright'),
@@ -66,6 +68,19 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => showLicences(context),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _sectionHeader(BuildContext context, String title) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Text(
+        title,
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
       ),
     );
   }

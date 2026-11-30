@@ -9,6 +9,22 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Licences & copyright'), findsOneWidget);
     expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
     expect(find.textContaining('ODbL'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Map data'),
+        matching: find.byIcon(Icons.open_in_new),
+      ),
+      findsOneWidget,
+      reason: 'the browser link says it leaves the app',
+    );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Open source licences'),
+        matching: find.byIcon(Icons.chevron_right),
+      ),
+      findsOneWidget,
+      reason: 'an in-app page keeps the chevron, like the account rows',
+    );
   });
 
   testWidgets('the open source row lists every package licence', (

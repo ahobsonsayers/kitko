@@ -28,7 +28,7 @@ class MapCredit extends StatelessWidget {
 
   final VoidCallback onTap;
 
-  static const double _size = 30;
+  static const double _height = 30;
 
   @override
   Widget build(BuildContext context) {
@@ -38,17 +38,41 @@ class MapCredit extends StatelessWidget {
       label: 'Map data credits',
       container: true,
       excludeSemantics: true,
-      child: Material(
-        key: const ValueKey('map-credit'),
-        color: theme.colorScheme.surface,
-        elevation: 3,
-        borderRadius: BorderRadius.circular(_size / 2),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox.square(
-            dimension: _size,
-            child: Center(child: Text('©', style: theme.textTheme.labelMedium)),
+      // The drawn pill is 30 dp; the touch target is 48 dp tall.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const StadiumBorder(),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Material(
+                  key: const ValueKey('map-credit'),
+                  color: theme.colorScheme.surface,
+                  elevation: 3,
+                  borderRadius: BorderRadius.circular(_height / 2),
+                  clipBehavior: Clip.antiAlias,
+                  child: SizedBox(
+                    height: _height,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Center(
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text(
+                          '© OSM',
+                          style: theme.textTheme.labelMedium,
+                          maxLines: 1,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

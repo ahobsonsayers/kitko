@@ -39,6 +39,21 @@ void main() {
     expect(logout.dy, lessThan(licences.dy));
   });
 
+  testWidgets('the rows are grouped under Account and App', (tester) async {
+    await open(tester);
+
+    final account = tester.getRect(find.text('Account'));
+    final logout = tester.getRect(find.widgetWithText(ListTile, 'Log out'));
+    final app = tester.getRect(find.text('App'));
+    final licences = tester.getRect(
+      find.widgetWithText(ListTile, 'Licences & copyright'),
+    );
+
+    expect(account.top, lessThan(logout.top));
+    expect(app.top, greaterThan(logout.bottom));
+    expect(app.top, lessThan(licences.top));
+  });
+
   testWidgets('cancel keeps settings open', (tester) async {
     await open(tester);
 

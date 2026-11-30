@@ -26,6 +26,7 @@ class LicencesScreen extends StatelessWidget {
             subtitle: const Text(
               '© OpenStreetMap contributors, under the ODbL',
             ),
+            trailing: const Icon(Icons.open_in_new),
             onTap: () =>
                 launchUrl(_copyright, mode: LaunchMode.externalApplication),
           ),
@@ -35,6 +36,7 @@ class LicencesScreen extends StatelessWidget {
             subtitle: const Text(
               'Flutter and every package the app is built on',
             ),
+            trailing: const Icon(Icons.chevron_right),
             onTap: () =>
                 showLicensePage(context: context, applicationName: 'geocache'),
           ),

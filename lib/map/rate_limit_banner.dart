@@ -54,14 +54,17 @@ class _RateLimitBannerState extends State<RateLimitBanner> {
           label: 'Rate limited — tap for details',
           excludeSemantics: true,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(PhosphorIconsFill.warning, size: 18, color: foreground),
-                const SizedBox(width: 6),
-                Text('Rate limited', style: TextStyle(color: foreground)),
-              ],
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(PhosphorIconsFill.warning, size: 18, color: foreground),
+                  const SizedBox(width: 6),
+                  Text('Rate limited', style: TextStyle(color: foreground)),
+                ],
+              ),
             ),
           ),
         ),

@@ -22,6 +22,11 @@ void main() {
     final banner = find.byKey(const ValueKey('rate-limit-banner'));
     expect(banner, findsOneWidget);
     expect(find.text('Rate limited'), findsOneWidget);
+    expect(
+      tester.getSize(banner).height,
+      greaterThanOrEqualTo(48),
+      reason: 'the touch target meets the 48 dp floor',
+    );
     await tester.tap(banner);
     expect(taps, 1);
   });

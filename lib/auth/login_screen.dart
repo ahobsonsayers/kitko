@@ -168,19 +168,24 @@ class _LoginScreenState extends State<LoginScreen> {
             onPressed: _page.reload,
           ),
         ],
-      ),
-      body: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Text(
-              'Page will auto-close after log in',
-              style: TextStyle(fontSize: 13),
+        // The hint belongs to the bar, above the site's page.
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(32),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Text(
+                'Page will auto-close after log in',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
             ),
           ),
-          Expanded(child: _page.widget()),
-        ],
+        ),
       ),
+      body: Column(children: [Expanded(child: _page.widget())]),
     );
   }
 }
