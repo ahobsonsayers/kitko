@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/cache_details.dart';
@@ -1157,6 +1158,17 @@ void main() {
     await pumpCard(tester, loader: loader);
     await expand(tester);
     await scrollTo(tester, find.byKey(const ValueKey('log-image-0-1')));
+    final thumbnail = tester.widget<CachedNetworkImage>(
+      find.descendant(
+        of: find.byKey(const ValueKey('log-image-0-1')),
+        matching: find.byType(CachedNetworkImage),
+      ),
+    );
+    expect(
+      thumbnail.memCacheWidth,
+      128,
+      reason: 'a 64 dp tile must not decode the full-size log photo',
+    );
     await tapVisible(tester, find.byKey(const ValueKey('log-image-0-1')));
 
     expect(find.text('2 / 2'), findsOneWidget);

@@ -1048,6 +1048,7 @@ class _LogTile extends StatelessWidget {
                           height: 64,
                           child: CachedNetworkImage(
                             imageUrl: log.images[imageIndex].url,
+                            memCacheWidth: 128,
                             fit: BoxFit.cover,
                             placeholder: (context, url) =>
                                 const SizedBox.shrink(),
