@@ -95,14 +95,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const Divider(height: 1),
           _sectionHeader(context, 'Appearance'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Theme', style: theme.textTheme.bodyLarge),
-                const SizedBox(height: 8),
-                SegmentedButton<ThemeMode>(
+          ListTile(
+            title: const Text('Theme'),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: SegmentedButton<ThemeMode>(
                   showSelectedIcon: false,
                   segments: const [
                     ButtonSegment(
@@ -116,7 +115,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onSelectionChanged: (selection) =>
                       _pickTheme(selection.first),
                 ),
-              ],
+              ),
             ),
           ),
           const Divider(height: 1),

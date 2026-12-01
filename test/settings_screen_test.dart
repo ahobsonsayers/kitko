@@ -70,6 +70,11 @@ void main() {
   testWidgets('the theme row offers system, light and dark', (tester) async {
     await open(tester);
 
+    expect(
+      find.widgetWithText(ListTile, 'Theme'),
+      findsOneWidget,
+      reason: 'the row matches the other settings rows',
+    );
     for (final label in ['System', 'Light', 'Dark']) {
       expect(
         find.widgetWithText(SegmentedButton<ThemeMode>, label),
