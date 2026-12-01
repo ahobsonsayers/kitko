@@ -203,22 +203,23 @@ class ClusterPin extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: pinStyleFor(typeId).color,
+        color: theme.colorScheme.surface,
         shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2),
-        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
+        border: Border.all(color: pinStyleFor(typeId).color, width: 3),
+        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 3)],
       ),
       child: FittedBox(
         child: Text(
           '$count',
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: theme.colorScheme.onSurface,
             fontSize: 16,
             fontWeight: FontWeight.bold,
           ),

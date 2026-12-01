@@ -116,7 +116,15 @@ void main() {
         matching: find.byType(DecoratedBox),
       ),
     );
-    expect((box.decoration as BoxDecoration).color, pinStyleFor(8).color);
+    final decoration = box.decoration as BoxDecoration;
+    final scheme = Theme.of(tester.element(find.byType(ClusterPin)))
+        .colorScheme;
+    expect(decoration.color, scheme.surface, reason: 'a quiet disc');
+    expect(
+      decoration.border?.top.color,
+      pinStyleFor(8).color,
+      reason: 'the type colour is the ring',
+    );
   });
 
   testWidgets('a found pin shows the smiley badge, not the sad face', (

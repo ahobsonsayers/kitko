@@ -31,9 +31,16 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('the warning hides itself after five seconds', (tester) async {
+  testWidgets('the warning fades, then leaves, after five seconds', (
+    tester,
+  ) async {
     await pumpBanner(tester, () {});
+
     await tester.pump(const Duration(seconds: 5));
+    final fade = tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity));
+    expect(fade.opacity, 0, reason: 'fading, not gone');
+
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const ValueKey('rate-limit-banner')), findsNothing);
     expect(find.text('Rate limited'), findsNothing);
   });

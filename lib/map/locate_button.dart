@@ -25,7 +25,7 @@ class LocateButton extends StatelessWidget {
         onTap: onTap,
         excludeSemantics: true,
         child: Material(
-          color: theme.colorScheme.surface,
+          color: theme.colorScheme.primary,
           elevation: 3,
           shape: const CircleBorder(),
           clipBehavior: Clip.antiAlias,
@@ -37,15 +37,18 @@ class LocateButton extends StatelessWidget {
               dimension: _size,
               child: Center(
                 child: busy
-                    ? const SizedBox.square(
-                        key: ValueKey('locate-busy'),
+                    ? SizedBox.square(
+                        key: const ValueKey('locate-busy'),
                         dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: theme.colorScheme.onPrimary,
+                        ),
                       )
                     : Icon(
                         PhosphorIconsFill.crosshair,
                         size: 24,
-                        color: theme.colorScheme.onSurface,
+                        color: theme.colorScheme.onPrimary,
                       ),
               ),
             ),

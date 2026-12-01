@@ -27,6 +27,22 @@ void main() {
       const Size.square(48),
     );
     expect(find.byTooltip('Centre on my location'), findsOneWidget);
+
+    final material = tester.widget<Material>(
+      find
+          .descendant(
+            of: find.byType(LocateButton),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    final scheme = Theme.of(tester.element(find.byType(LocateButton)))
+        .colorScheme;
+    expect(
+      material.color,
+      scheme.primary,
+      reason: 'the accent marks the main control on the map',
+    );
   });
 
   testWidgets('a tap centres on the user', (tester) async {

@@ -383,9 +383,7 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('a bubble takes the colour of its most common cache type', (
-    tester,
-  ) async {
+  testWidgets('a bubble rings its most common cache type', (tester) async {
     final body = jsonEncode({
       'total': 3,
       'results': [
@@ -412,7 +410,12 @@ void main() {
         matching: find.byType(DecoratedBox),
       ),
     );
-    expect((box.decoration as BoxDecoration).color, pinStyleFor(2).color);
+    final decoration = box.decoration as BoxDecoration;
+    expect(
+      decoration.border?.top.color,
+      pinStyleFor(2).color,
+      reason: 'the ring carries the type, the disc stays quiet',
+    );
   });
 
   testWidgets('tapping a bubble zooms in until the pins separate', (
@@ -2018,7 +2021,7 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the rate-limit warning hides itself after five seconds', (
+  testWidgets('the rate-limit warning fades out after five seconds', (
     tester,
   ) async {
     final client = await clientWithHttp(
@@ -2030,6 +2033,8 @@ void main() {
 
     expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
+    // The banner fades for 150 ms before it leaves the tree.
+    await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.byKey(const ValueKey('rate-limit-banner')), findsNothing);
     expect(find.text('Rate limited'), findsNothing);
@@ -2192,6 +2197,7 @@ void main() {
     expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const ValueKey('rate-limit-banner')), findsNothing);
 
     // The quiet retry succeeds, ending the episode.
