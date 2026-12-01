@@ -342,7 +342,7 @@ class _PinPopupState extends State<PinPopup>
                         const SizedBox(height: 2),
                         Text(
                           _distanceText,
-                          style: theme.textTheme.bodyMedium?.copyWith(
+                          style: theme.textTheme.labelMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),

@@ -396,8 +396,13 @@ void main() {
     await pumpCard(tester);
 
     final distance = tester.widget<Text>(find.text('523 m'));
-    final scheme = Theme.of(tester.element(find.text('523 m'))).colorScheme;
-    expect(distance.style?.color, scheme.onSurfaceVariant);
+    final theme = Theme.of(tester.element(find.text('523 m')));
+    expect(distance.style?.color, theme.colorScheme.onSurfaceVariant);
+    expect(
+      distance.style?.fontSize,
+      theme.textTheme.labelMedium?.fontSize,
+      reason: 'the distance is a label under the type, not a second body line',
+    );
     expect(
       tester.getTopLeft(find.text('523 m')).dy,
       greaterThan(tester.getTopLeft(find.text('Traditional Cache')).dy),
