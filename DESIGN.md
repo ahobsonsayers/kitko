@@ -114,7 +114,7 @@ An instrument first, a brand second. The map is the working surface: OpenStreetM
 
 The colour system is where the craft sits. Nothing is decorative: a pin's fill says what kind of cache it is, a white face badge says whether you found it, and the scheme's green appears only on actions and selection, never as a type fill. The result is a warm, plain instrument: the welcome screen may joke ("Gotta' Cache 'em All!"), the field screens do not.
 
-The mood is warm and playful at the human moments — welcome, sign-in, the licence and about pages — and factual everywhere the user is reading cache truth or working the map. A confirmed rejection: no skeuomorphic outdoor theming (no wood, leather, compass roses or faux paper). Gear motifs come from Material and the pin geometry, not from texture.
+The mood is warm and playful at the human moments — welcome, sign-in, the licence and about pages — and factual everywhere the user is reading cache truth or working the map. The welcome screen's rotated, italic headline, the smiley and sad faces and the joke are deliberate: this is a hobby app, and the lightness is the point. Do not sterilise them in a polish pass. A confirmed rejection: no skeuomorphic outdoor theming (no wood, leather, compass roses or faux paper). Gear motifs come from Material and the pin geometry, not from texture.
 
 **Key Characteristics:**
 - Map-first; UI floats over it in small, precise pieces.
@@ -129,7 +129,7 @@ A neutral Material 3 baseline, interrupted by a saturated eight-hue cache-type p
 
 ### Primary
 
-- **Trail Primary**: the scheme seeded from the Traditional-cache green, so the app stops wearing Flutter's default shade. It carries filled buttons (log in, retry), the selected navigation pill, focus rings and selection. It is never a cache-type fill: types keep their own hues below, and the two greens must not be mistaken for each other.
+- **Trail Primary**: the scheme seeded from the Traditional-cache green, so the app stops wearing Flutter's default shade. It carries filled buttons (log in, retry), the selected navigation pill, focus rings, selection, and the map's centre-on-me control. It is never a cache-type fill, and it is the only accent any control over the map may wear: types keep their own hues, and the two greens must not be mistaken for each other.
 - **Sprout Container**: the matching primaryContainer, for selected destinations and tonal fills. It is a light tint, never a fill for a primary action.
 
 ### Secondary
@@ -164,7 +164,7 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 
 **The Type Owns the Fill Rule.** A pin's fill means cache type. Status is a face badge, never a recoloured pin, never a coloured chip on the map.
 
-**The Map Owns the Accent Rule.** The accent is the map's green. It appears on actions and selection, and never as a cache-type fill; a type colour is data, the accent is a command.
+**The Map Owns the Accent Rule.** The accent is the map's green. It appears on actions and selection, and never as a cache-type fill; a type colour is data, the accent is a command. Exactly one control over the terrain wears it: centre-on-me.
 
 **The One Weight Rule.** A logged-state marker is a 12% tint of its own colour. No marker fills solid, so no single state shouts above the cache name.
 
@@ -246,7 +246,7 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 - **Background:** Map Surface. The card's header is pinned and stays opaque while the body scrolls under it.
 - **Shadow Strategy:** the sheet is the one elevation-8 surface (see Elevation).
 - **Header:** the drag handle and the title, with one action: Close. There is no expand/collapse button; the sheet is dragged open and shut, and a scrolled body returns to its top before a downward drag collapses it.
-- **Internal Padding:** 16 dp horizontal, 8 dp drag-handle top, 8 dp below the header row, 12 dp under the peek's distance line. The peek reads title, then the type and the distance as one quiet block: the distance is Quiet Ink, not Ink.
+- **Internal Padding:** 16 dp horizontal, 8 dp drag-handle top, 8 dp below the header row, 12 dp under the peek's distance line. The peek reads title, then the type, then the distance as Label text in Quiet Ink: three roles, not three body lines.
 
 ### Inputs / Fields
 
@@ -269,6 +269,10 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 **The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading", or the `© OSM` credit alone. Bottom-left, credit first. The credit's touch target is 48 dp tall behind its 30 dp pill.
 
 **The app mark.** The teardrop silhouette itself, drawn at 112 dp in the scheme primary, is the welcome screen's hero. No stock glyph stands in for the app.
+
+**The cluster.** A 40 dp circle: Map Surface fill, a 3 dp ring in the dominant type's colour, the count in Ink at 16 sp bold. Colour is the ring, not the disc, so a dense area reads as a pattern of types instead of a wall of them.
+
+**The rate-limit banner.** Error container, 12 dp radius, 48 dp tall. It fades out over 150 ms after its five seconds; nothing else on the map animates on a timer.
 
 **Icons, one language per job.** Phosphor Fill for content (cache types, status faces, section marks, places, trackables); Material for chrome (navigation, app bars, close, chevrons, external links). A row never mixes the two.
 
