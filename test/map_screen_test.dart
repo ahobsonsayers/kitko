@@ -2665,6 +2665,153 @@ void main() {
     expect(camera.center.longitude, closeTo(-2.65, 1e-9));
   });
 
+  testWidgets('a drag during a flight keeps the view the user chose', (
+    tester,
+  ) async {
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () => calls++ == 0
+          ? Future.value((lat: 51.45, lon: -2.59))
+          : Completer<({double lat, double lon})>().future,
+    );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 10);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    await tester.pump();
+    final chosen = controllerOf(tester).camera.center;
+
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      controllerOf(tester).camera.center.longitude,
+      closeTo(chosen.longitude, 1e-9),
+      reason: 'the interrupted flight must not move the map again',
+    );
+  });
+
+  testWidgets('a pan during the locate wait is not undone by the fix', (
+    tester,
+  ) async {
+    final fresh = Completer<({double lat, double lon})>();
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () =>
+          calls++ == 0 ? Future.value((lat: 51.45, lon: -2.59)) : fresh.future,
+    );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 10);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    await tester.pump();
+    final chosen = controllerOf(tester).camera.center;
+
+    fresh.complete((lat: 51.50, lon: -2.65));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(
+      controllerOf(tester).camera.center.longitude,
+      closeTo(chosen.longitude, 1e-9),
+      reason: 'a late fix must not yank the map from the user panning',
+    );
+  });
+
+  testWidgets('a tap during a flight searches the view it stopped on', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+      position: () => calls++ == 0
+          ? Future.value((lat: 51.45, lon: -2.59))
+          : Completer<({double lat, double lon})>().future,
+    );
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    final before = searchRequests(requests).length;
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byType(FlutterMap));
+    await tester.pump();
+    final stopped = controllerOf(tester).camera.center;
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    final after = searchRequests(requests);
+    expect(after.length, before + 1, reason: 'the stopped view is searched');
+    final origin = after.last.url.queryParameters['origin']!;
+    expect(
+      double.parse(origin.split(',').first),
+      closeTo(stopped.latitude, 0.01),
+      reason: 'not the flight target the user interrupted',
+    );
+  });
+
+  testWidgets('a pinch during the locate wait is not undone by the fix', (
+    tester,
+  ) async {
+    final fresh = Completer<({double lat, double lon})>();
+    var calls = 0;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      position: () =>
+          calls++ == 0 ? Future.value((lat: 51.45, lon: -2.59)) : fresh.future,
+    );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 10);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final centre = tester.getCenter(find.byType(FlutterMap));
+    final one = await tester.startGesture(centre - const Offset(40, 0));
+    final two = await tester.startGesture(centre + const Offset(40, 0));
+    await tester.pump();
+    await one.moveBy(const Offset(-80, 0));
+    await two.moveBy(const Offset(80, 0));
+    await tester.pump();
+    await one.up();
+    await two.up();
+    await tester.pump();
+
+    final zoom = controllerOf(tester).camera.zoom;
+    expect(zoom, greaterThan(14));
+
+    fresh.complete((lat: 51.50, lon: -2.65));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(
+      controllerOf(tester).camera.zoom,
+      closeTo(zoom, 1e-9),
+      reason: 'a late fix must not force its own zoom back',
+    );
+  });
+
   testWidgets('a failed refresh with a known fix stays quiet', (tester) async {
     var calls = 0;
     await pumpScreen(

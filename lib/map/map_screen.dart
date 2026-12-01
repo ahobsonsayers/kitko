@@ -200,6 +200,10 @@ class _MapScreenState extends State<MapScreen>
   /// Where the last flight was going: the camera reports its arrival.
   LatLng? _flyTarget;
 
+  /// Counts gestures that moved the camera, so a late fix can tell that the
+  /// user has taken the view over.
+  int _gestures = 0;
+
   /// A two-finger gesture is down: the camera is mid-move, not settled.
   bool _pinching = false;
 
@@ -596,6 +600,7 @@ class _MapScreenState extends State<MapScreen>
   /// ends, a flight this widget runs when it lands.
   void _onCameraMoved(MapCamera camera, bool hasGesture) {
     if (hasGesture) {
+      _gestures++;
       _cameraChosen = true;
       // A gesture interrupts any flight: its own end settles the search.
       _panning = false;
@@ -658,6 +663,14 @@ class _MapScreenState extends State<MapScreen>
   void _onPointerDown(PointerDownEvent event, LatLng _) {
     if (_fingers.isEmpty) {
       _stopFling();
+      // A running flight would keep moving the camera under the finger. The
+      // view it stopped on is the one to search.
+      if (_panning) {
+        _animated.stopAnimations();
+        _panning = false;
+        _flyTarget = null;
+        _onSettled();
+      }
       _gestureMoved = false;
       _panStart = _panLast = event.localPosition;
       _dragging = false;
@@ -698,6 +711,7 @@ class _MapScreenState extends State<MapScreen>
     final camera = _mapController.camera;
     final delta = _rotate(_panLast - event.localPosition, camera.rotationRad);
     _panLast = event.localPosition;
+    _gestures++;
     _gestureMoved = true;
     _cameraChosen = true;
     _mapController.move(
@@ -839,6 +853,7 @@ class _MapScreenState extends State<MapScreen>
     required bool zooms,
     required bool rotates,
   }) {
+    _gestures++;
     _capturePinch(span, angle, centroid);
     _pinchStarted = true;
     _pinchZooms = zooms;
@@ -1107,6 +1122,7 @@ class _MapScreenState extends State<MapScreen>
   /// moves again only if the user has moved.
   Future<void> _locate() async {
     if (_locating) return;
+    final gestures = _gestures;
     final known = _userPosition;
     setState(() => _locating = true);
     if (known != null) _flyTo(LatLng(known.lat, known.lon), _zoom);
@@ -1124,7 +1140,7 @@ class _MapScreenState extends State<MapScreen>
         _locationError = null;
       });
       widget.mapReference?.user = fix;
-      if (moved) {
+      if (moved && gestures == _gestures) {
         _flyTo(LatLng(fix.lat, fix.lon), _zoom);
       } else {
         _updateCentred(_mapController.camera);
