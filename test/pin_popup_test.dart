@@ -251,6 +251,21 @@ void main() {
     expect(closed, isFalse);
   });
 
+  testWidgets('the close button slides the card away before closing', (
+    tester,
+  ) async {
+    await pumpCard(tester);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump(const Duration(milliseconds: 60));
+
+    expect(closed, isFalse, reason: 'the card is still sliding out');
+
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(closed, isTrue);
+  });
+
   testWidgets('a swipe down past the peek closes the card', (tester) async {
     await pumpCard(tester);
 

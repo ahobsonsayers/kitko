@@ -64,9 +64,7 @@ class _PinPopupState extends State<PinPopup>
   );
 
   /// Built only when expanded: at the peek the rows would be off-screen but
-  /// still in the tree. A notifier, not setState, because rebuilding the sheet
-  /// replaces its extent and leaves a running animation that cannot be cancelled.
-
+  /// still in the tree.
   double _peek = 0.2;
 
   /// Whether the expanded body has ever been built. Keeping it in the list
@@ -127,6 +125,12 @@ class _PinPopupState extends State<PinPopup>
       });
     }
     return false;
+  }
+
+  /// Closes the way it arrived: the card slides out, then the parent drops it.
+  Future<void> _close() async {
+    await _entrance.reverse();
+    if (mounted) widget.onClose();
   }
 
   /// Rests the card where the finger left it: above the peek, an upward move
@@ -289,7 +293,7 @@ class _PinPopupState extends State<PinPopup>
                             ),
                           ),
                           IconButton(
-                            onPressed: widget.onClose,
+                            onPressed: _close,
                             tooltip: 'Close',
                             icon: const Icon(Icons.close),
                           ),
