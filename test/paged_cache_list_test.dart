@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/account/paged_cache_list.dart';
@@ -86,6 +88,112 @@ void main() {
 
     await tester.tap(find.text('Cache 1'));
     expect(shown, 1);
+  });
+
+  testWidgets('a pull refreshes a list shorter than the screen', (
+    tester,
+  ) async {
+    final skips = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PagedCacheList(
+            fetch: (skip) async {
+              skips.add(skip);
+              return SearchPage(caches: [cache(1)], total: 1);
+            },
+            emptyText: 'Nothing',
+            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
+            onShowOnMap: (_) {},
+            onSessionExpired: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(skips, [0]);
+
+    await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
+    await tester.pumpAndSettle();
+
+    expect(skips, [0, 0]);
+  });
+
+  testWidgets('a pull refreshes while a page fetch is in flight', (
+    tester,
+  ) async {
+    final skips = <int>[];
+    final pending = Completer<SearchPage>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PagedCacheList(
+            fetch: (skip) {
+              skips.add(skip);
+              if (skip == 20) return pending.future;
+              return Future.value(
+                SearchPage(
+                  caches: [for (var n = skip; n < skip + 20; n++) cache(n)],
+                  total: 60,
+                ),
+              );
+            },
+            emptyText: 'Nothing',
+            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
+            onShowOnMap: (_) {},
+            onSessionExpired: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.drag(find.byType(ListView), const Offset(0, -2000));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(skips, [0, 20]);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 5000));
+    await tester.pump();
+    await tester.fling(find.byType(ListView), const Offset(0, 300), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(skips, [0, 20, 0]);
+    pending.complete(SearchPage(caches: const [], total: 60));
+  });
+
+  testWidgets('an empty list can still be pulled to refresh', (tester) async {
+    final skips = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PagedCacheList(
+            fetch: (skip) async {
+              skips.add(skip);
+              return SearchPage(caches: const [], total: 0);
+            },
+            emptyText: 'Nothing',
+            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
+            onShowOnMap: (_) {},
+            onSessionExpired: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Nothing'), findsOneWidget);
+    expect(skips, [0]);
+
+    await tester.fling(find.text('Nothing'), const Offset(0, 300), 1000);
+    await tester.pumpAndSettle();
+
+    expect(skips, [0, 0]);
   });
 
   testWidgets('stops at the site cap when more pages exist', (tester) async {

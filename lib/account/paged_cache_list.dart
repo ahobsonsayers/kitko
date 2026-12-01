@@ -66,7 +66,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
   }
 
   Future<void> _load({bool reset = false}) async {
-    if (_loading) return;
+    if (_loading && !reset) return;
     if (reset) {
       _seq++;
       _items.clear();
@@ -134,13 +134,25 @@ class _PagedCacheListState extends State<PagedCacheList> {
       return ErrorCard(message: _error!, onRetry: () => _load());
     }
     if (_loadedOnce && _items.isEmpty) {
-      return Center(child: Text(widget.emptyText));
+      return RefreshIndicator(
+        onRefresh: () => _load(reset: true),
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Center(child: Text(widget.emptyText)),
+            ),
+          ),
+        ),
+      );
     }
 
     return RefreshIndicator(
       onRefresh: () => _load(reset: true),
       child: ListView.separated(
         controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
         itemCount: _items.length + 1,
         separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) {
