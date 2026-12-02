@@ -88,10 +88,9 @@ class CacheTrackable {
 }
 
 class CacheImage {
-  const CacheImage({required this.url, this.thumbnailUrl, this.caption});
+  const CacheImage({required this.url, this.caption});
 
   final String url;
-  final String? thumbnailUrl;
   final String? caption;
 }
 

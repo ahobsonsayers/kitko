@@ -78,11 +78,20 @@ String? _size(Document document) {
   final icon = document.querySelector('img[src*="/icons/container/"]');
   if (icon == null) return null;
   final alt = icon.attributes['alt']?.trim();
-  if (alt != null && alt.isNotEmpty) return alt;
+  if (alt != null && alt.isNotEmpty) return _sizeText(alt);
   final src = icon.attributes['src'] ?? '';
   final stem = src.split('/').last.split('.').first;
   if (stem.isEmpty) return null;
-  return stem[0].toUpperCase() + stem.substring(1).replaceAll('_', ' ');
+  return _sizeText(stem.replaceAll('_', ' '));
+}
+
+/// The site writes the alt as "Size: small"; the card's label already says Size.
+String _sizeText(String raw) {
+  final text = raw
+      .replaceFirst(RegExp(r'^size\s*:\s*', caseSensitive: false), '')
+      .toLowerCase();
+  if (text.isEmpty) return text;
+  return text[0].toUpperCase() + text.substring(1);
 }
 
 int? _favoritePoints(Document document) {
@@ -329,8 +338,8 @@ List<CacheLog> parseCacheLogs(String body) {
   return logs;
 }
 
-/// Reads the gallery page's links: the anchor is the full picture, the image
-/// inside it the thumbnail.
+/// Reads the gallery page's links: the anchor is the full picture, its alt the
+/// caption.
 List<CacheImage> parseGallery(String html) {
   final document = html_parser.parse(html);
   final photos = <CacheImage>[];
@@ -343,11 +352,7 @@ List<CacheImage> parseGallery(String html) {
     final alt = image?.attributes['alt']?.trim();
     final caption = alt != null && alt.isNotEmpty ? alt : link.text.trim();
     photos.add(
-      CacheImage(
-        url: href,
-        thumbnailUrl: image?.attributes['src'],
-        caption: caption.isEmpty ? null : caption,
-      ),
+      CacheImage(url: href, caption: caption.isEmpty ? null : caption),
     );
   }
   return photos;

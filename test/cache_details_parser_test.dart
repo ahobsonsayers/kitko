@@ -60,6 +60,24 @@ void main() {
     ]);
   });
 
+  test('a size alt that names itself renders as one word', () {
+    final details = parse(
+      '<h1 id="ctl00_ContentBody_CacheName">C</h1>'
+      '<img src="/images/icons/container/small.png" alt="Size: small">',
+    );
+
+    expect(details.size, 'Small');
+  });
+
+  test('a size taken from the icon file is sentence case', () {
+    final details = parse(
+      '<h1 id="ctl00_ContentBody_CacheName">C</h1>'
+      '<img src="/images/icons/container/not_chosen.png">',
+    );
+
+    expect(details.size, 'Not chosen');
+  });
+
   test('parses waypoints and trackables', () {
     final details = parse(page);
 
@@ -196,10 +214,6 @@ void main() {
 
     expect(photos, hasLength(4));
     expect(photos.first.url, 'https://imgcdn.geocaching.com/cache/x1.jpg');
-    expect(
-      photos.first.thumbnailUrl,
-      'https://imgcdn.geocaching.com/cache/x1_t.jpg',
-    );
     expect(photos.first.caption, 'The gate');
   });
 }
