@@ -439,6 +439,7 @@ void main() {
 
     await expand(tester);
     expect(loader.pageCalls, 1);
+    expect(loader.geocodes, ['GC9XKQ1'], reason: 'the card asks for its pin');
 
     await collapse(tester);
     await expand(tester);

@@ -184,6 +184,13 @@ void main() {
     expect(logs.single.images, isEmpty);
   });
 
+  test('refuses a page that is not a cache page at all', () {
+    expect(
+      () => parse('<html><body><h1>Sign in</h1></body></html>'),
+      throwsFormatException,
+    );
+  });
+
   test('parses gallery photos with captions', () {
     final photos = parseGallery(_fixture('gallery.html'));
 

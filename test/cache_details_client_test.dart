@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +44,55 @@ void main() {
     }
     return Response('not found', 404);
   }
+
+  test('a code lookup leaves the page ready for the card', () async {
+    final requests = <Request>[];
+    final lookupPage = _fixture('cache_page.html');
+    final client = await clientWith((request) async {
+      if (request.url.path == '/geocache/GC30') {
+        // Bytes, so the degree signs survive: Response(body) encodes latin-1.
+        return Response.bytes(utf8.encode(lookupPage), 200);
+      }
+      return Response('not found', 404);
+    }, requests: requests);
+
+    await client.lookupCode('GC30');
+    final details = await client.loadCacheDetails('GC30');
+
+    expect(details.geocode, 'GC30');
+    expect(
+      requests.where((request) => request.url.path == '/geocache/GC30'),
+      hasLength(1),
+      reason: 'the lookup already read the page the card shows',
+    );
+  });
+
+  test('the details a lookup fills stay bounded to the recent pages', () async {
+    final counts = <String, int>{};
+    final client = await clientWith((request) async {
+      final code = request.url.pathSegments.last;
+      counts[code] = (counts[code] ?? 0) + 1;
+      return Response.bytes(
+        utf8.encode('''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">Cache $code</span>
+  <span class="CoordInfoCode">$code</span>
+  <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
+</body></html>
+'''),
+        200,
+      );
+    });
+
+    for (var n = 0; n < 51; n++) {
+      await client.lookupCode('GC$n');
+    }
+    await client.loadCacheDetails('GC0');
+    await client.loadCacheDetails('GC50');
+
+    expect(counts['GC0'], 2, reason: 'the oldest page was evicted');
+    expect(counts['GC50'], 1, reason: 'the newest page is still there');
+  });
 
   test('resetSession drops the cached card and its logs', () async {
     final requests = <Request>[];

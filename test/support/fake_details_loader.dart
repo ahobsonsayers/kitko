@@ -18,6 +18,9 @@ class FakeDetailsLoader implements CacheDetailsLoader {
   int logCalls = 0;
   int galleryCalls = 0;
 
+  /// Every geocode the card asked for, in order.
+  final geocodes = <String>[];
+
   CacheDetails? _pageCache;
   List<CacheLog>? _logsCache;
   List<CacheImage>? _galleryCache;
@@ -28,6 +31,7 @@ class FakeDetailsLoader implements CacheDetailsLoader {
     bool refresh = false,
   }) async {
     pageCalls++;
+    geocodes.add(geocode);
     if (pageError != null) throw pageError!;
     if (!refresh && _pageCache != null) return _pageCache!;
     final value = page ?? CacheDetails(geocode: geocode);

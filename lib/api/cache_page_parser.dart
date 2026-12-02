@@ -12,8 +12,17 @@ const _base = 'https://www.geocaching.com';
 ///
 /// Throws [CacheDetailsException] for a Premium-only page and [FormatException]
 /// when the body is not a cache page at all. Missing sections are simply empty.
-CacheDetails parseCacheDetails(String html, {required String geocode}) {
-  final document = html_parser.parse(html);
+CacheDetails parseCacheDetails(String html, {required String geocode}) =>
+    parseCacheDetailsDocument(html_parser.parse(html), html, geocode: geocode);
+
+/// The same read from a page already parsed, so a caller that needed the
+/// document does not pay for a second parse. [html] is the raw body: one
+/// script value is read from the text, not the tree.
+CacheDetails parseCacheDetailsDocument(
+  Document document,
+  String html, {
+  required String geocode,
+}) {
   if (document.querySelector('.lock-icon') != null) {
     throw PremiumOnlyException();
   }

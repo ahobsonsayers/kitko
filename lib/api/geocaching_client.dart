@@ -178,6 +178,20 @@ class GeocachingClient implements CacheDetailsLoader {
   final _logsCache = <String, List<CacheLog>>{};
   final _galleryCache = <String, List<CacheImage>>{};
 
+  /// A code list can resolve hundreds of pages; the details kept for the card
+  /// stay bounded to the recent ones.
+  static const _detailsCacheCap = 50;
+
+  /// Keeps a card page, newest last, so the cap drops the oldest.
+  void _rememberDetails(CacheDetails details) {
+    final key = details.geocode.toUpperCase();
+    _detailsCache.remove(key);
+    if (_detailsCache.length >= _detailsCacheCap) {
+      _detailsCache.remove(_detailsCache.keys.first);
+    }
+    _detailsCache[key] = details;
+  }
+
   /// The DNF list is built lazily from My Logs and cached per refresh.
   _UserLogsPager? _dnfPager;
   Map<String, String>? _dnfHeaders;
@@ -682,9 +696,8 @@ class GeocachingClient implements CacheDetailsLoader {
     }
     _checkStatus(response);
 
-    final document = html_parser.parse(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-    );
+    final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+    final document = html_parser.parse(html);
     if (document.querySelector('.lock-icon') != null) {
       throw CacheLookupException('Cache $code is for Premium members only');
     }
@@ -713,7 +726,7 @@ class GeocachingClient implements CacheDetailsLoader {
     final typeId = _typeIdFromIcon(typeHrefs);
     final pageCode = document.querySelector('.CoordInfoCode')?.text.trim();
     final logType = _ownLogType(document);
-    return Cache(
+    final cache = Cache(
       geocode: pageCode == null || pageCode.isEmpty ? code : pageCode,
       name: name,
       typeId: typeId,
@@ -723,6 +736,15 @@ class GeocachingClient implements CacheDetailsLoader {
       userFound: logType == 2 || logType == 10 || logType == 11,
       userDidNotFind: logType == 3,
     );
+    // The card would fetch this same page again: keep what it needs now.
+    try {
+      _rememberDetails(
+        parseCacheDetailsDocument(document, html, geocode: cache.geocode),
+      );
+    } on FormatException {
+      // No card details on this page; the pin is still usable.
+    }
+    return cache;
   }
 
   /// The cache page's facts, description and attachments.
@@ -761,7 +783,7 @@ class GeocachingClient implements CacheDetailsLoader {
     } on FormatException {
       throw CacheDetailsException('Could not read cache $code');
     }
-    _detailsCache[code] = details;
+    _rememberDetails(details);
     return details;
   }
 
