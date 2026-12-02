@@ -139,6 +139,8 @@ class _GeocacheAppState extends State<GeocacheApp> {
         ),
       ),
       themeMode: _themeMode,
+      // Switching the scheme repaints the whole map: interpolate nothing.
+      themeAnimationStyle: AnimationStyle.noAnimation,
       home: FutureBuilder<bool>(
         future: _hasSession,
         // A stored session decides the first screen; while unread, neither.

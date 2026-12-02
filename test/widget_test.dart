@@ -269,10 +269,7 @@ void main() {
 
   testWidgets('with nothing stored the app follows the system', (tester) async {
     await tester.pumpWidget(
-      GeocacheApp(
-        sessionGateway: InMemorySecureStorage(),
-        initialThemeMode: ThemeMode.system,
-      ),
+      GeocacheApp(sessionGateway: InMemorySecureStorage()),
     );
     await tester.pump();
 
