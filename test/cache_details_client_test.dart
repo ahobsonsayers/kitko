@@ -230,4 +230,36 @@ void main() {
       'Details are for Premium members only',
     );
   });
+
+  test('the card caches keep the newest fifty entries', () async {
+    final logbooks = <String>[];
+    final galleries = <String>[];
+    final client = await clientWith((request) async {
+      if (request.url.path.startsWith('/geocache/')) {
+        return Response(page, 200);
+      }
+      if (request.url.path == '/seek/geocache.logbook') {
+        logbooks.add(request.url.queryParameters['tkn'] ?? 'none');
+        return Response(logbook, 200);
+      }
+      if (request.url.path == '/seek/gallery.aspx') {
+        galleries.add(request.url.queryParameters['guid'] ?? 'none');
+        return Response(gallery, 200);
+      }
+      return Response('not found', 404);
+    });
+
+    for (var i = 0; i < 51; i++) {
+      final details = await client.loadCacheDetails('GC$i');
+      await client.loadLogs(details);
+      await client.loadGallery(details);
+    }
+    // The first page has fallen out of every cache, so both fetches run again.
+    final first = await client.loadCacheDetails('GC0');
+    await client.loadLogs(first);
+    await client.loadGallery(first);
+
+    expect(logbooks, hasLength(52), reason: 'the oldest logbook is evicted');
+    expect(galleries, hasLength(52), reason: 'the oldest gallery is evicted');
+  });
 }

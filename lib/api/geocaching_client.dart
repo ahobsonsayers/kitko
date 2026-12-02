@@ -183,13 +183,14 @@ class GeocachingClient implements CacheDetailsLoader {
   static const _detailsCacheCap = 50;
 
   /// Keeps a card page, newest last, so the cap drops the oldest.
-  void _rememberDetails(CacheDetails details) {
-    final key = details.geocode.toUpperCase();
-    _detailsCache.remove(key);
-    if (_detailsCache.length >= _detailsCacheCap) {
-      _detailsCache.remove(_detailsCache.keys.first);
-    }
-    _detailsCache[key] = details;
+  void _rememberDetails(CacheDetails details) =>
+      _remember(_detailsCache, details.geocode.toUpperCase(), details);
+
+  /// The same cap for the pages, their logbooks and their galleries.
+  void _remember<T>(Map<String, T> cache, String key, T value) {
+    cache.remove(key);
+    if (cache.length >= _detailsCacheCap) cache.remove(cache.keys.first);
+    cache[key] = value;
   }
 
   /// The DNF list is built lazily from My Logs and cached per refresh.
@@ -819,7 +820,7 @@ class GeocachingClient implements CacheDetailsLoader {
     final logs = parseCacheLogs(
       utf8.decode(response.bodyBytes, allowMalformed: true),
     );
-    _logsCache[page.geocode] = logs;
+    _remember(_logsCache, page.geocode, logs);
     return logs;
   }
 
@@ -847,7 +848,7 @@ class GeocachingClient implements CacheDetailsLoader {
     final photos = parseGallery(
       utf8.decode(response.bodyBytes, allowMalformed: true),
     );
-    _galleryCache[page.geocode] = photos;
+    _remember(_galleryCache, page.geocode, photos);
     return photos;
   }
 
