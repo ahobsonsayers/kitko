@@ -820,7 +820,7 @@ void main() {
     await tester.drag(find.text('Riverside Walk'), const Offset(0, -400));
     await tester.pumpAndSettle();
 
-    expect(find.text('Type'), findsOneWidget);
+    expect(find.text('Type'), findsNothing);
     expect(find.text(Cache.types[2]!.description), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('type-help')));

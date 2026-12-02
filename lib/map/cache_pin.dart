@@ -80,9 +80,19 @@ class StatusFace extends StatelessWidget {
     required this.found,
     required this.glyphSize,
     this.semanticLabel,
+    this.icon,
+    this.color,
+    this.elevated = true,
   });
 
   final bool found;
+
+  /// A log that is neither a find nor a DNF overrides the face and its colour.
+  final IconData? icon;
+  final Color? color;
+
+  /// The shadow lifts the badge off the raster; inside the card it adds noise.
+  final bool elevated;
 
   /// The glyph the badge sits on; the badge is half its size, 11–14dp.
   final double glyphSize;
@@ -105,12 +115,15 @@ class StatusFace extends StatelessWidget {
         color: Colors.white,
         shape: BoxShape.circle,
         border: Border.all(color: Colors.black12),
-        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 2)],
+        boxShadow: elevated
+            ? const [BoxShadow(color: Colors.black26, blurRadius: 2)]
+            : null,
       ),
       child: Icon(
-        found ? PhosphorIconsFill.smiley : PhosphorIconsFill.smileySad,
+        icon ??
+            (found ? PhosphorIconsFill.smiley : PhosphorIconsFill.smileySad),
         size: size * 0.8,
-        color: found ? foundFaceColor : dnfFaceColor,
+        color: color ?? (found ? foundFaceColor : dnfFaceColor),
         semanticLabel: semanticLabel,
       ),
     );

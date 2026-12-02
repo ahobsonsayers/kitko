@@ -245,8 +245,10 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 - **Corner Style:** 16 dp on the top two corners of the map sheet; 12 dp for Material `Card` elsewhere.
 - **Background:** Map Surface. The card's header is pinned and stays opaque while the body scrolls under it.
 - **Shadow Strategy:** the sheet is the one elevation-8 surface (see Elevation).
-- **Header:** the drag handle and the title, with one action: Close. There is no expand/collapse button; the sheet is dragged open and shut, and a scrolled body returns to its top before a downward drag collapses it.
-- **Internal Padding:** 16 dp horizontal, 8 dp drag-handle top, 8 dp below the header row, 12 dp under the peek's distance line. The peek reads title, then the type, then the distance as Label text in Quiet Ink: three roles, not three body lines.
+- **Header:** the drag handle, the title and one action: Close. There is no expand/collapse button; the sheet is dragged open and shut, and a scrolled body returns to its top before a downward drag collapses it.
+- **The peek owns the identity:** title, then one row carrying the type glyph with its status face, the type name and that type's help button, and the distance as Label text in Quiet Ink at the row's right edge. The body never repeats the type. The peek shows only what the pin already carries: nothing that needs its own fetch appears there.
+- **Internal Padding:** 16 dp horizontal, 8 dp drag-handle top, 8 dp below the header row, 12 dp under the last peek row.
+- **Body rhythm:** Code and Coordinates open the body as rows you can act on — Code opens the cache on the site, Coordinates copies the decimal pair. Facts follow as the two-column grid. Every section after the first is opened by a full-bleed 1 dp hairline (`outlineVariant`) with 8 dp above it and the header's 16 dp below; each section's count rides in its header (`Photos · 12`, `Logs · newest 10 of 143`), never on a line of its own.
 
 ### Inputs / Fields
 
@@ -264,7 +266,7 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 
 **The cache pin.** 34×38 dp drawn shape, one unioned path, type colour, 2 dp white outline, 3 blur silhouette shadow, an 18 dp white type glyph centred in the circle, an optional white status face at the top-right (11–14 dp, half the glyph), and a red 4 dp ring plus 1.5 dp white core when selected. The tap box is 48×48 and never draws.
 
-**The status face.** A white circle with a Phosphor Fill smiley (Trail Green, found) or sad face (Signal Red, Did Not Find), sized to half the glyph it sits on, clamped 11–14 dp, with a black12 hairline and a 2 blur shadow. It is the only way status appears on the map or in a list.
+**The status face.** A white circle with a Phosphor Fill smiley (Trail Green, found) or sad face (Signal Red, Did Not Find), sized to half the glyph it sits on, clamped 11–14 dp, with a black12 hairline and a 2 blur shadow. It is the only way status appears on the map or in a list. Inside the card it drops the shadow, and a log that is neither a find nor a DNF swaps the glyph — notepad for a note, wrench for maintenance, speech bubble for anything else — all in Quiet Ink, so colour stays the answer and shape carries the kind.
 
 **The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading", or the `© OSM` credit alone. Bottom-left, credit first. The credit's touch target is 48 dp tall behind its 30 dp pill.
 
@@ -273,6 +275,10 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 **The cluster.** A 40 dp circle: Map Surface fill, a 3 dp ring in the dominant type's colour, the count in Ink at 16 sp bold. Colour is the ring, not the disc, so a dense area reads as a pattern of types instead of a wall of them.
 
 **The rate-limit banner.** Error container, 12 dp radius, 48 dp tall. It fades out over 150 ms after its five seconds; nothing else on the map animates on a timer.
+
+**The log faces.** The Logs section opens with a row of the newest ten logs as 12 dp status faces (smiley Trail Green for a find, sad face Signal Red for a Did Not Find, Quiet Ink notepad for a note, Quiet Ink wrench for maintenance — needs or owner — and a Quiet Ink speech bubble for any other activity), oldest on the left, shadowless on the card's surface, and the site's total in Body Small Quiet Ink at the row's right (`138 logs`, `1 log`); `No logs yet` when the cache has none. Faces rather than counts, because ten faces say "nine finds and one miss" without arithmetic. Each log row leads with its own face at the same 12 dp and reads type, comment, then `author · date`; a hairline separates the rows, so a row reads as an entry and not as another section heading.
+
+**The photo grid.** Square tiles inside the 16 dp gutters, 8 dp gaps, 12 dp corners, six tiles at most; the sixth carries a black54 scrim with `+N` when the gallery holds more. The row fits the gallery: one photo spans the width at a 16:9 crop, two share it, three or more sit three a row. Tiles load the full picture, never the site's thumbnail, decoded at the tile's own pixels × the device ratio.
 
 **Icons, one language per job.** Phosphor Fill for content (cache types, status faces, section marks, places, trackables); Material for chrome (navigation, app bars, close, chevrons, external links). A row never mixes the two.
 
@@ -292,7 +298,7 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 
 - **Don't** add skeuomorphic outdoor theming: no wood, leather, faux paper, compass roses or gear textures. The confirmed anti-reference.
 - **Don't** use the Material primary on the map or as a cache-type colour.
-- **Don't** recolour a pin or invent a chip to show found/DNF; the white face badge is the only status signal in map and list rows.
+- **Don't** recolour a pin or invent a chip to show found/DNF; the white face badge is the only status signal on the map and in list rows.
 - **Don't** add a second shadow scale or a glow; elevation values are 3, 8 and the pin's 3 blur, nothing else.
 - **Don't** hand-pick font sizes per screen; the welcome headline and the cluster count are the only exceptions.
 - **Don't** redesign the pin geometry ad hoc: 34×38 shape, 28 dp circle, 9 dp tail, 15 dp base, 2 dp outline and a 48 dp tap box are settled and test-pinned.

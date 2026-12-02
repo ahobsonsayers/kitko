@@ -14,6 +14,7 @@ import 'package:html/dom.dart' as dom;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import 'cache_help.dart';
+import 'log_faces.dart';
 import 'cache_image_viewer.dart';
 import 'cache_pin.dart';
 
@@ -70,6 +71,29 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
   Uri get _pageUrl =>
       Uri.parse('https://www.geocaching.com/geocache/${widget.cache.geocode}');
 
+  Future<void> _openPage() async {
+    bool opened;
+    try {
+      opened = await widget.openUrl(_pageUrl);
+    } on Exception {
+      opened = false;
+    }
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not open geocaching.com')),
+    );
+  }
+
+  Future<void> _copyCoordinates() async {
+    final text =
+        '${widget.cache.lat.toStringAsFixed(5)}, '
+        '${widget.cache.lon.toStringAsFixed(5)}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Coordinates copied')));
+  }
+
   Future<void> _loadPage({bool refresh = false}) async {
     final loader = widget.loader;
     if (loader == null || _loadingPage) return;
@@ -118,14 +142,30 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _TypeRow(cache: widget.cache),
         _markers(page),
-        _DetailRow(label: 'Code', value: widget.cache.geocode),
         _DetailRow(
+          key: const ValueKey('code-row'),
+          label: 'Code',
+          value: widget.cache.geocode,
+          trailing: const Icon(
+            Icons.open_in_new,
+            size: 20,
+            semanticLabel: 'Open on geocaching.com',
+          ),
+          onTap: () => unawaited(_openPage()),
+        ),
+        _DetailRow(
+          key: const ValueKey('coordinates-row'),
           label: 'Coordinates',
           value:
               '${widget.cache.lat.toStringAsFixed(5)}, '
               '${widget.cache.lon.toStringAsFixed(5)}',
+          trailing: const Icon(
+            Icons.copy,
+            size: 20,
+            semanticLabel: 'Copy coordinates',
+          ),
+          onTap: () => unawaited(_copyCoordinates()),
         ),
         if (widget.loader != null) ...[
           const Divider(height: 24),
@@ -137,27 +177,43 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
               onRetry: () => _loadPage(refresh: true),
             ),
           if (_locked) const _PremiumNotice(),
-          if (page != null) ...[
-            _Facts(details: page),
-            _Description(
-              details: page,
-              pageUrl: _pageUrl,
-              openUrl: widget.openUrl,
-            ),
-            if (page.hint != null) _hint(page.hint!),
-            if (page.attributes.isNotEmpty)
-              _Attributes(attributes: page.attributes),
-            if (page.waypoints.isNotEmpty)
-              _Waypoints(waypoints: page.waypoints),
-            if (page.trackables.isNotEmpty)
-              _Trackables(trackables: page.trackables, openUrl: widget.openUrl),
-            _photosSection(),
-            _logsSection(),
-          ],
+          if (page != null) ..._sections(page),
         ],
         const SizedBox(height: 24),
       ],
     );
+  }
+
+  /// The page's sections, each after the first opened by a hairline.
+  List<Widget> _sections(CacheDetails page) {
+    final sections = <Widget>[
+      _Facts(details: page),
+      _Description(details: page, pageUrl: _pageUrl, openUrl: widget.openUrl),
+      if (page.hint != null) _hint(page.hint!),
+      if (page.attributes.isNotEmpty) _Attributes(attributes: page.attributes),
+      if (page.waypoints.isNotEmpty) _Waypoints(waypoints: page.waypoints),
+      if (page.trackables.isNotEmpty)
+        _Trackables(trackables: page.trackables, openUrl: widget.openUrl),
+      if (_hasPhotos) _photosSection(),
+      _logsSection(),
+    ];
+    return [
+      for (final (index, section) in sections.indexed) ...[
+        if (index > 0) const _SectionDivider(),
+        section,
+      ],
+    ];
+  }
+
+  bool get _hasPhotos =>
+      (_gallery?.isNotEmpty ?? false) ||
+      _galleryError != null ||
+      _loadingGallery;
+
+  /// The site's own total when it gives one; the loaded list otherwise.
+  String? get _photoCount {
+    final count = _page?.galleryCount ?? _gallery?.length;
+    return count == null ? null : '$count';
   }
 
   Future<void> _loadLogs(CacheDetails page, {bool refresh = false}) async {
@@ -226,7 +282,11 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       key: const ValueKey('photos'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionHeader(icon: PhosphorIconsFill.images, title: 'Photos'),
+        _SectionHeader(
+          icon: PhosphorIconsFill.images,
+          title: 'Photos',
+          count: _photoCount,
+        ),
         if (_loadingGallery)
           const _LoadingRow(
             key: ValueKey('gallery-loading'),
@@ -240,42 +300,92 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
               if (page != null) unawaited(_loadGallery(page, refresh: true));
             },
           ),
-        if (photos != null && photos.isNotEmpty)
-          SizedBox(
-            height: 96,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              itemCount: photos.length,
-              separatorBuilder: (context, index) => const SizedBox(width: 8),
-              itemBuilder: (context, index) => Semantics(
-                key: ValueKey('photo-$index'),
-                button: true,
-                label: photos[index].caption ?? 'Photo ${index + 1}',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () =>
-                      unawaited(showCacheImages(context, photos, index: index)),
-                  child: ClipRRect(
-                    borderRadius: const BorderRadius.all(Radius.circular(8)),
-                    child: SizedBox(
-                      width: 96,
-                      height: 96,
-                      child: CachedNetworkImage(
-                        imageUrl:
-                            photos[index].thumbnailUrl ?? photos[index].url,
-                        fit: BoxFit.cover,
-                        placeholder: (context, url) => const SizedBox.shrink(),
-                        errorWidget: (context, url, error) =>
-                            const Icon(Icons.broken_image_outlined),
+        if (photos != null && photos.isNotEmpty) _photoGrid(photos),
+      ],
+    );
+  }
+
+  /// The row follows the gallery: one photo spans it, two share it, more sit
+  /// three a row; six at most, the last carrying the count of the rest.
+  Widget _photoGrid(List<CacheImage> photos) {
+    const gap = 8.0;
+    final width = MediaQuery.sizeOf(context).width - 32;
+    final shown = photos.take(6).toList();
+    final extra = photos.length - shown.length;
+    final columns = shown.length < 3 ? shown.length : 3;
+    final tile = (width - gap * (columns - 1)) / columns;
+    // A lone photo would be 380 dp tall as a square, so it keeps a 16:9 crop.
+    final height = columns == 1 ? tile * 9 / 16 : tile;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final (index, photo) in shown.indexed)
+            _photoTile(
+              photos,
+              photo,
+              index: index,
+              width: tile,
+              height: height,
+              extra: index == shown.length - 1 ? extra : 0,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _photoTile(
+    List<CacheImage> photos,
+    CacheImage photo, {
+    required int index,
+    required double width,
+    required double height,
+    required int extra,
+  }) {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final name = photo.caption ?? 'Photo ${index + 1}';
+    return Semantics(
+      key: ValueKey('photo-$index'),
+      button: true,
+      excludeSemantics: true,
+      label: extra > 0 ? '$name, $extra more' : name,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => unawaited(showCacheImages(context, photos, index: index)),
+        child: ClipRRect(
+          borderRadius: const BorderRadius.all(Radius.circular(12)),
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CachedNetworkImage(
+                  imageUrl: photo.url,
+                  memCacheWidth: (width * dpr).round(),
+                  fit: BoxFit.cover,
+                  placeholder: (context, url) => const SizedBox.shrink(),
+                  errorWidget: (context, url, error) =>
+                      const Icon(Icons.broken_image_outlined),
+                ),
+                if (extra > 0)
+                  ColoredBox(
+                    color: Colors.black54,
+                    child: Center(
+                      child: Text(
+                        '+$extra',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(color: Colors.white),
                       ),
                     ),
                   ),
-                ),
-              ),
+              ],
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 
@@ -284,13 +394,13 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     if (page == null) return const SizedBox.shrink();
     final logs = _logs;
     final shown = logs == null ? const <CacheLog>[] : logs.take(10).toList();
-    final total = page.logCount;
-    String? subtitle;
-    if (shown.isNotEmpty) {
-      subtitle = total != null && shown.length < total
-          ? 'newest ${shown.length} of $total'
-          : 'newest ${shown.length}';
-    }
+    final totalText = switch (page.logCount) {
+      null => null,
+      1 => '1 log',
+      final total => '$total logs',
+    };
+    final quiet = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
     return Column(
       key: const ValueKey('logs'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -299,15 +409,18 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           icon: PhosphorIconsFill.chatsCircle,
           title: 'Logs',
         ),
-        if (subtitle != null)
+        if (logs != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              subtitle,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
+            child: shown.isEmpty
+                ? Text('No logs yet', style: quiet)
+                : Row(
+                    children: [
+                      LogFaces(logs: shown),
+                      const Spacer(),
+                      if (totalText != null) Text(totalText, style: quiet),
+                    ],
+                  ),
           ),
         if (_loadingLogs)
           const _LoadingRow(
@@ -320,7 +433,14 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
             message: _logsError!,
             onRetry: () => unawaited(_loadLogs(page, refresh: true)),
           ),
-        for (var index = 0; index < shown.length; index++)
+        for (var index = 0; index < shown.length; index++) ...[
+          if (index > 0)
+            Divider(
+              key: ValueKey('log-divider-$index'),
+              height: 1,
+              thickness: 1,
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
           _LogTile(
             key: ValueKey('log-$index'),
             index: index,
@@ -328,6 +448,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
             pageUrl: _pageUrl,
             openUrl: widget.openUrl,
           ),
+        ],
       ],
     );
   }
@@ -402,46 +523,6 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
       child: Wrap(spacing: 8, runSpacing: 4, children: markers),
-    );
-  }
-}
-
-class _TypeRow extends StatelessWidget {
-  const _TypeRow({required this.cache});
-
-  final Cache cache;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final style = pinStyleFor(cache.typeId);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 4, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Type', style: theme.textTheme.labelMedium),
-          const SizedBox(height: 2),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: CacheGlyph(style: style, size: 18, color: style.color),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(cache.typeName, style: theme.textTheme.bodyLarge),
-              ),
-              CacheHelpButton(
-                key: const ValueKey('type-help'),
-                title: cache.typeName,
-                body: cache.typeDescription,
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }
@@ -530,11 +611,13 @@ class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     required this.icon,
     required this.title,
+    this.count,
     this.trailing,
   });
 
   final IconData icon;
   final String title;
+  final String? count;
   final Widget? trailing;
 
   @override
@@ -546,9 +629,44 @@ class _SectionHeader extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
           const SizedBox(width: 6),
-          Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
-          ?trailing,
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: title, style: theme.textTheme.titleSmall),
+                  if (count != null)
+                    TextSpan(
+                      text: ' · $count',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 4), trailing!],
         ],
+      ),
+    );
+  }
+}
+
+/// One hairline between sections: 8 dp above it, 16 dp below it in the header.
+class _SectionDivider extends StatelessWidget {
+  const _SectionDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Divider(
+        key: const ValueKey('section-divider'),
+        height: 1,
+        thickness: 1,
+        color: Theme.of(context).colorScheme.outlineVariant,
       ),
     );
   }
@@ -994,73 +1112,93 @@ class _LogTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(log.type, style: theme.textTheme.titleSmall),
-          Text(
-            '${log.author} · ${log.date}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: LogFace(
+              key: ValueKey('log-face-$index'),
+              kind: logKindOf(log.type),
             ),
           ),
-          if (log.text.isNotEmpty)
-            HtmlWidget(
-              resolveHtmlLinks(log.text, pageUrl),
-              baseUrl: pageUrl,
-              renderMode: RenderMode.column,
-              textStyle: theme.textTheme.bodyMedium,
-              onTapUrl: (url) {
-                final uri = Uri.tryParse(url);
-                if (uri != null) unawaited(openUrl(uri));
-                return true;
-              },
-            ),
-          if (log.images.isNotEmpty)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (
-                  var imageIndex = 0;
-                  imageIndex < log.images.length;
-                  imageIndex++
-                )
-                  Semantics(
-                    button: true,
-                    label:
-                        log.images[imageIndex].caption ??
-                        'Photo ${imageIndex + 1}',
-                    child: GestureDetector(
-                      key: ValueKey('log-image-$index-$imageIndex'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => unawaited(
-                        showCacheImages(context, log.images, index: imageIndex),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(8),
-                        ),
-                        child: SizedBox(
-                          width: 64,
-                          height: 64,
-                          child: CachedNetworkImage(
-                            imageUrl: log.images[imageIndex].url,
-                            memCacheWidth: 128,
-                            fit: BoxFit.cover,
-                            placeholder: (context, url) =>
-                                const SizedBox.shrink(),
-                            errorWidget: (context, url, error) =>
-                                const Icon(Icons.broken_image_outlined),
+                Text(log.type, style: theme.textTheme.titleSmall),
+                if (log.text.isNotEmpty)
+                  HtmlWidget(
+                    resolveHtmlLinks(log.text, pageUrl),
+                    baseUrl: pageUrl,
+                    renderMode: RenderMode.column,
+                    textStyle: theme.textTheme.bodyMedium,
+                    onTapUrl: (url) {
+                      final uri = Uri.tryParse(url);
+                      if (uri != null) unawaited(openUrl(uri));
+                      return true;
+                    },
+                  ),
+                if (log.images.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (
+                        var imageIndex = 0;
+                        imageIndex < log.images.length;
+                        imageIndex++
+                      )
+                        Semantics(
+                          button: true,
+                          label:
+                              log.images[imageIndex].caption ??
+                              'Photo ${imageIndex + 1}',
+                          child: GestureDetector(
+                            key: ValueKey('log-image-$index-$imageIndex'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => unawaited(
+                              showCacheImages(
+                                context,
+                                log.images,
+                                index: imageIndex,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: const BorderRadius.all(
+                                Radius.circular(8),
+                              ),
+                              child: SizedBox(
+                                width: 64,
+                                height: 64,
+                                child: CachedNetworkImage(
+                                  imageUrl: log.images[imageIndex].url,
+                                  memCacheWidth: (64 * dpr).round(),
+                                  fit: BoxFit.cover,
+                                  placeholder: (context, url) =>
+                                      const SizedBox.shrink(),
+                                  errorWidget: (context, url, error) =>
+                                      const Icon(Icons.broken_image_outlined),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
+                    ],
                   ),
+                Text(
+                  '${log.author} · ${log.date}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
+          ),
         ],
       ),
     );
@@ -1068,22 +1206,39 @@ class _LogTile extends StatelessWidget {
 }
 
 class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
+  const _DetailRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.trailing,
+    this.onTap,
+  });
 
   final String label;
   final String value;
+  final Widget? trailing;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: theme.textTheme.labelMedium),
-          Text(value, style: theme.textTheme.bodyLarge),
-        ],
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: theme.textTheme.labelMedium),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: Text(value, style: theme.textTheme.bodyLarge)),
+                if (trailing != null) ...[const SizedBox(width: 6), trailing!],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -5,6 +7,7 @@ import '../api/cache.dart';
 import '../api/cache_details_loader.dart';
 import '../format/distance.dart';
 import 'cache_details_view.dart';
+import 'cache_help.dart';
 import 'cache_pin.dart';
 
 /// A non-modal card over the map: a small peek when a pin is tapped, which
@@ -178,16 +181,44 @@ class _PinPopupState extends State<PinPopup>
   double _peekHeight(BuildContext context, double width) {
     final bodyStyle =
         Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
-    // The type row carries the glyph and its gap; the distance has the padding.
-    final type = _textHeight(
+    // One row carries the glyph, the type, the help button and the distance;
+    // the name wraps inside what those leave, and the row is as tall as the
+    // compact help button (40 dp) even when the name is short.
+    final typeText = _textHeight(
       context,
       widget.cache.typeName,
       bodyStyle,
-      width - 56,
+      width -
+          32 -
+          24 -
+          40 -
+          8 -
+          _textWidth(
+            context,
+            _distanceText,
+            Theme.of(context).textTheme.labelMedium ?? const TextStyle(),
+            width,
+          ),
     );
-    final distance = _textHeight(context, _distanceText, bodyStyle, width - 32);
-    // 2 dp between type and distance, 12 dp under the distance.
-    return _headerHeight(context, width) + type + 2 + distance + 12;
+    // The help button is a compact IconButton, 40 dp tall.
+    final type = typeText < 40 ? 40.0 : typeText;
+    return _headerHeight(context, width) + type + 12;
+  }
+
+  double _textWidth(
+    BuildContext context,
+    String text,
+    TextStyle style,
+    double maxWidth,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: maxWidth);
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 
   double _textHeight(
@@ -340,15 +371,27 @@ class _PinPopupState extends State<PinPopup>
                               ],
                             ),
                             const SizedBox(width: 6),
-                            Flexible(child: Text(widget.cache.typeName)),
+                            Expanded(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(child: Text(widget.cache.typeName)),
+                                  CacheHelpButton(
+                                    key: const ValueKey('type-help'),
+                                    title: 'Cache type',
+                                    body: widget.cache.typeDescription,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _distanceText,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
                           ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _distanceText,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
                         ),
                       ],
                     ),

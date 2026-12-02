@@ -7,6 +7,7 @@ import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/cache_details_loader.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/map/cache_pin.dart';
+import 'package:geocache/map/log_faces.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
@@ -94,6 +95,24 @@ List<CacheLog> _makeLogs(int count) => List.generate(
     text: 'Nice walk',
   ),
 );
+
+/// Newest first, [found] finds then [dnf] did-not-finds.
+List<CacheLog> _mixLogs(int found, int dnf) => [
+  for (var i = 0; i < found; i++)
+    CacheLog(
+      type: 'Found it',
+      author: 'Finder$i',
+      date: '05/03/2026',
+      text: '',
+    ),
+  for (var i = 0; i < dnf; i++)
+    CacheLog(
+      type: "Didn't find it",
+      author: 'Searcher$i',
+      date: '05/03/2026',
+      text: '',
+    ),
+];
 
 /// A name that wraps to two lines at any text scale, so the peek's content is
 /// at its tallest.
@@ -402,34 +421,41 @@ void main() {
           .position;
 
       expect(distance.bottom, lessThanOrEqualTo(peek.bottom));
+      expect(distance.right, lessThanOrEqualTo(peek.right));
       expect(scroll.maxScrollExtent, 0);
     });
   }
 
-  testWidgets('the peek reads title, type, then a quiet distance', (
+  testWidgets('the distance shares the type line, to its right', (
     tester,
   ) async {
     await pumpCard(tester);
 
     final distance = tester.widget<Text>(find.text('523 m'));
     final theme = Theme.of(tester.element(find.text('523 m')));
+    final type = tester.getRect(find.text('Traditional Cache'));
+    final shown = tester.getRect(find.text('523 m'));
+
     expect(distance.style?.color, theme.colorScheme.onSurfaceVariant);
     expect(
       distance.style?.fontSize,
       theme.textTheme.labelMedium?.fontSize,
-      reason: 'the distance is a label under the type, not a second body line',
+      reason: 'the distance is a label, not a second body line',
     );
     expect(
-      tester.getTopLeft(find.text('523 m')).dy,
-      greaterThan(tester.getTopLeft(find.text('Traditional Cache')).dy),
+      shown.center.dy,
+      closeTo(type.center.dy, 2),
+      reason: 'one row with the type, so the peek stays short',
     );
+    expect(shown.left, greaterThan(type.right));
   });
 
-  testWidgets('the peek never loads details', (tester) async {
-    final loader = FakeDetailsLoader(page: _page);
+  testWidgets('the peek loads nothing', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _mixLogs(8, 2));
     await pumpCard(tester, loader: loader);
 
     expect(loader.pageCalls, 0);
+    expect(loader.logCalls, 0);
     expect(find.byKey(const ValueKey('details-loading')), findsNothing);
   });
 
@@ -445,6 +471,241 @@ void main() {
     await expand(tester);
 
     expect(loader.pageCalls, 1);
+  });
+
+  testWidgets('the distance sits at the card\'s right edge', (tester) async {
+    await pumpCard(tester);
+
+    final card = tester.getRect(find.byType(CustomScrollView));
+    final distance = tester.getRect(find.text('523 m'));
+
+    expect(card.right - distance.right, 16);
+  });
+
+  testWidgets('the type reads once, in the header', (tester) async {
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+
+    expect(find.text('Traditional Cache'), findsOneWidget);
+    expect(find.text('Type'), findsNothing);
+  });
+
+  testWidgets('the type help explains the type from the peek', (tester) async {
+    await pumpCard(tester);
+
+    expect(find.text(_cache.typeDescription), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('type-help')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cache type'), findsOneWidget);
+    expect(find.text(_cache.typeDescription), findsOneWidget);
+  });
+
+  testWidgets('the action icon sits beside the value it acts on', (
+    tester,
+  ) async {
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+
+    final value = tester.getRect(find.text('GC9XKQ1'));
+    final icon = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('code-row')),
+        matching: find.byIcon(Icons.open_in_new),
+      ),
+    );
+
+    expect(icon.left - value.right, lessThanOrEqualTo(8));
+    expect(
+      icon.left,
+      lessThan(tester.getRect(find.byType(CustomScrollView)).center.dx),
+    );
+  });
+
+  testWidgets('the code row opens the cache page', (tester) async {
+    final urls = <Uri>[];
+    await pumpCard(
+      tester,
+      loader: FakeDetailsLoader(page: _page),
+      openUrl: (url) async {
+        urls.add(url);
+        return true;
+      },
+    );
+    await expand(tester);
+
+    await tapVisible(tester, find.byKey(const ValueKey('code-row')));
+
+    expect(
+      urls.single.toString(),
+      'https://www.geocaching.com/geocache/GC9XKQ1',
+    );
+  });
+
+  testWidgets('the coordinate row copies decimal coordinates', (tester) async {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+
+    await tapVisible(tester, find.byKey(const ValueKey('coordinates-row')));
+
+    expect(copied.single, '51.45451, -2.58791');
+    expect(find.text('Coordinates copied'), findsOneWidget);
+  });
+
+  testWidgets('sections are separated by hairlines', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: _page,
+      logs: _makeLogs(10),
+      gallery: _photos,
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    final dividers = find.byKey(const ValueKey('section-divider'));
+    expect(dividers, findsWidgets);
+    final first = tester.getRect(dividers.first);
+    final description = tester.getRect(find.text('Description'));
+    expect(first.bottom, lessThan(description.top));
+    expect(description.top - first.bottom, 16);
+  });
+
+  testWidgets('the photos header counts the gallery', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, gallery: _photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('photos')));
+
+    expect(find.text('Photos · 2', findRichText: true), findsOneWidget);
+  });
+
+  testWidgets('photos are a grid of six with a count on the last', (
+    tester,
+  ) async {
+    final photos = List.generate(
+      10,
+      (i) => CacheImage(url: 'https://example.test/$i.jpg'),
+    );
+    final loader = FakeDetailsLoader(page: _page, gallery: photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('photos')));
+
+    expect(find.byKey(const ValueKey('photo-6')), findsNothing);
+    expect(find.byKey(const ValueKey('photo-5')), findsOneWidget);
+    expect(find.text('+4'), findsOneWidget);
+  });
+
+  testWidgets('the sixth tile opens the viewer at its own index', (
+    tester,
+  ) async {
+    final photos = List.generate(
+      10,
+      (i) => CacheImage(url: 'https://example.test/$i.jpg'),
+    );
+    final loader = FakeDetailsLoader(page: _page, gallery: photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('photo-5')));
+
+    await tester.tap(find.byKey(const ValueKey('photo-5')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('6 / 10'), findsOneWidget);
+  });
+
+  testWidgets('one photo spans the row, two share it', (tester) async {
+    for (final (count, columns) in [(1, 1), (2, 2), (3, 3)]) {
+      final photos = List.generate(
+        count,
+        (i) => CacheImage(url: 'https://example.test/$i.jpg'),
+      );
+      await pumpCard(
+        tester,
+        loader: FakeDetailsLoader(page: _page, gallery: photos),
+      );
+      await expand(tester);
+      await scrollTo(tester, find.byKey(const ValueKey('photos')));
+
+      final first = tester.getRect(find.byKey(const ValueKey('photo-0')));
+      final card = tester.getRect(find.byType(CustomScrollView));
+      final expected = (card.width - 32 - 8 * (columns - 1)) / columns;
+      expect(first.width, closeTo(expected, 0.5), reason: '$count photos');
+      if (count == 1) {
+        expect(
+          first.height,
+          lessThan(first.width),
+          reason: 'a lone photo is not 380 dp tall',
+        );
+      } else {
+        expect(first.height, closeTo(first.width, 0.5));
+        expect(
+          tester.getRect(find.byKey(const ValueKey('photo-1'))).top,
+          first.top,
+          reason: 'two photos share the row',
+        );
+      }
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      // Drop the tree: a same-shaped widget would keep the old gallery state.
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the plus count is spelled out for a screen reader', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final photos = List.generate(
+      10,
+      (i) => CacheImage(url: 'https://example.test/$i.jpg'),
+    );
+    final loader = FakeDetailsLoader(page: _page, gallery: photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('photo-5')));
+
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('photo-5'))).label,
+      'Photo 6, 4 more',
+    );
+    handle.dispose();
+  });
+
+  testWidgets('a photo tile decodes at the width it is drawn', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, gallery: _photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('photo-0')));
+
+    final image = tester.widget<CachedNetworkImage>(
+      find.descendant(
+        of: find.byKey(const ValueKey('photo-0')),
+        matching: find.byType(CachedNetworkImage),
+      ),
+    );
+    // Two photos share the phone body: (412 - 32 - 8) / 2, rounded, at dpr 1.
+    expect(image.memCacheWidth, 186);
+    expect(
+      image.imageUrl,
+      'https://example.test/1.jpg',
+      reason: 'the grid shows the picture, not the site thumbnail',
+    );
   });
 
   testWidgets('the handle and close stay while the details scroll', (
@@ -923,15 +1184,107 @@ void main() {
     expect(find.text('1 / 2'), findsOneWidget);
   });
 
-  testWidgets('the logs header carries the site total', (tester) async {
-    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(10));
+  testWidgets('the logs section shows the faces and the total', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _mixLogs(8, 2));
     await pumpCard(tester, loader: loader);
     await expand(tester);
-
     await scrollTo(tester, find.byKey(const ValueKey('logs')));
 
-    expect(find.text('Logs'), findsOneWidget);
-    expect(find.text('newest 10 of 143'), findsOneWidget);
+    // The faces say what the logs say; the total says how many there are.
+    expect(find.byType(LogFaces), findsOneWidget);
+    expect(find.text('143 logs'), findsOneWidget);
+    expect(
+      find.textContaining('8 found'),
+      findsNothing,
+      reason: 'ten faces already say it',
+    );
+  });
+
+  testWidgets('a single log on the site reads as one log', (tester) async {
+    final page = const CacheDetails(geocode: 'GC9XKQ1', logCount: 1);
+    final loader = FakeDetailsLoader(page: page, logs: _makeLogs(1));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    expect(find.text('1 log'), findsOneWidget);
+  });
+
+  testWidgets('the logs section says when there are none', (tester) async {
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    expect(find.text('No logs yet'), findsOneWidget);
+  });
+
+  testWidgets('a short screen keeps the distance in the peek', (tester) async {
+    tester.view.physicalSize = const Size(915, 412);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PinPopup(cache: _cache, distanceMeters: 523, onClose: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final peek = tester.getRect(find.byType(CustomScrollView));
+    final distance = tester.getRect(find.text('523 m'));
+    expect(distance.bottom, lessThanOrEqualTo(peek.bottom));
+  });
+
+  testWidgets('a log reads type, comment, then who and when', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: _page,
+      logs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'anytar',
+          date: '11/14/2026',
+          text: 'Found only a magnet',
+        ),
+      ],
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('log-0')));
+
+    final type = tester.getRect(find.text('Found it'));
+    final comment = tester.getRect(
+      find.textContaining('Found only a magnet', findRichText: true).first,
+    );
+    final meta = tester.getRect(find.text('anytar · 11/14/2026'));
+
+    expect(type.top, lessThan(comment.top));
+    expect(comment.top, lessThan(meta.top));
+  });
+
+  testWidgets('every log row carries its own face', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _mixLogs(1, 1));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    expect(find.byKey(const ValueKey('log-face-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('log-face-1')), findsOneWidget);
+  });
+
+  testWidgets('log rows are separated by a hairline', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(3));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    expect(find.byKey(const ValueKey('log-divider-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('log-divider-2')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('log-divider-3')),
+      findsNothing,
+      reason: 'nothing follows the last log',
+    );
   });
 
   testWidgets('ten log rows show type, author, date and text', (tester) async {
@@ -960,7 +1313,6 @@ void main() {
 
     expect(find.byKey(const ValueKey('log-2')), findsOneWidget);
     expect(find.byKey(const ValueKey('log-3')), findsNothing);
-    expect(find.text('newest 3 of 143'), findsOneWidget);
   });
 
   testWidgets('a failed logbook offers Retry and keeps the rest', (
@@ -1167,8 +1519,8 @@ void main() {
     );
     expect(
       thumbnail.memCacheWidth,
-      128,
-      reason: 'a 64 dp tile must not decode the full-size log photo',
+      64,
+      reason: 'a 64 dp tile decodes at its own pixels on a 1x screen',
     );
     await tapVisible(tester, find.byKey(const ValueKey('log-image-0-1')));
 
@@ -1198,18 +1550,5 @@ void main() {
 
     expect(atLift, greaterThan(before));
     expect(later, greaterThan(atLift), reason: 'the fling stopped at lift');
-  });
-
-  testWidgets('the type help explains the cache type', (tester) async {
-    final loader = FakeDetailsLoader(page: _page);
-    await pumpCard(tester, loader: loader);
-    await expand(tester);
-
-    expect(find.text(Cache.types[2]!.description), findsNothing);
-
-    await tester.tap(find.byKey(const ValueKey('type-help')));
-    await tester.pumpAndSettle();
-
-    expect(find.text(Cache.types[2]!.description), findsOneWidget);
   });
 }
