@@ -27,7 +27,7 @@ class HomeShell extends StatefulWidget {
     this.viewStore,
     this.placeSearch,
     this.themeMode = ThemeMode.system,
-    this.onThemeModeChanged,
+    required this.onThemeModeChanged,
   });
 
   final GeocachingClient client;
@@ -39,7 +39,7 @@ class HomeShell extends StatefulWidget {
   final MapViewStore? viewStore;
   final PlaceSearch? placeSearch;
   final ThemeMode themeMode;
-  final ValueChanged<ThemeMode>? onThemeModeChanged;
+  final ValueChanged<ThemeMode> onThemeModeChanged;
 
   @override
   State<HomeShell> createState() => _HomeShellState();

@@ -72,6 +72,7 @@ var serverParameters = {
           onShowOnMap: (cache) => shown = cache,
           onSessionExpired: () => expired = true,
           onLogout: () {},
+          onThemeModeChanged: (_) {},
         ),
       ),
     );

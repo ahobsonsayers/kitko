@@ -62,6 +62,7 @@ var serverParameters = {
           client: client,
           onSessionExpired: () {},
           onLogout: () => loggedOut = true,
+          onThemeModeChanged: (_) {},
           positionLoader: () async => (lat: 51.45, lon: -2.59),
           tileProvider: NullTileProvider(),
           placeSearch: PlaceSearch(

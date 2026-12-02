@@ -22,7 +22,7 @@ class AccountScreen extends StatefulWidget {
     required this.onSessionExpired,
     required this.onLogout,
     this.themeMode = ThemeMode.system,
-    this.onThemeModeChanged,
+    required this.onThemeModeChanged,
   });
 
   final GeocachingClient client;
@@ -31,7 +31,7 @@ class AccountScreen extends StatefulWidget {
   final VoidCallback onSessionExpired;
   final VoidCallback onLogout;
   final ThemeMode themeMode;
-  final ValueChanged<ThemeMode>? onThemeModeChanged;
+  final ValueChanged<ThemeMode> onThemeModeChanged;
 
   @override
   AccountScreenState createState() => AccountScreenState();
@@ -135,7 +135,7 @@ class AccountScreenState extends State<AccountScreen> {
                 context,
                 onLogout: widget.onLogout,
                 themeMode: widget.themeMode,
-                onThemeModeChanged: widget.onThemeModeChanged ?? (_) {},
+                onThemeModeChanged: widget.onThemeModeChanged,
               ),
               icon: const Icon(Icons.settings_outlined),
             ),
