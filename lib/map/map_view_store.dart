@@ -7,10 +7,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 typedef MapView = ({double lat, double lon});
 
 abstract interface class MapViewStore {
+  /// The stored view, or null when none was saved or it cannot be read.
   Future<MapView?> read();
+
+  /// Replaces the stored view; a failed write costs the next launch's start.
   Future<void> save(MapView view);
 }
 
+/// The view in shared preferences, under one key.
 class SharedPreferencesMapViewStore implements MapViewStore {
   static const _key = 'map.view';
 
