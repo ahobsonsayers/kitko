@@ -44,6 +44,21 @@ void main() {
     return Response('not found', 404);
   }
 
+  test('resetSession drops the cached card and its logs', () async {
+    final requests = <Request>[];
+    final client = await clientWith(healthy, requests: requests);
+
+    final details = await client.loadCacheDetails('GC9XKQ1');
+    await client.loadLogs(details);
+    final cached = requests.length;
+
+    client.resetSession();
+    await client.loadCacheDetails('GC9XKQ1');
+    await client.loadLogs(details);
+
+    expect(requests.length, cached + 2);
+  });
+
   test('loads the page, then logs and gallery', () async {
     final requests = <Request>[];
     final client = await clientWith(healthy, requests: requests);

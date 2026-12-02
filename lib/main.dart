@@ -98,6 +98,7 @@ class _GeocacheAppState extends State<GeocacheApp> {
   }
 
   void _goToLogin() {
+    _client.resetSession();
     // Stale cookies must not survive: a login on a dead-cookie WebView
     // would immediately "succeed" and loop back to the map. Best-effort,
     // not awaited.

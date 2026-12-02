@@ -153,6 +153,25 @@ class GeocachingClient implements CacheDetailsLoader {
 
   String? _token;
 
+  /// Forgets everything the current session earned: the token and every page
+  /// parsed with it. A new sign-in must not read the previous user's pages.
+  void resetSession() {
+    _token = null;
+    _detailsCache.clear();
+    _logsCache.clear();
+    _galleryCache.clear();
+    _dnfPager = null;
+    _dnfHeaders = null;
+    _dnfEntries.clear();
+    _dnfResolved = 0;
+    _dnfKept.clear();
+    _dnfDates.clear();
+    _dnfExhausted = false;
+    _foundLogs.clear();
+    _foundDates.clear();
+    _labDates = null;
+  }
+
   /// The cache card's fetches, kept for the app run; only successes are stored
   /// so a Retry starts a fresh request.
   final _detailsCache = <String, CacheDetails>{};

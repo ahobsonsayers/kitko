@@ -356,6 +356,67 @@ void main() {
     expect(fake.saved, ThemeMode.dark);
   });
 
+  testWidgets('logging out forgets the session the client cached', (
+    tester,
+  ) async {
+    final gateway = InMemorySecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'tok'});
+    final client = _SpyClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        if (request.url.path.contains('serverparameters/params')) {
+          return Response(
+            '{"user:info":{"isLoggedIn":true,"username":"MapFan"}}',
+            200,
+          );
+        }
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+
+    await tester.pumpWidget(
+      GeocacheApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        tileProvider: NullTileProvider(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Log out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
+    await tester.pumpAndSettle();
+
+    expect(client.resets, 1, reason: 'the next sign-in must start clean');
+  });
+
+  testWidgets('a theme change is not animated', (tester) async {
+    await tester.pumpWidget(
+      GeocacheApp(sessionGateway: InMemorySecureStorage()),
+    );
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<MaterialApp>(find.byType(MaterialApp))
+          .themeAnimationStyle
+          ?.duration,
+      Duration.zero,
+      reason: 'interpolating the scheme repaints the whole map frame by frame',
+    );
+  });
+
   testWidgets('system mode follows the OS switching to dark', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
@@ -388,6 +449,18 @@ class FakeThemeStore implements ThemeStore {
   Future<void> save(ThemeMode value) async {
     saved = value;
     mode = value;
+  }
+}
+
+class _SpyClient extends GeocachingClient {
+  _SpyClient(super.session, {super.client});
+
+  int resets = 0;
+
+  @override
+  void resetSession() {
+    resets++;
+    super.resetSession();
   }
 }
 

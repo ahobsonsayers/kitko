@@ -105,6 +105,21 @@ void main() {
     },
   );
 
+  test(
+    'resetSession drops the token so the next request signs in again',
+    () async {
+      final client = await clientWith();
+
+      await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+      expect(tokenCalls, 1);
+
+      client.resetSession();
+      await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+
+      expect(tokenCalls, 2);
+    },
+  );
+
   test('token and search requests carry the client identity headers', () async {
     final client = await clientWith();
 
