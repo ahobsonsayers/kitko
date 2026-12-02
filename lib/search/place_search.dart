@@ -89,11 +89,12 @@ class PlaceSearch {
       final lat = double.tryParse('${item['lat']}');
       final lon = double.tryParse('${item['lon']}');
       if (lat == null || lon == null) continue;
-      final label = (item['display_name'] as String?)?.trim() ?? '';
-      final rawName = (item['name'] as String?)?.trim();
-      final name = rawName == null || rawName.isEmpty
-          ? label.split(',').first.trim()
-          : rawName;
+      final displayName = item['display_name'];
+      final rawName = item['name'];
+      final label = displayName is String ? displayName.trim() : '';
+      final name = rawName is String && rawName.trim().isNotEmpty
+          ? rawName.trim()
+          : label.split(',').first.trim();
       if (name.isEmpty) continue;
       places.add(Place(name: name, label: label, lat: lat, lon: lon));
     }
