@@ -142,6 +142,18 @@ void main() {
     expect(html, isNot(contains('script')));
   });
 
+  test('an inline text size falls back to the card', () {
+    final html = resolveHtmlLinks(
+      '<p><span style="font-size: 10px; color: red;">a</span>'
+      '<span style="font-size: 24px">b</span></p>',
+      Uri.parse(_pageUrl),
+    );
+
+    expect(html, isNot(contains('font-size')));
+    expect(html, contains('color: red'));
+    expect(html, contains('<span>b</span>'));
+  });
+
   test('a page without a description still parses its facts', () {
     final details = parse('''
       <h1 id="ctl00_ContentBody_CacheName">C</h1>

@@ -249,11 +249,22 @@ int? _logCount(Document document) {
   return found ? total : null;
 }
 
-/// Resolves the page's relative links and image sources, and drops scripts.
+/// Resolves the page's relative links and image sources, drops scripts, and
+/// drops inline text sizes so every cache reads at the card's own scale.
 String resolveHtmlLinks(String html, Uri pageUrl) {
   final fragment = html_parser.parseFragment(html);
   for (final node in fragment.querySelectorAll('script, style')) {
     node.remove();
+  }
+  for (final node in fragment.querySelectorAll('[style]')) {
+    final kept = node.attributes['style']!
+        .replaceAll(RegExp(r'font-size\s*:[^;]*;?', caseSensitive: false), '')
+        .trim();
+    if (kept.isEmpty) {
+      node.attributes.remove('style');
+    } else {
+      node.attributes['style'] = kept;
+    }
   }
   for (final image in fragment.querySelectorAll('img')) {
     var src = image.attributes['src'];
