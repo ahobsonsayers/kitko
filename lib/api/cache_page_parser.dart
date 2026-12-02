@@ -41,8 +41,8 @@ CacheDetails parseCacheDetailsDocument(
 
   return CacheDetails(
     geocode: geocode,
-    difficulty: _rating(document, 'ctl00_ContentBody_lblDifficulty'),
-    terrain: _rating(document, 'ctl00_ContentBody_lblTerrain'),
+    difficulty: _rating(document, 'difficulty'),
+    terrain: _rating(document, 'terrain'),
     size: _size(document),
     favoritePoints: _favoritePoints(document),
     owner: _owner(document),
@@ -69,9 +69,17 @@ CacheDetails parseCacheDetailsDocument(
   );
 }
 
-double? _rating(Document document, String id) {
-  final text = document.querySelector('#$id')?.text.trim() ?? '';
-  return double.tryParse(text.replaceAll(',', '.'));
+/// The rating is the star image's alt, "1.5 out of 5", in the page's order.
+double? _rating(Document document, String label) {
+  final rows = document.querySelectorAll('#ctl00_ContentBody_diffTerr dl');
+  for (final row in rows) {
+    final name = row.querySelector('dt')?.text.trim().toLowerCase() ?? '';
+    if (!name.startsWith(label)) continue;
+    final alt = row.querySelector('dd img')?.attributes['alt'] ?? '';
+    final value = alt.trim().split(RegExp(r'\s+')).first;
+    return double.tryParse(value.replaceAll(',', '.'));
+  }
+  return null;
 }
 
 String? _size(Document document) {

@@ -145,7 +145,12 @@ void main() {
   test('a page without a description still parses its facts', () {
     final details = parse('''
       <h1 id="ctl00_ContentBody_CacheName">C</h1>
-      <span id="ctl00_ContentBody_lblDifficulty">1.5</span>
+      <div id="ctl00_ContentBody_diffTerr">
+        <dl>
+          <dt>Difficulty:</dt>
+          <dd><img src="/images/stars/stars1_5.gif" alt="1.5 out of 5"></dd>
+        </dl>
+      </div>
     ''');
 
     expect(details.difficulty, 1.5);
