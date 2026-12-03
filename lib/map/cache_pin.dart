@@ -83,6 +83,7 @@ class StatusFace extends StatelessWidget {
     this.icon,
     this.color,
     this.elevated = true,
+    this.diameter,
   });
 
   final bool found;
@@ -97,6 +98,10 @@ class StatusFace extends StatelessWidget {
   /// The glyph the badge sits on; the badge is half its size, 11–14dp.
   final double glyphSize;
 
+  /// An explicit badge size, for faces that stand on their own in a list and
+  /// are not tied to a glyph.
+  final double? diameter;
+
   /// Read by screen readers where nothing else states the status. The map
   /// pin leaves it null: its marker label already says "found".
   final String? semanticLabel;
@@ -106,7 +111,7 @@ class StatusFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = sizeFor(glyphSize);
+    final size = diameter ?? sizeFor(glyphSize);
     return Container(
       width: size,
       height: size,

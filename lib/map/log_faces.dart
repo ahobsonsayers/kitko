@@ -42,6 +42,7 @@ class LogFace extends StatelessWidget {
     return StatusFace(
       found: kind == LogKind.found,
       glyphSize: size * 2,
+      diameter: size,
       elevated: false,
       icon: icon,
       color: color,
@@ -60,13 +61,16 @@ class LogFaces extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shown = logs.take(max).toList().reversed.toList();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
       children: [
-        for (final (index, log) in shown.indexed) ...[
-          if (index > 0) const SizedBox(width: 3),
-          LogFace(key: ValueKey('face-$index'), kind: logKindOf(log.type)),
-        ],
+        for (final (index, log) in shown.indexed)
+          LogFace(
+            key: ValueKey('face-$index'),
+            kind: logKindOf(log.type),
+            size: 22,
+          ),
       ],
     );
   }

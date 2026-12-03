@@ -47,6 +47,12 @@ void main() {
       ),
     );
 
+    expect(
+      tester.getSize(find.byKey(const ValueKey('face-0'))).width,
+      22,
+      reason: 'the strip is read at a glance, not as a row of dots',
+    );
+
     // The list arrives newest first; the row reads left to right in time.
     expect(iconOf('face-0').icon, PhosphorIconsFill.wrench);
     expect(iconOf('face-1').icon, PhosphorIconsFill.notepad);
