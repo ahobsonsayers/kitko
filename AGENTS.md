@@ -29,6 +29,7 @@ Agent rules for this repo. Binding on every session working in it.
 - **No emulator, ever.** The agent never launches or connects to an emulator.
 - All manual testing is done by the user on their own Android device. The agent states what to install and what to check, then waits for the result.
 - Agent verification is limited to: `task analyze`, `task test` (host, fixtures only), `task format`.
+- **Judge the UI yourself, not through the owner:** render the widget to a PNG from a scratch golden test (2× DPR, real fonts loaded) and read it back. No browser and no emulator; `scratch/` is gitignored but still linted by `task analyze`.
 - TDD: production code only lands with a test that was watched failing first.
 - `task analyze` must be clean before anything is committed.
 
