@@ -172,8 +172,8 @@ class _PinPopupState extends State<PinPopup>
     );
     // The title's top padding makes its row, unless the icon buttons are taller.
     final row = title + 8 > 48 ? title + 8 : 48.0;
-    // Handle 16 and bottom room 8 sit outside the row.
-    return 24 + row;
+    // The handle's 16 sits outside the row.
+    return 16 + row;
   }
 
   /// The height of the peek's rows, measured with the font that will render
@@ -196,13 +196,13 @@ class _PinPopupState extends State<PinPopup>
           _textWidth(
             context,
             _distanceText,
-            Theme.of(context).textTheme.labelMedium ?? const TextStyle(),
+            Theme.of(context).textTheme.labelLarge ?? const TextStyle(),
             width,
           ),
     );
     // The help button is a compact IconButton, 40 dp tall.
     final type = typeText < 40 ? 40.0 : typeText;
-    return _headerHeight(context, width) + type + 12;
+    return _headerHeight(context, width) + type + 8;
   }
 
   double _textWidth(
@@ -331,7 +331,6 @@ class _PinPopupState extends State<PinPopup>
                         ],
                       ),
                     ),
-                    const SizedBox(height: 8),
                   ],
                 ),
               ),
@@ -341,11 +340,12 @@ class _PinPopupState extends State<PinPopup>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
+                          key: const ValueKey('peek-type-row'),
                           children: [
                             Stack(
                               clipBehavior: Clip.none,
@@ -387,7 +387,7 @@ class _PinPopupState extends State<PinPopup>
                             const SizedBox(width: 8),
                             Text(
                               _distanceText,
-                              style: theme.textTheme.labelMedium?.copyWith(
+                              style: theme.textTheme.labelLarge?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                             ),

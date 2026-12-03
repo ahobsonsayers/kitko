@@ -50,7 +50,10 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
 
   List<CacheLog>? _logs;
   bool _loadingLogs = false;
+  bool _loadingMore = false;
+  bool _logsExhausted = false;
   String? _logsError;
+  String? _moreError;
 
   List<CacheImage>? _gallery;
   bool _loadingGallery = false;
@@ -222,12 +225,14 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     setState(() {
       _loadingLogs = true;
       _logsError = null;
+      _moreError = null;
     });
     try {
       final logs = await loader.loadLogs(page, refresh: refresh);
       if (!mounted) return;
       setState(() {
         _logs = logs;
+        _logsExhausted = false;
         _loadingLogs = false;
       });
     } on SessionExpiredException {
@@ -239,6 +244,36 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       setState(() {
         _loadingLogs = false;
         _logsError = requestErrorMessage(error);
+      });
+    }
+  }
+
+  Future<void> _loadMoreLogs(CacheDetails page) async {
+    final loader = widget.loader;
+    final logs = _logs;
+    if (loader == null || logs == null || _loadingMore) return;
+    setState(() {
+      _loadingMore = true;
+      _moreError = null;
+    });
+    try {
+      final more = await loader.loadLogs(page, start: logs.length);
+      if (!mounted) return;
+      setState(() {
+        _logs = [...logs, ...more];
+        // An empty page means the logbook has no more, whatever the site total says.
+        _logsExhausted = more.isEmpty;
+        _loadingMore = false;
+      });
+    } on SessionExpiredException {
+      if (!mounted) return;
+      setState(() => _loadingMore = false);
+      widget.onSessionExpired();
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingMore = false;
+        _moreError = requestErrorMessage(error);
       });
     }
   }
@@ -393,32 +428,32 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     final page = _page;
     if (page == null) return const SizedBox.shrink();
     final logs = _logs;
-    final shown = logs == null ? const <CacheLog>[] : logs.take(10).toList();
-    final totalText = switch (page.logCount) {
-      null => null,
-      1 => '1 log',
-      final total => '$total logs',
-    };
+    final shown = logs ?? const <CacheLog>[];
     final quiet = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    final label = Theme.of(context).textTheme.labelLarge
         ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
     return Column(
       key: const ValueKey('logs'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SectionHeader(
+        _SectionHeader(
           icon: PhosphorIconsFill.chatsCircle,
           title: 'Logs',
+          count: page.logCount == null ? null : '${page.logCount} total',
         ),
         if (logs != null)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: shown.isEmpty
                 ? Text('No logs yet', style: quiet)
                 : Row(
                     children: [
-                      LogFaces(logs: shown),
-                      const Spacer(),
-                      if (totalText != null) Text(totalText, style: quiet),
+                      SizedBox(
+                        width: 84,
+                        child: Text('Recent logs', style: label),
+                      ),
+                      Expanded(child: LogFaces(logs: shown)),
                     ],
                   ),
           ),
@@ -433,22 +468,28 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
             message: _logsError!,
             onRetry: () => unawaited(_loadLogs(page, refresh: true)),
           ),
-        for (var index = 0; index < shown.length; index++) ...[
-          if (index > 0)
-            Divider(
-              key: ValueKey('log-divider-$index'),
-              height: 1,
-              thickness: 1,
-              color: Theme.of(context).colorScheme.outlineVariant,
+        if (shown.isNotEmpty) ...[
+          const _ListRule(key: ValueKey('logs-rule-start')),
+          for (final (index, log) in shown.indexed)
+            _LogTile(
+              key: ValueKey('log-$index'),
+              index: index,
+              log: log,
+              pageUrl: _pageUrl,
+              openUrl: widget.openUrl,
             ),
-          _LogTile(
-            key: ValueKey('log-$index'),
-            index: index,
-            log: shown[index],
-            pageUrl: _pageUrl,
-            openUrl: widget.openUrl,
-          ),
+          const _ListRule(key: ValueKey('logs-rule-end')),
         ],
+        // An unknown site total must not hide the rest of the logbook.
+        if (logs != null &&
+            !_logsExhausted &&
+            (page.logCount == null || logs.length < page.logCount!))
+          _LoadMore(
+            key: const ValueKey('logs-more'),
+            loading: _loadingMore,
+            error: _moreError,
+            onMore: () => unawaited(_loadMoreLogs(page)),
+          ),
       ],
     );
   }
@@ -535,20 +576,6 @@ class _Facts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final facts = <Widget>[
-      if (details.difficulty != null)
-        _Fact(
-          key: const ValueKey('fact-Difficulty'),
-          icon: PhosphorIconsFill.gauge,
-          label: 'Difficulty',
-          value: details.difficulty!.toStringAsFixed(1),
-        ),
-      if (details.terrain != null)
-        _Fact(
-          key: const ValueKey('fact-Terrain'),
-          icon: PhosphorIconsFill.mountains,
-          label: 'Terrain',
-          value: details.terrain!.toStringAsFixed(1),
-        ),
       if (details.size != null)
         _Fact(
           key: const ValueKey('fact-Size'),
@@ -562,6 +589,20 @@ class _Facts extends StatelessWidget {
           icon: PhosphorIconsFill.heart,
           label: 'Favourites',
           value: '${details.favoritePoints}',
+        ),
+      if (details.difficulty != null)
+        _Fact(
+          key: const ValueKey('fact-Difficulty'),
+          icon: PhosphorIconsFill.gauge,
+          label: 'Difficulty',
+          value: details.difficulty!.toStringAsFixed(1),
+        ),
+      if (details.terrain != null)
+        _Fact(
+          key: const ValueKey('fact-Terrain'),
+          icon: PhosphorIconsFill.mountains,
+          label: 'Terrain',
+          value: details.terrain!.toStringAsFixed(1),
         ),
       if (details.owner != null)
         _Fact(
@@ -1095,6 +1136,65 @@ class _ErrorRow extends StatelessWidget {
   }
 }
 
+/// A rule inside the card, inset like a list, so it never reads as the
+/// full-bleed rule that opens a section.
+class _ListRule extends StatelessWidget {
+  const _ListRule({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Divider(
+      height: 1,
+      thickness: 1,
+      indent: 16,
+      endIndent: 16,
+      color: Theme.of(context).colorScheme.outlineVariant,
+    );
+  }
+}
+
+class _LoadMore extends StatelessWidget {
+  const _LoadMore({
+    super.key,
+    required this.loading,
+    required this.error,
+    required this.onMore,
+  });
+
+  final bool loading;
+  final String? error;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (error != null)
+            Text(
+              error!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          TextButton(
+            onPressed: loading ? null : onMore,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.only(right: 12),
+              alignment: Alignment.centerLeft,
+            ),
+            child: Text(loading ? 'Loading…' : 'Show 25 more'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LogTile extends StatelessWidget {
   const _LogTile({
     super.key,
@@ -1123,6 +1223,7 @@ class _LogTile extends StatelessWidget {
             child: LogFace(
               key: ValueKey('log-face-$index'),
               kind: logKindOf(log.type),
+              size: 16,
             ),
           ),
           const SizedBox(width: 8),
@@ -1130,7 +1231,12 @@ class _LogTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(log.type, style: theme.textTheme.titleSmall),
+                Text(
+                  log.type,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 if (log.text.isNotEmpty)
                   HtmlWidget(
                     resolveHtmlLinks(log.text, pageUrl),

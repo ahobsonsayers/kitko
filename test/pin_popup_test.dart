@@ -426,6 +426,19 @@ void main() {
     });
   }
 
+  testWidgets('the peek ends 8 dp under the type row', (tester) async {
+    await pumpCard(tester);
+
+    final peek = tester.getRect(find.byType(CustomScrollView));
+    final row = tester.getRect(find.byKey(const ValueKey('peek-type-row')));
+
+    expect(
+      peek.bottom - row.bottom,
+      closeTo(8, 0.5),
+      reason: 'the sheet is measured from the same gap it renders',
+    );
+  });
+
   testWidgets('the distance shares the type line, to its right', (
     tester,
   ) async {
@@ -439,8 +452,8 @@ void main() {
     expect(distance.style?.color, theme.colorScheme.onSurfaceVariant);
     expect(
       distance.style?.fontSize,
-      theme.textTheme.labelMedium?.fontSize,
-      reason: 'the distance is a label, not a second body line',
+      theme.textTheme.labelLarge?.fontSize,
+      reason: 'the distance reads with the row, not under it',
     );
     expect(
       shown.center.dy,
@@ -784,11 +797,11 @@ void main() {
       Rect fact(String label) =>
           tester.getRect(find.byKey(ValueKey('fact-$label')));
 
-      expect(fact('Difficulty').width, fact('Owner').width);
-      expect(fact('Terrain').top, fact('Difficulty').top);
-      expect(fact('Size').top, greaterThan(fact('Difficulty').top));
+      expect(fact('Size').width, fact('Owner').width);
       expect(fact('Favourites').top, fact('Size').top);
-      expect(fact('Owner').top, greaterThan(fact('Size').top));
+      expect(fact('Difficulty').top, greaterThan(fact('Size').top));
+      expect(fact('Terrain').top, fact('Difficulty').top);
+      expect(fact('Owner').top, greaterThan(fact('Difficulty').top));
       expect(fact('Placed').top, fact('Owner').top);
       expect(tester.takeException(), isNull);
     });
@@ -1190,9 +1203,10 @@ void main() {
     await expand(tester);
     await scrollTo(tester, find.byKey(const ValueKey('logs')));
 
-    // The faces say what the logs say; the total says how many there are.
+    // The header says the total; the strip says how the recent ones went.
+    expect(find.text('Logs · 143 total'), findsOneWidget);
+    expect(find.text('Recent logs'), findsOneWidget);
     expect(find.byType(LogFaces), findsOneWidget);
-    expect(find.text('143 logs'), findsOneWidget);
     expect(
       find.textContaining('8 found'),
       findsNothing,
@@ -1200,14 +1214,145 @@ void main() {
     );
   });
 
-  testWidgets('a single log on the site reads as one log', (tester) async {
+  testWidgets('the next page of logs loads under the first', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(30));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    expect(find.byKey(const ValueKey('log-24')), findsOneWidget);
+    expect(find.byKey(const ValueKey('log-25')), findsNothing);
+    expect(find.text('Show 25 more'), findsOneWidget);
+
+    await scrollTo(tester, find.byKey(const ValueKey('logs-more')));
+    await tester.tap(find.byKey(const ValueKey('logs-more')));
+    await tester.pumpAndSettle();
+
+    await scrollTo(tester, find.byKey(const ValueKey('log-29')));
+    expect(find.byKey(const ValueKey('log-25')), findsOneWidget);
+    expect(find.byKey(const ValueKey('log-29')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('face-9')),
+      findsOneWidget,
+      reason: 'the faces strip still shows the newest ten',
+    );
+    expect(find.byKey(const ValueKey('face-10')), findsNothing);
+  });
+
+  testWidgets('an unknown total does not stop the paging', (tester) async {
+    final page = const CacheDetails(geocode: 'GC9XKQ1');
+    final loader = FakeDetailsLoader(page: page, logs: _makeLogs(30));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs-more')));
+
+    expect(find.byKey(const ValueKey('logs-more')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('logs-more')));
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.byKey(const ValueKey('log-29')));
+
+    expect(find.byKey(const ValueKey('log-29')), findsOneWidget);
+  });
+
+  testWidgets('the load more button goes when every log is loaded', (
+    tester,
+  ) async {
+    final page = const CacheDetails(geocode: 'GC9XKQ1', logCount: 30);
+    final loader = FakeDetailsLoader(page: page, logs: _makeLogs(30));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs-more')));
+
+    await tester.tap(find.byKey(const ValueKey('logs-more')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('logs-more')), findsNothing);
+    expect(find.byKey(const ValueKey('log-29')), findsOneWidget);
+  });
+
+  testWidgets('an empty page retires the button', (tester) async {
+    // The site can count a log the logbook no longer serves.
+    final page = const CacheDetails(geocode: 'GC9XKQ1', logCount: 30);
+    final loader = FakeDetailsLoader(page: page, logs: _makeLogs(29));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs-more')));
+
+    await tester.tap(find.byKey(const ValueKey('logs-more')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('logs-more')), findsOneWidget);
+
+    await scrollTo(tester, find.byKey(const ValueKey('logs-more')));
+    await tester.tap(find.byKey(const ValueKey('logs-more')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('logs-more')), findsNothing);
+    expect(find.byKey(const ValueKey('log-28')), findsOneWidget);
+  });
+
+  testWidgets('a failed page keeps the logs already loaded', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(30));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs-more')));
+
+    loader.logsError = CacheDetailsException('The logbook is unreachable');
+    await tester.tap(find.byKey(const ValueKey('logs-more')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('log-24')), findsOneWidget);
+    expect(find.byKey(const ValueKey('log-25')), findsNothing);
+    expect(find.text('The logbook is unreachable'), findsOneWidget);
+
+    loader.logsError = null;
+    await tester.tap(find.byKey(const ValueKey('logs-more')));
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.byKey(const ValueKey('log-29')));
+    expect(find.byKey(const ValueKey('log-25')), findsOneWidget);
+  });
+
+  testWidgets('the total counts the site logs, even when there is one', (
+    tester,
+  ) async {
     final page = const CacheDetails(geocode: 'GC9XKQ1', logCount: 1);
     final loader = FakeDetailsLoader(page: page, logs: _makeLogs(1));
     await pumpCard(tester, loader: loader);
     await expand(tester);
     await scrollTo(tester, find.byKey(const ValueKey('logs')));
 
-    expect(find.text('1 log'), findsOneWidget);
+    expect(find.text('Logs · 1 total'), findsOneWidget);
+  });
+
+  testWidgets('the strip follows its label', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _mixLogs(8, 2));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    final label = tester.getRect(find.text('Recent logs'));
+    final faces = tester.getRect(find.byKey(const ValueKey('face-0')));
+
+    expect(faces.left, greaterThanOrEqualTo(label.right));
+    expect(
+      faces.left - label.right,
+      lessThan(24),
+      reason: 'the strip starts after the label, not against the far edge',
+    );
+  });
+
+  testWidgets('the log labels hold at double text', (tester) async {
+    final loader = FakeDetailsLoader(page: _page, logs: _mixLogs(8, 2));
+    await pumpCard(
+      tester,
+      loader: loader,
+      textScaler: const TextScaler.linear(2),
+    );
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Recent logs'), findsOneWidget);
   });
 
   testWidgets('the logs section says when there are none', (tester) async {
@@ -1272,22 +1417,37 @@ void main() {
     expect(find.byKey(const ValueKey('log-face-1')), findsOneWidget);
   });
 
-  testWidgets('log rows are separated by a hairline', (tester) async {
+  testWidgets('the log list opens and closes with its own rule', (
+    tester,
+  ) async {
     final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(3));
     await pumpCard(tester, loader: loader);
     await expand(tester);
     await scrollTo(tester, find.byKey(const ValueKey('logs')));
 
-    expect(find.byKey(const ValueKey('log-divider-1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('log-divider-2')), findsOneWidget);
+    final start = tester.getRect(find.byKey(const ValueKey('logs-rule-start')));
+    final end = tester.getRect(find.byKey(const ValueKey('logs-rule-end')));
+    final first = tester.getRect(find.byKey(const ValueKey('log-0')));
+    final last = tester.getRect(find.byKey(const ValueKey('log-2')));
+
+    expect(start.bottom, lessThanOrEqualTo(first.top));
+    expect(end.top, greaterThanOrEqualTo(last.bottom));
     expect(
-      find.byKey(const ValueKey('log-divider-3')),
-      findsNothing,
-      reason: 'nothing follows the last log',
+      tester
+          .widget<Divider>(
+            find.descendant(
+              of: find.byKey(const ValueKey('logs-rule-start')),
+              matching: find.byType(Divider),
+            ),
+          )
+          .indent,
+      greaterThan(0),
+      reason: 'inset, so entries and sections do not wear the same rule',
     );
+    expect(find.byKey(const ValueKey('log-divider-1')), findsNothing);
   });
 
-  testWidgets('ten log rows show type, author, date and text', (tester) async {
+  testWidgets('log rows show type, author, date and text', (tester) async {
     final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(15));
     await pumpCard(tester, loader: loader);
     await expand(tester);
@@ -1295,7 +1455,6 @@ void main() {
     await scrollTo(tester, find.byKey(const ValueKey('log-9')));
 
     expect(find.byKey(const ValueKey('log-9')), findsOneWidget);
-    expect(find.byKey(const ValueKey('log-10')), findsNothing);
     expect(find.text('Found it'), findsWidgets);
     expect(find.textContaining('Finder10'), findsOneWidget);
     expect(find.textContaining('05/03/2026'), findsWidgets);
