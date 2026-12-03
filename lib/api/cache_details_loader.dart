@@ -6,8 +6,12 @@ abstract interface class CacheDetailsLoader {
   /// The cache page's facts, description and attachments.
   Future<CacheDetails> loadCacheDetails(String geocode, {bool refresh = false});
 
-  /// The newest ten logs, from the logbook endpoint.
-  Future<List<CacheLog>> loadLogs(CacheDetails page, {bool refresh = false});
+  /// The logbook, 25 at a time; [start] is how many are already loaded.
+  Future<List<CacheLog>> loadLogs(
+    CacheDetails page, {
+    bool refresh = false,
+    int start = 0,
+  });
 
   /// The gallery page's photos.
   Future<List<CacheImage>> loadGallery(

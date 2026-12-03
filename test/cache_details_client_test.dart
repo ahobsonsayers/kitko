@@ -133,7 +133,7 @@ void main() {
     expect(logRequest.url.queryParameters, {
       'tkn': 'tok-1',
       'idx': '1',
-      'num': '10',
+      'num': '25',
       'decrypt': 'false',
     });
 
@@ -141,6 +141,22 @@ void main() {
       (r) => r.url.path == '/seek/gallery.aspx',
     );
     expect(galleryRequest.url.queryParameters['guid'], 'gal-9');
+  });
+
+  test('the next page of logs asks for the next index', () async {
+    final requests = <Request>[];
+    final client = await clientWith(healthy, requests: requests);
+
+    final details = await client.loadCacheDetails('GC9XKQ1');
+    final first = await client.loadLogs(details);
+    await client.loadLogs(details, start: 25);
+    final again = await client.loadLogs(details);
+
+    final indexes = requests
+        .where((r) => r.url.path == '/seek/geocache.logbook')
+        .map((r) => r.url.queryParameters['idx']);
+    expect(indexes, ['1', '26'], reason: 'the paged call must not cache');
+    expect(again, same(first), reason: 'page one stays the cached card sample');
   });
 
   test('the page is fetched once per cache', () async {
