@@ -6,11 +6,11 @@ abstract interface class CacheDetailsLoader {
   /// The cache page's facts, description and attachments.
   Future<CacheDetails> loadCacheDetails(String geocode, {bool refresh = false});
 
-  /// The logbook, 25 at a time; [start] is how many are already loaded.
+  /// The logbook, 25 at a time; [logPage] is the 1-based page number.
   Future<List<CacheLog>> loadLogs(
     CacheDetails page, {
     bool refresh = false,
-    int start = 0,
+    int logPage = 1,
   });
 
   /// The gallery page's photos.

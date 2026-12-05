@@ -149,13 +149,13 @@ void main() {
 
     final details = await client.loadCacheDetails('GC9XKQ1');
     final first = await client.loadLogs(details);
-    await client.loadLogs(details, start: 25);
+    await client.loadLogs(details, logPage: 2);
     final again = await client.loadLogs(details);
 
     final indexes = requests
         .where((r) => r.url.path == '/seek/geocache.logbook')
         .map((r) => r.url.queryParameters['idx']);
-    expect(indexes, ['1', '26'], reason: 'the paged call must not cache');
+    expect(indexes, ['1', '2'], reason: 'idx is the page number, not the row');
     expect(again, same(first), reason: 'page one stays the cached card sample');
   });
 

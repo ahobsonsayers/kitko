@@ -788,14 +788,14 @@ class GeocachingClient implements CacheDetailsLoader {
     return details;
   }
 
-  /// A page of [page]'s logbook, 25 logs from [start].
+  /// A page of [page]'s logbook, 25 logs; the site pages by index, not by row.
   @override
   Future<List<CacheLog>> loadLogs(
     CacheDetails page, {
     bool refresh = false,
-    int start = 0,
+    int logPage = 1,
   }) async {
-    if (start == 0 && !refresh) {
+    if (logPage == 1 && !refresh) {
       final cached = _logsCache[page.geocode];
       if (cached != null) return cached;
     }
@@ -808,7 +808,7 @@ class GeocachingClient implements CacheDetailsLoader {
           Uri.parse('$_base/seek/geocache.logbook').replace(
             queryParameters: {
               'tkn': token,
-              'idx': '${start + 1}',
+              'idx': '$logPage',
               'num': '25',
               'decrypt': 'false',
             },
@@ -821,7 +821,7 @@ class GeocachingClient implements CacheDetailsLoader {
     final logs = parseCacheLogs(
       utf8.decode(response.bodyBytes, allowMalformed: true),
     );
-    if (start == 0) _remember(_logsCache, page.geocode, logs);
+    if (logPage == 1) _remember(_logsCache, page.geocode, logs);
     return logs;
   }
 

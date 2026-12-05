@@ -52,6 +52,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
   bool _loadingLogs = false;
   bool _loadingMore = false;
   bool _logsExhausted = false;
+  int _logsPage = 1;
   String? _logsError;
   String? _moreError;
 
@@ -232,6 +233,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       if (!mounted) return;
       setState(() {
         _logs = logs;
+        _logsPage = 1;
         _logsExhausted = false;
         _loadingLogs = false;
       });
@@ -257,10 +259,11 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       _moreError = null;
     });
     try {
-      final more = await loader.loadLogs(page, start: logs.length);
+      final more = await loader.loadLogs(page, logPage: _logsPage + 1);
       if (!mounted) return;
       setState(() {
         _logs = [...logs, ...more];
+        _logsPage++;
         // An empty page means the logbook has no more, whatever the site total says.
         _logsExhausted = more.isEmpty;
         _loadingMore = false;

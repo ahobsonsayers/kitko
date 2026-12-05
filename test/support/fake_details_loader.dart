@@ -43,11 +43,13 @@ class FakeDetailsLoader implements CacheDetailsLoader {
   Future<List<CacheLog>> loadLogs(
     CacheDetails page, {
     bool refresh = false,
-    int start = 0,
+    int logPage = 1,
   }) async {
     logCalls++;
     if (logsError != null) throw logsError!;
-    if (start > 0) return logs.skip(start).take(25).toList();
+    if (logPage > 1) {
+      return logs.skip((logPage - 1) * 25).take(25).toList();
+    }
     if (!refresh && _logsCache != null) return _logsCache!;
     _logsCache = logs.take(25).toList();
     return _logsCache!;
