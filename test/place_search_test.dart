@@ -6,21 +6,31 @@ import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
 void main() {
-  test('sends the Nominatim query and reads places', () async {
+  test('sends the Photon query and reads a place', () async {
     late Request sent;
     final search = PlaceSearch(
       client: MockClient((request) async {
         sent = request;
         return Response(
-          jsonEncode([
-            {
-              'name': 'Bristol',
-              'display_name':
-                  'Bristol, City of Bristol, England, United Kingdom',
-              'lat': '51.4538022',
-              'lon': '-2.5972985',
-            },
-          ]),
+          jsonEncode({
+            'features': [
+              {
+                'geometry': {
+                  'type': 'Point',
+                  'coordinates': [-2.5972985, 51.4538022],
+                },
+                'properties': {
+                  'name': 'Bristol',
+                  'city': 'Bristol',
+                  'county': 'City of Bristol',
+                  'state': 'England',
+                  'country': 'United Kingdom',
+                  'osm_key': 'place',
+                  'osm_value': 'city',
+                },
+              },
+            ],
+          }),
           200,
         );
       }),
@@ -28,14 +38,14 @@ void main() {
 
     final places = await search.search('Bristol');
 
-    expect(sent.url.host, 'nominatim.openstreetmap.org');
+    expect(sent.url.host, 'photon.komoot.io');
+    expect(sent.url.path, '/api/');
     expect(sent.url.queryParameters['q'], 'Bristol');
-    expect(sent.url.queryParameters['format'], 'jsonv2');
     expect(sent.url.queryParameters['limit'], '5');
-    expect(sent.url.queryParameters['addressdetails'], '1');
+    expect(sent.url.queryParameters['lang'], 'en');
     expect(sent.headers['User-Agent'], isNotEmpty);
     expect(places.single.name, 'Bristol');
-    expect(places.single.label, contains('City of Bristol'));
+    expect(places.single.label, 'City of Bristol, England, United Kingdom');
     expect(places.single.lat, 51.4538022);
     expect(places.single.lon, -2.5972985);
   });
@@ -44,15 +54,26 @@ void main() {
     final search = PlaceSearch(
       client: MockClient(
         (_) async => Response(
-          jsonEncode([
-            {'display_name': 'Broken', 'lat': 'nope', 'lon': '1'},
-            {
-              'name': 'Good',
-              'display_name': 'Good, Somewhere',
-              'lat': '1',
-              'lon': '2',
-            },
-          ]),
+          jsonEncode({
+            'features': [
+              {
+                'geometry': null,
+                'properties': {'name': 'Broken geometry'},
+              },
+              {
+                'geometry': {
+                  'coordinates': ['1', '2'],
+                },
+                'properties': {'name': 'Broken coordinates'},
+              },
+              {
+                'geometry': {
+                  'coordinates': [2.0, 1.0],
+                },
+                'properties': {'name': 'Good'},
+              },
+            ],
+          }),
           200,
         ),
       ),
@@ -64,7 +85,7 @@ void main() {
 
   test('an empty answer is an empty list', () async {
     final search = PlaceSearch(
-      client: MockClient((_) async => Response('[]', 200)),
+      client: MockClient((_) async => Response('{"features": []}', 200)),
     );
     expect(await search.search('nowhere'), isEmpty);
   });
@@ -82,6 +103,16 @@ void main() {
   test('unreadable JSON is reported, not thrown raw', () async {
     final search = PlaceSearch(
       client: MockClient((_) async => Response('<html>', 200)),
+    );
+    expect(
+      () => search.search('Bristol'),
+      throwsA(isA<PlaceSearchException>()),
+    );
+  });
+
+  test('a reply without features is reported, not thrown raw', () async {
+    final search = PlaceSearch(
+      client: MockClient((_) async => Response('{"nope": true}', 200)),
     );
     expect(
       () => search.search('Bristol'),

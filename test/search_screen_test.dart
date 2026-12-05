@@ -81,7 +81,9 @@ void main() {
           onShowPlace: (place) => shownPlace = place,
           onSessionExpired: () => expired = true,
           placeSearch: PlaceSearch(
-            client: MockClient(osm ?? (_) async => Response('[]', 200)),
+            client: MockClient(
+              osm ?? (_) async => Response('{"features": []}', 200),
+            ),
           ),
           openUrl:
               openUrl ??
@@ -101,15 +103,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
+  Future<void> type(WidgetTester tester, String text) async {
+    await tester.enterText(find.byType(TextField), text);
+    await tester.pump();
+  }
+
   Map<String, Object> placeJson(
     String name, {
     String lat = '51.45',
     String lon = '-2.59',
   }) => {
-    'name': name,
-    'display_name': '$name, Somewhere',
-    'lat': lat,
-    'lon': lon,
+    'geometry': {
+      'type': 'Point',
+      'coordinates': [double.parse(lon), double.parse(lat)],
+    },
+    'properties': {
+      'name': name,
+      'city': name,
+      'county': 'Somewhere',
+      'state': 'England',
+      'country': 'United Kingdom',
+    },
   };
 
   testWidgets('the hint names a GC code as soon as GC is typed', (
@@ -160,9 +174,11 @@ void main() {
     await pump(
       tester,
       osm: (_) async => Response(
-        jsonEncode([
-          placeJson('Bristol', lat: '51.4538022', lon: '-2.5972985'),
-        ]),
+        jsonEncode({
+          'features': [
+            placeJson('Bristol', lat: '51.4538022', lon: '-2.5972985'),
+          ],
+        }),
         200,
       ),
     );
@@ -199,7 +215,12 @@ void main() {
         }
         return Response('', 404);
       },
-      osm: (_) async => Response(jsonEncode([placeJson('Clifton')]), 200),
+      osm: (_) async => Response(
+        jsonEncode({
+          'features': [placeJson('Clifton')],
+        }),
+        200,
+      ),
     );
 
     await searchFor(tester, 'GC9XKQ1');
@@ -274,7 +295,12 @@ void main() {
         }
         return Response('', 500);
       },
-      osm: (_) async => Response(jsonEncode([placeJson('Bristol')]), 200),
+      osm: (_) async => Response(
+        jsonEncode({
+          'features': [placeJson('Bristol')],
+        }),
+        200,
+      ),
     );
 
     await searchFor(tester, 'GC9XKQ1');
@@ -326,7 +352,7 @@ void main() {
     await searchFor(tester, 'zzz');
     expect(find.textContaining('“zzz”'), findsOneWidget);
 
-    // Typing does not search: the line must keep describing the last search.
+    // The line must keep describing the last search until a new one runs.
     await tester.enterText(find.byType(TextField), 'London');
     await tester.pump();
 
@@ -360,12 +386,26 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
 
-    norwich.complete(Response(jsonEncode([placeJson('Norwich')]), 200));
+    norwich.complete(
+      Response(
+        jsonEncode({
+          'features': [placeJson('Norwich')],
+        }),
+        200,
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.widgetWithText(ListTile, 'Norwich'), findsOneWidget);
 
-    bristol.complete(Response(jsonEncode([placeJson('Bristol')]), 200));
+    bristol.complete(
+      Response(
+        jsonEncode({
+          'features': [placeJson('Bristol')],
+        }),
+        200,
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.widgetWithText(ListTile, 'Norwich'), findsOneWidget);
@@ -421,7 +461,12 @@ void main() {
   testWidgets('an incomplete code searches places only', (tester) async {
     await pump(
       tester,
-      osm: (_) async => Response(jsonEncode([placeJson('Somewhere')]), 200),
+      osm: (_) async => Response(
+        jsonEncode({
+          'features': [placeJson('Somewhere')],
+        }),
+        200,
+      ),
     );
 
     await searchFor(tester, 'GC123456');
@@ -436,4 +481,381 @@ void main() {
     );
     expect(find.text('Somewhere'), findsOneWidget);
   });
+
+  testWidgets('typing waits for the 600 ms pause, then searches once', (
+    tester,
+  ) async {
+    final searched = <String>[];
+    await pump(
+      tester,
+      osm: (request) async {
+        searched.add(request.url.queryParameters['q']!);
+        return Response('{"features": []}', 200);
+      },
+    );
+
+    await type(tester, 'Bri');
+    await tester.pump(const Duration(milliseconds: 300));
+    await type(tester, 'Bristol');
+    await tester.pump(const Duration(milliseconds: 599));
+    expect(searched, isEmpty);
+
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(searched, ['Bristol']);
+  });
+
+  testWidgets('a live place search starts at three characters; Enter still '
+      'searches less', (tester) async {
+    final searched = <String>[];
+    await pump(
+      tester,
+      osm: (request) async {
+        searched.add(request.url.queryParameters['q']!);
+        return Response('{"features": []}', 200);
+      },
+    );
+
+    await type(tester, 'Br');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(searched, isEmpty);
+
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(searched, ['Br']);
+  });
+
+  testWidgets('a code fires live only once it is plausibly complete', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path.startsWith('/geocache/')) {
+          return Response.bytes(utf8.encode(codePage), 200);
+        }
+        return Response('', 404);
+      },
+    );
+
+    await type(tester, 'GC9XK');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(
+      requests.any((request) => request.url.path.startsWith('/geocache/')),
+      isFalse,
+    );
+
+    await type(tester, 'GC9XKQ');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      requests.any((request) => request.url.path.startsWith('/geocache/')),
+      isTrue,
+    );
+  });
+
+  testWidgets('Enter still resolves a short GC code', (tester) async {
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path.startsWith('/geocache/')) {
+          return Response.bytes(utf8.encode(codePage), 200);
+        }
+        return Response('', 404);
+      },
+    );
+
+    await type(tester, 'GC9XK');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(
+      requests.any((request) => request.url.path.startsWith('/geocache/')),
+      isFalse,
+    );
+
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      requests.where((request) => request.url.path.startsWith('/geocache/')),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('Enter still resolves a short TB code', (tester) async {
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path.contains('/track/details.aspx')) {
+          return Response(trackablePage, 200);
+        }
+        return Response('', 404);
+      },
+    );
+
+    await type(tester, 'TB7VE');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(
+      requests.any(
+        (request) => request.url.path.contains('/track/details.aspx'),
+      ),
+      isFalse,
+    );
+
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      requests.where(
+        (request) => request.url.path.contains('/track/details.aspx'),
+      ),
+      hasLength(1),
+    );
+  });
+
+  testWidgets('old place rows stay until the new reply arrives', (
+    tester,
+  ) async {
+    final norwich = Completer<Response>();
+    await pump(
+      tester,
+      osm: (request) {
+        if (request.url.queryParameters['q'] == 'Norwich') {
+          return norwich.future;
+        }
+        return Future.value(
+          Response(
+            jsonEncode({
+              'features': [placeJson('Bristol')],
+            }),
+            200,
+          ),
+        );
+      },
+    );
+
+    await searchFor(tester, 'Bristol');
+    expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
+
+    await type(tester, 'Norwich');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Norwich'), findsNothing);
+
+    norwich.complete(
+      Response(
+        jsonEncode({
+          'features': [placeJson('Norwich')],
+        }),
+        200,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.widgetWithText(ListTile, 'Norwich'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Bristol'), findsNothing);
+  });
+
+  testWidgets('starting a place search drops the old cache section', (
+    tester,
+  ) async {
+    final bristol = Completer<Response>();
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path.startsWith('/geocache/')) {
+          return Response.bytes(utf8.encode(codePage), 200);
+        }
+        return Response('', 404);
+      },
+      osm: (request) {
+        if (request.url.queryParameters['q'] == 'Bristol') {
+          return bristol.future;
+        }
+        return Future.value(
+          Response(
+            jsonEncode({
+              'features': [placeJson('Clifton')],
+            }),
+            200,
+          ),
+        );
+      },
+    );
+
+    await searchFor(tester, 'GC9XKQ1');
+    expect(find.text('Caches'), findsOneWidget);
+
+    await type(tester, 'Bristol');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Caches'), findsNothing);
+
+    bristol.complete(
+      Response(
+        jsonEncode({
+          'features': [placeJson('Bristol')],
+        }),
+        200,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
+  });
+
+  testWidgets('a complete TB code searches live', (tester) async {
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path.contains('/track/details.aspx')) {
+          return Response(trackablePage, 200);
+        }
+        return Response('', 404);
+      },
+    );
+
+    await type(tester, 'TB7VEQH');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(find.text('Test Bug'), findsOneWidget);
+  });
+
+  testWidgets('a live code failure waits for quiet, and typing cancels it', (
+    tester,
+  ) async {
+    await pump(tester, site: (_) async => Response('', 404));
+
+    await type(tester, 'GC9XKQ1');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(find.textContaining('No cache with code'), findsNothing);
+    expect(find.text('No results'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 1499));
+    expect(find.textContaining('No cache with code'), findsNothing);
+    expect(find.text('No results'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.textContaining('No cache with code'), findsOneWidget);
+
+    await type(tester, 'London');
+    await tester.pump(const Duration(milliseconds: 3000));
+    expect(find.textContaining('No cache with code'), findsNothing);
+  });
+
+  testWidgets('typing during the code notice delay suppresses the notice', (
+    tester,
+  ) async {
+    await pump(tester, site: (_) async => Response('', 404));
+
+    await type(tester, 'GC9XKQ1');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await type(tester, 'London');
+    await tester.pump(const Duration(milliseconds: 3000));
+
+    expect(find.textContaining('No cache with code'), findsNothing);
+    expect(find.text('No results'), findsOneWidget);
+  });
+
+  testWidgets('a code reply for old text cannot restore the cache section', (
+    tester,
+  ) async {
+    final code = Completer<Response>();
+    final place = Completer<Response>();
+    await pump(
+      tester,
+      site: (request) {
+        if (request.url.path.startsWith('/geocache/')) return code.future;
+        return Future.value(Response('', 404));
+      },
+      osm: (_) => place.future,
+    );
+
+    await type(tester, 'GC9XKQ1');
+    await tester.pump(const Duration(milliseconds: 600));
+    await type(tester, 'Bristol');
+    await tester.pump(const Duration(milliseconds: 600));
+
+    place.complete(
+      Response(
+        jsonEncode({
+          'features': [placeJson('Bristol')],
+        }),
+        200,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
+    expect(find.text('Caches'), findsNothing);
+
+    code.complete(Response.bytes(utf8.encode(codePage), 200));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Caches'), findsNothing);
+  });
+
+  testWidgets('typing while a place search is in flight keeps the body blank', (
+    tester,
+  ) async {
+    final place = Completer<Response>();
+    await pump(tester, osm: (_) => place.future);
+
+    await type(tester, 'Bristol');
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('No results'), findsNothing);
+
+    await type(tester, 'Bristoll');
+    expect(find.text('No results'), findsNothing);
+    expect(find.textContaining('Nothing matched'), findsNothing);
+
+    place.complete(
+      Response(
+        jsonEncode({
+          'features': [placeJson('Bristol')],
+        }),
+        200,
+      ),
+    );
+    await tester.pump();
+  });
+
+  testWidgets(
+    'clearing the field empties the screen and ignores a late reply',
+    (tester) async {
+      final place = Completer<Response>();
+      final searched = <String>[];
+      await pump(
+        tester,
+        osm: (request) {
+          searched.add(request.url.queryParameters['q']!);
+          return place.future;
+        },
+      );
+
+      await type(tester, 'Bristol');
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(searched, ['Bristol']);
+
+      await type(tester, '');
+      expect(find.text('Search geocaching.com'), findsOneWidget);
+
+      place.complete(
+        Response(
+          jsonEncode({
+            'features': [placeJson('Bristol')],
+          }),
+          200,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Search geocaching.com'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Bristol'), findsNothing);
+    },
+  );
 }

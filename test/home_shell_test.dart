@@ -68,14 +68,21 @@ var serverParameters = {
           placeSearch: PlaceSearch(
             client: MockClient(
               (_) async => Response(
-                jsonEncode([
-                  {
-                    'name': 'Bristol',
-                    'display_name': 'Bristol, England',
-                    'lat': '51.4538022',
-                    'lon': '-2.5972985',
-                  },
-                ]),
+                jsonEncode({
+                  'features': [
+                    {
+                      'geometry': {
+                        'coordinates': [-2.5972985, 51.4538022],
+                      },
+                      'properties': {
+                        'name': 'Bristol',
+                        'county': 'City of Bristol',
+                        'state': 'England',
+                        'country': 'United Kingdom',
+                      },
+                    },
+                  ],
+                }),
                 200,
               ),
             ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -12,8 +14,10 @@ import 'place_search.dart';
 
 /// Searches places, GC codes and TB codes with one box.
 ///
-/// The text decides what runs: a valid GC code adds a cache lookup, a valid TB
-/// code adds a trackable lookup, and the place search always runs.
+/// A 600 ms pause runs the lookups in parallel: places from three characters,
+/// and a code lookup once the code is plausibly complete. Enter skips the
+/// pause and the length gates. A live code failure reports after 1.5 s of
+/// quiet; on Enter it reports at once.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
@@ -44,6 +48,11 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   static const _base = 'https://www.geocaching.com';
+  static const _debounceDelay = Duration(milliseconds: 600);
+  static const _codeNoticeDelay = Duration(milliseconds: 1500);
+  static const _minPlaceLength = 3;
+  static const _minLiveGcLength = 6;
+  static const _minLiveTbLength = 7;
 
   final _controller = TextEditingController();
   late final _placeSearch = widget.placeSearch ?? PlaceSearch();
@@ -53,12 +62,15 @@ class _SearchScreenState extends State<SearchScreen> {
   List<Place> _places = const [];
   List<String> _notices = const [];
   bool _loading = false;
+  bool _codeNoticePending = false;
   bool _searched = false;
 
   /// The term the results describe, not what the field holds now: typing
   /// afterwards must not change a line about the last search.
   String _lastQuery = '';
   int _seq = 0;
+  Timer? _debounce;
+  Timer? _codeNoticeTimer;
 
   @override
   void initState() {
@@ -68,12 +80,28 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    _codeNoticeTimer?.cancel();
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
     super.dispose();
   }
 
-  void _onTextChanged() => setState(() {});
+  void _onTextChanged() {
+    _debounce?.cancel();
+    _cancelCodeNotice();
+    if (_query.isEmpty) {
+      _reset();
+      return;
+    }
+    setState(() => _seq++);
+    _debounce = Timer(_debounceDelay, () => _search(live: true));
+  }
+
+  void _cancelCodeNotice() {
+    _codeNoticeTimer?.cancel();
+    _codeNoticePending = false;
+  }
 
   String get _query => _controller.text.trim();
 
@@ -85,32 +113,57 @@ class _SearchScreenState extends State<SearchScreen> {
     return 'Place';
   }
 
-  Future<void> _submit() async {
+  void _submit() {
+    _debounce?.cancel();
+    _cancelCodeNotice();
+    _search(live: false);
+  }
+
+  Future<void> _search({required bool live}) async {
     final query = _query;
     if (query.isEmpty) {
-      setState(() {
-        _clearResults();
-        _searched = false;
-      });
+      _reset();
       return;
     }
+    if (live && query.length < _minPlaceLength) {
+      setState(() => _loading = false);
+      return;
+    }
+
+    final lookupCache =
+        isGcCode(query) && (!live || query.length >= _minLiveGcLength);
+    final lookupTrackable =
+        isTrackableCode(query) && (!live || query.length >= _minLiveTbLength);
 
     final seq = ++_seq;
     setState(() {
       _loading = true;
       _searched = true;
       _lastQuery = query;
-      _clearResults();
+      _notices = const [];
+      if (!lookupCache) _caches = const [];
+      if (!lookupTrackable) _trackables = const [];
     });
 
     await Future.wait([
       _lookupPlaces(query, seq),
-      if (isGcCode(query)) _lookupCache(query, seq),
-      if (isTrackableCode(query)) _lookupTrackable(query, seq),
+      if (lookupCache) _lookupCache(query, seq, live: live),
+      if (lookupTrackable) _lookupTrackable(query, seq, live: live),
     ]);
 
     if (!mounted || seq != _seq) return;
     setState(() => _loading = false);
+  }
+
+  void _reset() {
+    _debounce?.cancel();
+    _cancelCodeNotice();
+    _seq++;
+    setState(() {
+      _clearResults();
+      _searched = false;
+      _loading = false;
+    });
   }
 
   Future<void> _lookupPlaces(String query, int seq) async {
@@ -119,13 +172,17 @@ class _SearchScreenState extends State<SearchScreen> {
       if (!mounted || seq != _seq) return;
       setState(() => _places = places);
     } on PlaceSearchException catch (error) {
+      if (!mounted || seq != _seq) return;
+      setState(() => _places = const []);
       _notice(error.message, seq);
     } on Object catch (error) {
+      if (!mounted || seq != _seq) return;
+      setState(() => _places = const []);
       _notice(requestErrorMessage(error), seq);
     }
   }
 
-  Future<void> _lookupCache(String query, int seq) async {
+  Future<void> _lookupCache(String query, int seq, {required bool live}) async {
     try {
       final cache = await widget.client.lookupCode(query);
       if (!mounted || seq != _seq) return;
@@ -133,13 +190,17 @@ class _SearchScreenState extends State<SearchScreen> {
     } on SessionExpiredException {
       widget.onSessionExpired();
     } on CacheLookupException catch (error) {
-      _notice(error.message, seq);
+      _cacheFailure(error.message, seq, live: live);
     } on Object catch (error) {
-      _notice(requestErrorMessage(error), seq);
+      _cacheFailure(requestErrorMessage(error), seq, live: live);
     }
   }
 
-  Future<void> _lookupTrackable(String query, int seq) async {
+  Future<void> _lookupTrackable(
+    String query,
+    int seq, {
+    required bool live,
+  }) async {
     try {
       final trackable = await widget.client.lookupTrackable(query);
       if (!mounted || seq != _seq) return;
@@ -147,10 +208,38 @@ class _SearchScreenState extends State<SearchScreen> {
     } on SessionExpiredException {
       widget.onSessionExpired();
     } on TrackableLookupException catch (error) {
-      _notice(error.message, seq);
+      _trackableFailure(error.message, seq, live: live);
     } on Object catch (error) {
-      _notice(requestErrorMessage(error), seq);
+      _trackableFailure(requestErrorMessage(error), seq, live: live);
     }
+  }
+
+  void _cacheFailure(String message, int seq, {required bool live}) {
+    if (!mounted || seq != _seq) return;
+    setState(() => _caches = const []);
+    _codeNotice(message, seq, live: live);
+  }
+
+  void _trackableFailure(String message, int seq, {required bool live}) {
+    if (!mounted || seq != _seq) return;
+    setState(() => _trackables = const []);
+    _codeNotice(message, seq, live: live);
+  }
+
+  void _codeNotice(String message, int seq, {required bool live}) {
+    if (!live) {
+      _notice(message, seq);
+      return;
+    }
+    _codeNoticeTimer?.cancel();
+    _codeNoticePending = true;
+    _codeNoticeTimer = Timer(_codeNoticeDelay, () {
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _codeNoticePending = false;
+        _notices = [..._notices, message];
+      });
+    });
   }
 
   void _notice(String message, int seq) {
@@ -176,13 +265,7 @@ class _SearchScreenState extends State<SearchScreen> {
     );
   }
 
-  void _clear() {
-    _controller.clear();
-    setState(() {
-      _clearResults();
-      _searched = false;
-    });
-  }
+  void _clear() => _controller.clear();
 
   void _clearResults() {
     _caches = const [];
@@ -249,7 +332,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final hasSections =
         _caches.isNotEmpty || _trackables.isNotEmpty || _places.isNotEmpty;
     if (!hasSections && _notices.isEmpty) {
-      if (_loading) return const SizedBox.shrink();
+      if (_loading || _codeNoticePending) return const SizedBox.shrink();
       return _EmptySearch(
         icon: PhosphorIconsFill.magnifyingGlass,
         title: 'No results',

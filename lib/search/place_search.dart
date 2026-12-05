@@ -27,9 +27,7 @@ class PlaceSearchException implements Exception {
   String toString() => message;
 }
 
-/// Searches OpenStreetMap's Nominatim service for places.
-///
-/// Nominatim allows no autocomplete: call this on submit only.
+/// Searches Photon, an OpenStreetMap geocoder built for search-as-you-type.
 class PlaceSearch {
   PlaceSearch({http.Client? client, this.userAgent = 'geocache/1.0.0'})
     : _client = client ?? http.Client();
@@ -37,10 +35,8 @@ class PlaceSearch {
   final http.Client _client;
   final String userAgent;
 
-  static final _endpoint = Uri.parse(
-    'https://nominatim.openstreetmap.org/search',
-  );
-  static const _timeout = Duration(seconds: 20);
+  static final _endpoint = Uri.parse('https://photon.komoot.io/api/');
+  static const _timeout = Duration(seconds: 8);
   static const _unreadable = 'The place search sent a reply we could not read';
 
   Future<List<Place>> search(String query, {int limit = 5}) async {
@@ -49,12 +45,7 @@ class PlaceSearch {
       response = await _client
           .get(
             _endpoint.replace(
-              queryParameters: {
-                'format': 'jsonv2',
-                'q': query,
-                'limit': '$limit',
-                'addressdetails': '1',
-              },
+              queryParameters: {'q': query, 'limit': '$limit', 'lang': 'en'},
             ),
             headers: {'User-Agent': userAgent},
           )
@@ -79,25 +70,70 @@ class PlaceSearch {
     } on FormatException {
       throw PlaceSearchException(_unreadable);
     }
-    if (decoded is! List) {
-      throw PlaceSearchException(_unreadable);
-    }
+    if (decoded is! Map) throw PlaceSearchException(_unreadable);
+    final features = decoded['features'];
+    if (features is! List) throw PlaceSearchException(_unreadable);
 
     final places = <Place>[];
-    for (final item in decoded) {
+    for (final item in features) {
       if (item is! Map) continue;
-      final lat = double.tryParse('${item['lat']}');
-      final lon = double.tryParse('${item['lon']}');
-      if (lat == null || lon == null) continue;
-      final displayName = item['display_name'];
-      final rawName = item['name'];
-      final label = displayName is String ? displayName.trim() : '';
-      final name = rawName is String && rawName.trim().isNotEmpty
-          ? rawName.trim()
-          : label.split(',').first.trim();
-      if (name.isEmpty) continue;
-      places.add(Place(name: name, label: label, lat: lat, lon: lon));
+      final place = _place(item);
+      if (place != null) places.add(place);
     }
     return places;
+  }
+
+  Place? _place(Map feature) {
+    final geometry = feature['geometry'];
+    final coordinates = geometry is Map ? geometry['coordinates'] : null;
+    if (coordinates is! List || coordinates.length < 2) return null;
+    final lon = coordinates[0];
+    final lat = coordinates[1];
+    if (lon is! num || lat is! num) return null;
+
+    final properties = feature['properties'];
+    if (properties is! Map) return null;
+
+    String? text(Object? value) {
+      if (value is! String) return null;
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
+    final street = text(properties['street']);
+    final house = text(properties['housenumber']);
+    String? streetLine;
+    if (street != null) {
+      streetLine = house == null ? street : '$house $street';
+    }
+    final name =
+        text(properties['name']) ??
+        streetLine ??
+        text(properties['city']) ??
+        text(properties['county']) ??
+        text(properties['state']) ??
+        text(properties['country']);
+    if (name == null) return null;
+
+    final parts = <String>[];
+    for (final part in [
+      streetLine,
+      text(properties['city']),
+      text(properties['county']),
+      text(properties['state']),
+      text(properties['country']),
+    ]) {
+      if (part == null) continue;
+      if (part.toLowerCase() == name.toLowerCase()) continue;
+      if (parts.any((p) => p.toLowerCase() == part.toLowerCase())) continue;
+      parts.add(part);
+    }
+
+    return Place(
+      name: name,
+      label: parts.isEmpty ? name : parts.join(', '),
+      lat: lat.toDouble(),
+      lon: lon.toDouble(),
+    );
   }
 }
