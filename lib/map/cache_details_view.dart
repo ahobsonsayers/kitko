@@ -10,6 +10,7 @@ import 'package:geocache/api/cache_details_loader.dart';
 import 'package:geocache/api/cache_page_parser.dart';
 import 'package:geocache/api/error_message.dart';
 import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/format/coordinates.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
@@ -88,16 +89,6 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     );
   }
 
-  Future<void> _copyCoordinates() async {
-    final text =
-        '${widget.cache.lat.toStringAsFixed(5)}, '
-        '${widget.cache.lon.toStringAsFixed(5)}';
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Coordinates copied')));
-  }
-
   Future<void> _loadPage({bool refresh = false}) async {
     final loader = widget.loader;
     if (loader == null || _loadingPage) return;
@@ -143,6 +134,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
   Widget build(BuildContext context) {
     super.build(context);
     final page = _page;
+    final coordinates = formatCoordinates(widget.cache.lat, widget.cache.lon);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -151,25 +143,37 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           key: const ValueKey('code-row'),
           label: 'Code',
           value: widget.cache.geocode,
-          trailing: const Icon(
-            Icons.open_in_new,
-            size: 20,
-            semanticLabel: 'Open on geocaching.com',
+          trailing: IconButton(
+            icon: const Icon(Icons.copy, size: 20),
+            tooltip: 'Copy code',
+            onPressed: () =>
+                unawaited(_copy(context, widget.cache.geocode, 'Code copied')),
           ),
           onTap: () => unawaited(_openPage()),
+          hint: 'Opens the cache on geocaching.com',
         ),
         _DetailRow(
           key: const ValueKey('coordinates-row'),
           label: 'Coordinates',
-          value:
-              '${widget.cache.lat.toStringAsFixed(5)}, '
-              '${widget.cache.lon.toStringAsFixed(5)}',
-          trailing: const Icon(
-            Icons.copy,
-            size: 20,
-            semanticLabel: 'Copy coordinates',
+          value: coordinates,
+          trailing: IconButton(
+            icon: const Icon(Icons.copy, size: 20),
+            tooltip: 'Copy coordinates',
+            onPressed: () =>
+                unawaited(_copy(context, coordinates, 'Coordinates copied')),
           ),
-          onTap: () => unawaited(_copyCoordinates()),
+          onTap: () => unawaited(
+            _openInMap(
+              context,
+              coordinatesLink(
+                widget.cache.lat,
+                widget.cache.lon,
+                widget.cache.name,
+              ),
+              widget.openUrl,
+            ),
+          ),
+          hint: 'Opens in a map app',
         ),
         if (widget.loader != null) ...[
           const Divider(height: 24),
@@ -195,7 +199,8 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       _Description(details: page, pageUrl: _pageUrl, openUrl: widget.openUrl),
       if (page.hint != null) _hint(page.hint!),
       if (page.attributes.isNotEmpty) _Attributes(attributes: page.attributes),
-      if (page.waypoints.isNotEmpty) _Waypoints(waypoints: page.waypoints),
+      if (page.waypoints.isNotEmpty)
+        _Waypoints(waypoints: page.waypoints, openUrl: widget.openUrl),
       if (page.trackables.isNotEmpty)
         _Trackables(trackables: page.trackables, openUrl: widget.openUrl),
       if (_hasPhotos) _photosSection(),
@@ -883,9 +888,10 @@ class _Attributes extends StatelessWidget {
 }
 
 class _Waypoints extends StatelessWidget {
-  const _Waypoints({required this.waypoints});
+  const _Waypoints({required this.waypoints, required this.openUrl});
 
   final List<CacheWaypoint> waypoints;
+  final Future<bool> Function(Uri url) openUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -908,40 +914,51 @@ class _Waypoints extends StatelessWidget {
           ),
         ),
         for (final (index, waypoint) in waypoints.indexed)
-          ListTile(
-            key: ValueKey('waypoint-$index-${waypoint.name}'),
-            dense: true,
-            leading: Icon(
-              PhosphorIconsFill.mapPin,
-              color: theme.colorScheme.onSurfaceVariant,
+          Semantics(
+            hint: 'Opens in a map app',
+            child: ListTile(
+              key: ValueKey('waypoint-$index-${waypoint.name}'),
+              dense: true,
+              leading: Icon(
+                PhosphorIconsFill.mapPin,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              title: Text(waypoint.name),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (waypoint.type != null) Text(waypoint.type!),
+                  Text(waypoint.coordinatesText),
+                  if (waypoint.note != null) Text(waypoint.note!),
+                ],
+              ),
+              trailing: IconButton(
+                icon: const Icon(Icons.copy, size: 18),
+                tooltip: 'Copy waypoint coordinates',
+                onPressed: () => unawaited(
+                  _copy(
+                    context,
+                    formatCoordinates(waypoint.lat, waypoint.lon, decimals: 6),
+                    'Coordinates copied',
+                  ),
+                ),
+              ),
+              onTap: () => unawaited(
+                _openInMap(
+                  context,
+                  coordinatesLink(
+                    waypoint.lat,
+                    waypoint.lon,
+                    waypoint.name,
+                    decimals: 6,
+                  ),
+                  openUrl,
+                ),
+              ),
             ),
-            title: Text(waypoint.name),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (waypoint.type != null) Text(waypoint.type!),
-                Text(waypoint.coordinatesText),
-                if (waypoint.note != null) Text(waypoint.note!),
-              ],
-            ),
-            trailing: const Tooltip(
-              message: 'Copy coordinates',
-              child: Icon(Icons.copy, size: 18),
-            ),
-            onTap: () => _copy(context, waypoint),
           ),
       ],
     );
-  }
-
-  Future<void> _copy(BuildContext context, CacheWaypoint waypoint) async {
-    final text =
-        '${waypoint.lat.toStringAsFixed(6)}, '
-        '${waypoint.lon.toStringAsFixed(6)}';
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Coordinates copied')));
   }
 }
 
@@ -1314,6 +1331,28 @@ class _LogTile extends StatelessWidget {
   }
 }
 
+Future<void> _copy(BuildContext context, String text, String message) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+Future<void> _openInMap(
+  BuildContext context,
+  Uri link,
+  Future<bool> Function(Uri) openUrl,
+) async {
+  bool opened;
+  try {
+    opened = await openUrl(link);
+  } on Exception {
+    opened = false;
+  }
+  if (opened || !context.mounted) return;
+  ScaffoldMessenger.of(context)
+      .showSnackBar(const SnackBar(content: Text('No map app found')));
+}
+
 class _DetailRow extends StatelessWidget {
   const _DetailRow({
     super.key,
@@ -1321,32 +1360,42 @@ class _DetailRow extends StatelessWidget {
     required this.value,
     this.trailing,
     this.onTap,
+    this.hint,
   });
 
   final String label;
   final String value;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return InkWell(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: theme.textTheme.labelMedium),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(child: Text(value, style: theme.textTheme.bodyLarge)),
-                if (trailing != null) ...[const SizedBox(width: 6), trailing!],
-              ],
-            ),
-          ],
+      child: Semantics(
+        hint: hint,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: theme.textTheme.labelMedium),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(value, style: theme.textTheme.bodyLarge),
+                  ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: 6),
+                    trailing!,
+                  ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

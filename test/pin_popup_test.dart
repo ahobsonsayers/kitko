@@ -140,10 +140,11 @@ void main() {
     CacheDetailsLoader? loader,
     VoidCallback? onSessionExpired,
     Future<bool> Function(Uri url)? openUrl,
+    Size size = _phone,
   }) async {
     closed = false;
     extents.clear();
-    tester.view.physicalSize = _phone;
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -212,6 +213,44 @@ void main() {
     }
     await gesture.up();
     await tester.pumpAndSettle();
+  }
+
+  /// Collects what the app puts on the clipboard, so a copy can be asserted.
+  List<String> captureClipboard(WidgetTester tester) {
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    return copied;
+  }
+
+  /// Pumps the card with an openUrl that records every link it is given.
+  Future<List<Uri>> pumpCardOpening(
+    WidgetTester tester, {
+    bool opens = true,
+  }) async {
+    final urls = <Uri>[];
+    await pumpCard(
+      tester,
+      loader: FakeDetailsLoader(page: _page),
+      openUrl: (url) async {
+        urls.add(url);
+        return opens;
+      },
+    );
+    return urls;
   }
 
   // The details rows exist only while the card is expanded. The sheet's own
@@ -521,30 +560,22 @@ void main() {
     await expand(tester);
 
     final value = tester.getRect(find.text('GC9XKQ1'));
-    final icon = tester.getRect(
+    final button = tester.getRect(
       find.descendant(
         of: find.byKey(const ValueKey('code-row')),
-        matching: find.byIcon(Icons.open_in_new),
+        matching: find.byType(IconButton),
       ),
     );
 
-    expect(icon.left - value.right, lessThanOrEqualTo(8));
+    expect(button.left - value.right, lessThanOrEqualTo(8));
     expect(
-      icon.left,
+      button.left,
       lessThan(tester.getRect(find.byType(CustomScrollView)).center.dx),
     );
   });
 
   testWidgets('the code row opens the cache page', (tester) async {
-    final urls = <Uri>[];
-    await pumpCard(
-      tester,
-      loader: FakeDetailsLoader(page: _page),
-      openUrl: (url) async {
-        urls.add(url);
-        return true;
-      },
-    );
+    final urls = await pumpCardOpening(tester);
     await expand(tester);
 
     await tapVisible(tester, find.byKey(const ValueKey('code-row')));
@@ -555,30 +586,107 @@ void main() {
     );
   });
 
-  testWidgets('the coordinate row copies decimal coordinates', (tester) async {
-    final copied = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied.add((call.arguments as Map)['text'] as String);
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
-    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+  testWidgets('the coordinates row opens a map app', (tester) async {
+    final urls = await pumpCardOpening(tester);
     await expand(tester);
 
     await tapVisible(tester, find.byKey(const ValueKey('coordinates-row')));
 
+    expect(
+      urls.single.toString(),
+      'geo:51.45451,-2.58791?q=51.45451,-2.58791(Riverside%20Walk)',
+    );
+  });
+
+  testWidgets('the code row copies the geocode without opening', (
+    tester,
+  ) async {
+    final copied = captureClipboard(tester);
+    final urls = await pumpCardOpening(tester);
+    await expand(tester);
+
+    await tapVisible(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('code-row')),
+        matching: find.byType(IconButton),
+      ),
+    );
+
+    expect(copied.single, 'GC9XKQ1');
+    expect(find.text('Code copied'), findsOneWidget);
+    expect(urls, isEmpty);
+  });
+
+  testWidgets('the coordinates row copies from its button', (tester) async {
+    final copied = captureClipboard(tester);
+    final urls = await pumpCardOpening(tester);
+    await expand(tester);
+
+    await tapVisible(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('coordinates-row')),
+        matching: find.byType(IconButton),
+      ),
+    );
+
     expect(copied.single, '51.45451, -2.58791');
     expect(find.text('Coordinates copied'), findsOneWidget);
+    expect(urls, isEmpty);
+  });
+
+  testWidgets('a missing map app says so', (tester) async {
+    await pumpCardOpening(tester, opens: false);
+    await expand(tester);
+
+    await tapVisible(tester, find.byKey(const ValueKey('coordinates-row')));
+
+    expect(find.text('No map app found'), findsOneWidget);
+  });
+
+  testWidgets('the two rows stay in step as one block', (tester) async {
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+
+    final code = tester.getSize(find.byKey(const ValueKey('code-row')));
+    final coordinates = tester.getSize(
+      find.byKey(const ValueKey('coordinates-row')),
+    );
+
+    expect(code.height, coordinates.height);
+    expect(code.height, lessThanOrEqualTo(80));
+  });
+
+  testWidgets('the rows and waypoints say where a tap goes', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+
+    String hintOf(Key key) =>
+        tester.getSemantics(find.byKey(key)).getSemanticsData().hint;
+
+    expect(
+      hintOf(const ValueKey('code-row')),
+      'Opens the cache on geocaching.com',
+    );
+    expect(hintOf(const ValueKey('coordinates-row')), 'Opens in a map app');
+    expect(hintOf(const ValueKey('waypoint-0-Parking')), 'Opens in a map app');
+    handle.dispose();
+  });
+
+  testWidgets('the rows hold at double text scale', (tester) async {
+    await pumpCard(
+      tester,
+      loader: FakeDetailsLoader(page: _page),
+      textScaler: const TextScaler.linear(2),
+      size: const Size(360, 915),
+    );
+    await expand(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('code-row')), findsOneWidget);
+    expect(find.byKey(const ValueKey('coordinates-row')), findsOneWidget);
   });
 
   testWidgets('sections are separated by hairlines', (tester) async {
@@ -1053,33 +1161,34 @@ void main() {
     expect(find.textContaining('Parking Area'), findsWidgets);
     expect(find.textContaining('N 51° 27.100 W 002° 35.200'), findsOneWidget);
     expect(find.text('Free on Sundays'), findsOneWidget);
-    expect(find.byTooltip('Copy coordinates'), findsOneWidget);
+    expect(find.byTooltip('Copy waypoint coordinates'), findsOneWidget);
   });
 
-  testWidgets('tapping a waypoint copies decimal coordinates', (tester) async {
-    final calls = <MethodCall>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') calls.add(call);
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
-
-    final loader = FakeDetailsLoader(page: _page);
-    await pumpCard(tester, loader: loader);
+  testWidgets('tapping a waypoint opens a map app', (tester) async {
+    final urls = await pumpCardOpening(tester);
     await expand(tester);
     await tapVisible(tester, find.byKey(const ValueKey('waypoint-0-Parking')));
 
-    expect(calls, hasLength(1));
-    expect((calls.single.arguments as Map)['text'], '51.451667, -2.586667');
-    expect(find.text('Coordinates copied'), findsOneWidget);
+    expect(
+      urls.single.toString(),
+      'geo:51.451667,-2.586667?q=51.451667,-2.586667(Parking)',
+    );
+  });
+
+  testWidgets('a waypoint copies from its button', (tester) async {
+    final copied = captureClipboard(tester);
+    final urls = await pumpCardOpening(tester);
+    await expand(tester);
+    await tapVisible(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('waypoint-0-Parking')),
+        matching: find.byTooltip('Copy waypoint coordinates'),
+      ),
+    );
+
+    expect(copied.single, '51.451667, -2.586667');
+    expect(urls, isEmpty);
   });
 
   testWidgets('waypoints and trackables with the same name do not collide', (
