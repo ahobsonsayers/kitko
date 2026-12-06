@@ -33,7 +33,7 @@ class GeocacheApp extends StatefulWidget {
     this.sessionGateway,
     this.clientBuilder,
     this.loginBuilder,
-    this.positionLoader,
+    this.positionStream,
     this.tileProvider,
     this.viewStore,
     this.themeStore,
@@ -43,7 +43,7 @@ class GeocacheApp extends StatefulWidget {
   final SecureStorageGateway? sessionGateway;
   final ClientBuilder? clientBuilder;
   final LoginBuilder? loginBuilder;
-  final PositionLoader? positionLoader;
+  final PositionStream? positionStream;
   final TileProvider? tileProvider;
   final MapViewStore? viewStore;
   final ThemeStore? themeStore;
@@ -171,7 +171,7 @@ class _GeocacheAppState extends State<GeocacheApp> {
             onThemeModeChanged: _setThemeMode,
             onSessionExpired: _goToLogin,
             onLogout: _goToLogin,
-            positionLoader: widget.positionLoader,
+            positionStream: widget.positionStream,
             tileProvider: widget.tileProvider,
             initialView: _initialView,
             viewStore: widget.viewStore,

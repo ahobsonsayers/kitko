@@ -46,7 +46,8 @@ void main() {
       GeocacheApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
-        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         tileProvider: NullTileProvider(),
       ),
     );
@@ -81,7 +82,8 @@ void main() {
       GeocacheApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
-        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         tileProvider: NullTileProvider(),
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
@@ -124,7 +126,8 @@ void main() {
       GeocacheApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
-        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         tileProvider: NullTileProvider(),
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
@@ -149,7 +152,8 @@ void main() {
           session,
           client: MockClient((request) async => Response('', 200)),
         ),
-        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         tileProvider: NullTileProvider(),
       ),
     );
@@ -172,7 +176,8 @@ void main() {
           session,
           client: MockClient((request) async => Response('', 200)),
         ),
-        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         tileProvider: NullTileProvider(),
       ),
     );
@@ -208,7 +213,7 @@ void main() {
         sessionGateway: gateway,
         clientBuilder: (_) => client,
         // A fix that never arrives must not move the map off the stored view.
-        positionLoader: () => Completer<({double lat, double lon})>().future,
+        positionStream: () => const Stream<PositionFix>.empty(),
         tileProvider: NullTileProvider(),
         viewStore: FakeViewStore((lat: 48.86, lon: 2.35)),
       ),
@@ -319,7 +324,8 @@ void main() {
       GeocacheApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
-        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         tileProvider: NullTileProvider(),
         themeStore: fake,
       ),
@@ -377,7 +383,8 @@ void main() {
       GeocacheApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
-        positionLoader: () async => (lat: 51.45, lon: -2.59),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         tileProvider: NullTileProvider(),
       ),
     );

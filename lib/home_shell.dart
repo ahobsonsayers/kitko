@@ -21,7 +21,7 @@ class HomeShell extends StatefulWidget {
     required this.client,
     required this.onSessionExpired,
     required this.onLogout,
-    this.positionLoader,
+    this.positionStream,
     this.tileProvider,
     this.initialView,
     this.viewStore,
@@ -33,7 +33,7 @@ class HomeShell extends StatefulWidget {
   final GeocachingClient client;
   final VoidCallback onSessionExpired;
   final VoidCallback onLogout;
-  final PositionLoader? positionLoader;
+  final PositionStream? positionStream;
   final TileProvider? tileProvider;
   final MapView? initialView;
   final MapViewStore? viewStore;
@@ -131,7 +131,8 @@ class _HomeShellState extends State<HomeShell> {
             MapScreen(
               client: widget.client,
               onSessionExpired: widget.onSessionExpired,
-              positionLoader: widget.positionLoader,
+              positionStream: widget.positionStream,
+              visible: _tab == _mapTab,
               tileProvider: widget.tileProvider,
               initialView: widget.initialView,
               viewStore: widget.viewStore,

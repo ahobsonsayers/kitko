@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:geolocator/geolocator.dart';
 
 /// A geolocator platform for tests: the permission it reports, the position
@@ -18,7 +16,7 @@ class FakeGeolocator extends GeolocatorPlatform {
   /// The permission [requestPermission] grants; defaults to [permission].
   LocationPermission? permissionOnRequest;
 
-  /// The position the lookup returns; without one the lookup times out.
+  /// The position the lookup reports; without one it yields no fix.
   Position? position;
 
   /// What the position lookup throws instead of returning a position.
@@ -40,12 +38,10 @@ class FakeGeolocator extends GeolocatorPlatform {
   }
 
   @override
-  Future<Position> getCurrentPosition({
-    LocationSettings? locationSettings,
-  }) async {
-    if (positionError != null) throw positionError!;
-    if (position != null) return position!;
-    throw TimeoutException('no fix');
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
+    if (positionError != null) return Stream.error(positionError!);
+    if (position != null) return Stream.value(position!);
+    return const Stream.empty();
   }
 }
 
@@ -53,7 +49,7 @@ class FakeGeolocator extends GeolocatorPlatform {
 Position fakePosition(double lat, double lon) => Position(
   latitude: lat,
   longitude: lon,
-  timestamp: DateTime.fromMillisecondsSinceEpoch(0),
+  timestamp: DateTime.now(),
   accuracy: 1,
   altitude: 0,
   altitudeAccuracy: 0,

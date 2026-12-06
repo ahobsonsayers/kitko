@@ -37,7 +37,9 @@ class LocationException implements Exception {
   String toString() => message;
 }
 
-typedef PositionLoader = Future<({double lat, double lon})> Function();
+typedef PositionFix = ({double lat, double lon, DateTime at});
+
+typedef PositionStream = Stream<PositionFix> Function();
 
 /// A pin marker that still knows its cache: the cluster bubble counts the
 /// types behind it.
@@ -61,7 +63,8 @@ class MapScreen extends StatefulWidget {
     super.key,
     required this.client,
     required this.onSessionExpired,
-    this.positionLoader,
+    this.visible = true,
+    this.positionStream,
     this.tileProvider,
     this.initialView,
     this.viewStore,
@@ -71,7 +74,10 @@ class MapScreen extends StatefulWidget {
 
   final GeocachingClient client;
   final VoidCallback onSessionExpired;
-  final PositionLoader? positionLoader;
+
+  /// Whether the map tab is the one on screen.
+  final bool visible;
+  final PositionStream? positionStream;
   final TileProvider? tileProvider;
 
   /// Where the map was last left; the map opens here before any fix.
@@ -86,7 +92,7 @@ class MapScreen extends StatefulWidget {
   /// Asks this map to show a cache chosen in another tab.
   final MapFocusController? focus;
 
-  Future<({double lat, double lon})> devicePosition() async {
+  Stream<PositionFix> devicePositions() async* {
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
@@ -98,25 +104,27 @@ class MapScreen extends StatefulWidget {
         'Location permission denied — enable it to load caches',
       );
     }
-    final Position position;
     try {
-      position = await Geolocator.getCurrentPosition(
+      await for (final position in Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
-          timeLimit: Duration(seconds: 20),
+          accuracy: LocationAccuracy.high,
+          // Android's fused provider defaults to a 5 s interval.
+          distanceFilter: 5,
         ),
-      );
+      )) {
+        yield (
+          lat: position.latitude,
+          lon: position.longitude,
+          at: position.timestamp,
+        );
+      }
     } on LocationServiceDisabledException {
       // Location services switched off on the device: only the user can fix
       // this, so say what to do.
       throw LocationException(
         'Location services are off — turn them on to load caches',
       );
-    } on TimeoutException {
-      throw LocationException(
-        'No position fix in 20s — try again with a clear view of the sky',
-      );
     }
-    return (lat: position.latitude, lon: position.longitude);
   }
 
   @override
@@ -137,11 +145,10 @@ class _MapScreenState extends State<MapScreen>
   static const _panDuration = Duration(milliseconds: 300);
 
   /// A head start for the tiles of a stored view before its caches are asked
-  /// for. flutter_map has no tile-load-complete callback, and a fix that
-  /// arrives first cancels the wait.
+  /// for. flutter_map has no tile-load-complete callback.
   static const _tileHeadStart = Duration(milliseconds: 700);
 
-  /// The pending stored-view search, cancelled once a fix takes over.
+  /// The pending stored-view search.
   Timer? _savedViewSearch;
 
   List<Cache> _caches = [];
@@ -150,7 +157,12 @@ class _MapScreenState extends State<MapScreen>
   /// The last fix: drawn as a dot and the target of every locate tap.
   ({double lat, double lon})? _userPosition;
 
-  bool _locating = false;
+  StreamSubscription<PositionFix>? _positionSub;
+  bool _acquiring = false;
+  bool _foreground = true;
+
+  /// The camera has a home: a stored view, or the first fresh fix.
+  bool _cameraPlaced = false;
 
   /// True when the dot sits close enough to the centre that a locate tap
   /// would not move the map.
@@ -203,6 +215,10 @@ class _MapScreenState extends State<MapScreen>
   /// Counts gestures that moved the camera, so a late fix can tell that the
   /// user has taken the view over.
   int _gestures = 0;
+
+  /// The gesture count when find-me was tapped while acquiring; a fix only
+  /// follows it when the user has not panned since.
+  int? _centreRequestGestures;
 
   /// A two-finger gesture is down: the camera is mid-move, not settled.
   bool _pinching = false;
@@ -306,13 +322,22 @@ class _MapScreenState extends State<MapScreen>
     }
     widget.focus?.addListener(_onFocusRequested);
     WidgetsBinding.instance.addObserver(this);
-    _load();
+    _cameraPlaced = widget.initialView != null;
+    _foreground = true;
+    if (widget.visible) _startStream();
+  }
+
+  @override
+  void didUpdateWidget(MapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible != widget.visible) _syncStream();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.focus?.removeListener(_onFocusRequested);
+    _positionSub?.cancel();
     _rateLimitRetry?.cancel();
     _savedViewSearch?.cancel();
     _flingTicker?.dispose();
@@ -323,8 +348,16 @@ class _MapScreenState extends State<MapScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       _saveView();
+      if (_foreground) {
+        _foreground = false;
+        _syncStream();
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      _syncStream();
     }
   }
 
@@ -358,8 +391,7 @@ class _MapScreenState extends State<MapScreen>
       _lastCentre = camera.center;
       _lastZoom = camera.zoom;
     }
-    // Let the stored view's tiles paint before asking for its caches: if the
-    // fix lands first, its search replaces this one.
+    // Let the stored view's tiles paint before asking for its caches.
     if (widget.initialView == null) return;
     _savedViewSearch?.cancel();
     _savedViewSearch = Timer(_tileHeadStart, () {
@@ -367,54 +399,88 @@ class _MapScreenState extends State<MapScreen>
     });
   }
 
-  Future<void> _load() async {
-    try {
-      final center = await (widget.positionLoader ?? widget.devicePosition)();
-      if (!mounted) return;
-      // Centre on the user before searching: a failed search must still
-      // leave the map on their position.
-      setState(() {
-        _center = center;
-        _userPosition = center;
-        _locationError = null;
-      });
-      widget.mapReference?.user = center;
-      // initialCenter is only honored at first build; move the real camera.
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (!mounted) return;
-        // The fix wins: no caches for the view the map is about to leave.
-        _savedViewSearch?.cancel();
-        if (widget.initialView != null) {
-          _flyTo(LatLng(center.lat, center.lon), _zoom);
-        } else {
-          _mapController.move(LatLng(center.lat, center.lon), _zoom);
-          // The initial move is not a user pan: search the view it landed on.
-          _onSettled();
-        }
-        _updateCentred(_mapController.camera);
-      });
-    } on SessionExpiredException {
-      if (!mounted) return;
-      setState(() => _awaitingFirstPins = false);
-      widget.onSessionExpired();
-    } on LocationException catch (e) {
-      if (!mounted) return;
-      _reportLocationError(e.message);
-    } on TimeoutException {
-      if (!mounted) return;
-      _reportLocationError(
-        'No position fix in 20s — try again with a clear view of the sky',
-      );
-    } on Object {
-      if (!mounted) return;
-      _reportLocationError('Something went wrong — try again');
+  void _startStream() {
+    if (_positionSub != null) return;
+    _acquiring = true;
+    _positionSub = (widget.positionStream ?? widget.devicePositions)().listen(
+      _onPosition,
+      onError: _onStreamError,
+      onDone: _onStreamDone,
+      cancelOnError: true,
+    );
+  }
+
+  void _stopStream() {
+    _positionSub?.cancel();
+    _positionSub = null;
+    _acquiring = false;
+  }
+
+  void _syncStream() {
+    final shouldRun = widget.visible && _foreground;
+    if (shouldRun && _positionSub == null) {
+      setState(_startStream);
+    } else if (!shouldRun && _positionSub != null) {
+      setState(_stopStream);
     }
+  }
+
+  void _onPosition(PositionFix fix) {
+    if (!mounted || _positionSub == null) return;
+    final fresh =
+        DateTime.now().difference(fix.at) < const Duration(seconds: 10);
+    final place = fresh && !_cameraPlaced;
+    if (place) _cameraPlaced = true;
+    final point = (lat: fix.lat, lon: fix.lon);
+    setState(() {
+      _center = point;
+      _userPosition = point;
+      _locationError = null;
+      if (fresh) _acquiring = false;
+    });
+    widget.mapReference?.user = point;
+    if (place) {
+      _placeOnFirstFix(fix);
+      return;
+    }
+    _updateCentred(_mapController.camera);
+    if (fresh) _finishCentreRequest(fix);
+  }
+
+  void _placeOnFirstFix(PositionFix fix) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _centreRequestGestures = null;
+      _mapController.move(LatLng(fix.lat, fix.lon), _zoom);
+      _onSettled();
+      _updateCentred(_mapController.camera);
+    });
+  }
+
+  void _onStreamError(Object error) {
+    if (!mounted) return;
+    final message = switch (error) {
+      LocationException e => e.message,
+      LocationServiceDisabledException() =>
+        'Location services are off — turn them on to load caches',
+      _ => 'Something went wrong — try again',
+    };
+    final placed = _cameraPlaced;
+    _positionSub = null;
+    setState(() => _acquiring = false);
+    if (!placed) _reportLocationError(message);
+  }
+
+  void _onStreamDone() {
+    if (!mounted) return;
+    _positionSub = null;
+    setState(() => _acquiring = false);
   }
 
   /// A failed fix is only worth a card when the map has nowhere to sit.
   void _reportLocationError(String message) {
     setState(() {
-      if (widget.initialView == null) _locationError = message;
+      _locationError = message;
       _awaitingFirstPins = false;
     });
   }
@@ -1048,9 +1114,9 @@ class _MapScreenState extends State<MapScreen>
       _awaitingFirstPins = reloadPosition;
     });
     if (reloadPosition) {
-      // Without a fix the position is what is missing: ask for it again.
+      // Without a fix the position is what is missing: restart the stream.
       // The camera keeps its place until a fix arrives.
-      _load();
+      _syncStream();
       return;
     }
     // With a fix, retry the search, not the position: the viewport the user
@@ -1118,52 +1184,23 @@ class _MapScreenState extends State<MapScreen>
     }
   }
 
-  /// Centres on the last fix at once, then refreshes it in the background and
-  /// moves again only if the user has moved.
-  Future<void> _locate() async {
-    if (_locating) return;
-    final gestures = _gestures;
-    final known = _userPosition;
-    setState(() => _locating = true);
-    if (known != null) _flyTo(LatLng(known.lat, known.lon), _zoom);
-    try {
-      final fix = await (widget.positionLoader ?? widget.devicePosition)();
-      if (!mounted) return;
-      final moved =
-          known == null ||
-          Geolocator.distanceBetween(known.lat, known.lon, fix.lat, fix.lon) >=
-              10;
-      setState(() {
-        _userPosition = fix;
-        _center = fix;
-        _locating = false;
-        _locationError = null;
-      });
-      widget.mapReference?.user = fix;
-      if (moved && gestures == _gestures) {
-        _flyTo(LatLng(fix.lat, fix.lon), _zoom);
-      } else {
-        _updateCentred(_mapController.camera);
-      }
-    } on LocationException catch (e) {
-      _locateFailed(e.message, quiet: known != null);
-    } on TimeoutException {
-      _locateFailed(
-        'No position fix in 20s — try again with a clear view of the sky',
-        quiet: known != null,
-      );
-    } on Object {
-      _locateFailed('Something went wrong — try again', quiet: known != null);
-    }
+  /// Follows the fix that lands after a find-me tap while acquiring, unless
+  /// the user moved the camera in the meantime.
+  void _finishCentreRequest(PositionFix fix) {
+    final requested = _centreRequestGestures;
+    if (requested == null) return;
+    _centreRequestGestures = null;
+    if (requested != _gestures) return;
+    _flyTo(LatLng(fix.lat, fix.lon), _zoom);
   }
 
-  void _locateFailed(String message, {bool quiet = false}) {
-    if (!mounted) return;
-    setState(() => _locating = false);
-    if (quiet) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  /// Centres on the last fix. The stream keeps it current; a stopped stream
+  /// is restarted.
+  void _locate() {
+    final known = _userPosition;
+    if (known != null) _flyTo(LatLng(known.lat, known.lon), _zoom);
+    if (_acquiring || _positionSub == null) _centreRequestGestures = _gestures;
+    if (_positionSub == null) _syncStream();
   }
 
   /// Flies the camera; the arrival is noticed in [_onCameraMoved], because a
@@ -1299,14 +1336,14 @@ class _MapScreenState extends State<MapScreen>
               ),
             ),
             // Under the card and the error card, like the compass. Gone while
-            // the dot is centred: there is nowhere to go.
-            if (!_centred)
+            // the dot is centred and settled: there is nowhere to go.
+            if (!_centred || _acquiring)
               Positioned(
                 right: 0,
                 bottom: 0,
                 child: SafeArea(
                   minimum: const EdgeInsets.only(right: 12, bottom: 12),
-                  child: LocateButton(busy: _locating, onPressed: _locate),
+                  child: LocateButton(onPressed: _locate),
                 ),
               ),
             if (_showRateLimitBanner)

@@ -51,7 +51,8 @@ void main() {
         home: MapScreen(
           client: client,
           onSessionExpired: () {},
-          positionLoader: () async => (lat: 51.45, lon: -2.59),
+          positionStream: () =>
+              Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
           tileProvider: NullTileProvider(),
           mapReference: reference,
           focus: focus,
