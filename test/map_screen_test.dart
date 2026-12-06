@@ -2651,6 +2651,91 @@ void main() {
     expect(find.textContaining('Location permission denied'), findsOneWidget);
   });
 
+  testWidgets('the locating pill sits just above the button', (tester) async {
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+    );
+
+    positions.add((
+      lat: 51.45,
+      lon: -2.59,
+      at: DateTime.now().subtract(const Duration(minutes: 5)),
+    ));
+    await tester.pump();
+
+    final pill = tester.getRect(find.byKey(const ValueKey('locating-pill')));
+    final button = tester.getRect(find.byKey(const ValueKey('map-locate')));
+    expect(pill.bottom + 8, closeTo(button.top, 0.5));
+    expect(pill.right, button.right);
+    expect(pill.height, lessThanOrEqualTo(32));
+  });
+
+  testWidgets('a return from background shows the pill even when centred', (
+    tester,
+  ) async {
+    final positions = StreamController<PositionFix>.broadcast();
+    addTearDown(positions.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+      initialView: (lat: 51.45, lon: -2.59),
+    );
+
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const ValueKey('map-locate')), findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('locating-pill')), findsOneWidget);
+    expect(find.byKey(const ValueKey('map-locate')), findsOneWidget);
+
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('locating-pill')), findsNothing);
+    expect(find.byKey(const ValueKey('map-locate')), findsNothing);
+  });
+
+  testWidgets('a stream error stops the locating pill', (tester) async {
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+    );
+
+    positions.add((
+      lat: 51.45,
+      lon: -2.59,
+      at: DateTime.now().subtract(const Duration(minutes: 5)),
+    ));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('locating-pill')), findsOneWidget);
+
+    positions.addError(
+      LocationException(
+        'Location permission denied — enable it to load caches',
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('locating-pill')), findsNothing);
+  });
+
   testWidgets('find-me while acquiring follows the fresh fix', (tester) async {
     final positions = StreamController<PositionFix>.broadcast();
     addTearDown(positions.close);

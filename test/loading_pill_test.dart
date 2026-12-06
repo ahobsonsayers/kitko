@@ -36,4 +36,26 @@ void main() {
     expect(find.bySemanticsLabel('Loading caches'), findsOneWidget);
     handle.dispose();
   });
+
+  testWidgets('it can carry the locating label', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: LoadingPill(
+              label: 'Locating',
+              semanticsLabel: 'Finding your location',
+              pillKey: 'locating-pill',
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('locating-pill')), findsOneWidget);
+    expect(find.text('Locating'), findsOneWidget);
+    expect(find.bySemanticsLabel('Finding your location'), findsOneWidget);
+    handle.dispose();
+  });
 }

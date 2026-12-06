@@ -192,7 +192,7 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 
 ## Layout
 
-The map fills the screen edge to edge under the system bars; it scrolls when the user pans, it does not resize. Chrome stacks in the corners: search field and compass at the top, loading pill and `©` credit bottom-left, locate button bottom-right, rate-limit banner above the credit. The pin card is a `DraggableScrollableSheet` that opens at 20% of the screen height, can be dragged to 92%, and is capped below the system bars.
+The map fills the screen edge to edge under the system bars; it scrolls when the user pans, it does not resize. Chrome stacks in the corners: search field and compass at the top, loading pill and `©` credit bottom-left, locate button bottom-right with the locating pill just above it, rate-limit banner above the credit. The pin card is a `DraggableScrollableSheet` that opens at 20% of the screen height, can be dragged to 92%, and is capped below the system bars.
 
 Screens outside the map follow Material: 16 dp page gutters (8 dp on the search field's top edge), 8 dp between related rows, 16 dp inside cards, list rows at the Material default 72 dp three-line height when a log date is present. The app is built for compact width (phone); nothing has been designed for expanded width, so a tablet gets the phone layout with more map.
 
@@ -268,7 +268,7 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 
 **The status face.** A white circle with a Phosphor Fill smiley (Trail Green, found) or sad face (Signal Red, Did Not Find), sized to half the glyph it sits on, clamped 11–14 dp, or to an explicit size where it stands alone (the log faces strip uses 22 dp, a log row's face 16 dp), with a black12 hairline and a 2 blur shadow. It is the only way status appears on the map or in a list. Inside the card it drops the shadow, and a log that is neither a find nor a DNF swaps the glyph — notepad for a note, wrench for maintenance, speech bubble for anything else — all in Quiet Ink, so colour stays the answer and shape carries the kind.
 
-**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading", or the `© OSM` credit alone. Bottom-left, credit first. The credit's touch target is 48 dp tall behind its 30 dp pill.
+**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading", or the `© OSM` credit alone. Bottom-left, credit first. The credit's touch target is 48 dp tall behind its 30 dp pill. The acquiring pill is the same 30 dp pill, labelled "Locating", 8 dp above the locate button and right-aligned with it. The bottom-left pill keeps "Loading".
 
 **The app mark.** The teardrop silhouette itself, drawn at 112 dp in the scheme primary, is the welcome screen's hero. No stock glyph stands in for the app.
 

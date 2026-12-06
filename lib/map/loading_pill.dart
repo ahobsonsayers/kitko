@@ -2,7 +2,16 @@ import 'package:flutter/material.dart';
 
 /// The map's only loader: a small pill that spins while pins are on the way.
 class LoadingPill extends StatelessWidget {
-  const LoadingPill({super.key});
+  const LoadingPill({
+    super.key,
+    this.label = 'Loading',
+    this.semanticsLabel = 'Loading caches',
+    this.pillKey = 'loading-pill',
+  });
+
+  final String label;
+  final String semanticsLabel;
+  final String pillKey;
 
   static const double _height = 30;
 
@@ -10,12 +19,12 @@ class LoadingPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Semantics(
-      label: 'Loading caches',
+      label: semanticsLabel,
       liveRegion: true,
       container: true,
       excludeSemantics: true,
       child: Material(
-        key: const ValueKey('loading-pill'),
+        key: ValueKey(pillKey),
         color: theme.colorScheme.surface,
         elevation: 3,
         borderRadius: BorderRadius.circular(_height / 2),
@@ -32,7 +41,7 @@ class LoadingPill extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 const SizedBox(width: 8),
-                Text('Loading', style: theme.textTheme.labelMedium),
+                Text(label, style: theme.textTheme.labelMedium),
               ],
             ),
           ),

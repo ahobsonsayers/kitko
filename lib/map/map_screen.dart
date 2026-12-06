@@ -1343,7 +1343,21 @@ class _MapScreenState extends State<MapScreen>
                 bottom: 0,
                 child: SafeArea(
                   minimum: const EdgeInsets.only(right: 12, bottom: 12),
-                  child: LocateButton(onPressed: _locate),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (_acquiring) ...[
+                        const LoadingPill(
+                          label: 'Locating',
+                          semanticsLabel: 'Finding your location',
+                          pillKey: 'locating-pill',
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      LocateButton(onPressed: _locate),
+                    ],
+                  ),
                 ),
               ),
             if (_showRateLimitBanner)

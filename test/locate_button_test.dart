@@ -6,14 +6,11 @@ void main() {
   Future<void> pumpButton(
     WidgetTester tester, {
     required VoidCallback onPressed,
-    bool busy = false,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: Center(
-            child: LocateButton(onPressed: onPressed, busy: busy),
-          ),
+          body: Center(child: LocateButton(onPressed: onPressed)),
         ),
       ),
     );
@@ -54,12 +51,15 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('while busy it spins and ignores taps', (tester) async {
-    var taps = 0;
-    await pumpButton(tester, onPressed: () => taps++, busy: true);
+  testWidgets('it shows no spinner', (tester) async {
+    await pumpButton(tester, onPressed: () {});
 
-    expect(find.byKey(const ValueKey('locate-busy')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('map-locate')));
-    expect(taps, 0);
+    expect(
+      find.descendant(
+        of: find.byType(LocateButton),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsNothing,
+    );
   });
 }
