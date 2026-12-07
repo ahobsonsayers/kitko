@@ -24,6 +24,7 @@ class PinPopup extends StatefulWidget {
     this.loader,
     this.onSessionExpired,
     this.openUrl,
+    this.onLogged,
   });
 
   final Cache cache;
@@ -39,6 +40,9 @@ class PinPopup extends StatefulWidget {
 
   /// Opens links and trackables; the test seam for the system browser.
   final Future<bool> Function(Uri url)? openUrl;
+
+  /// Called with the type id after the log form posts.
+  final ValueChanged<int>? onLogged;
 
   @override
   State<PinPopup> createState() => _PinPopupState();
@@ -404,6 +408,7 @@ class _PinPopupState extends State<PinPopup>
                       loader: widget.loader,
                       onSessionExpired: widget.onSessionExpired ?? () {},
                       openUrl: widget.openUrl ?? _openExternal,
+                      onLogged: widget.onLogged,
                     ),
                   ],
                 ],

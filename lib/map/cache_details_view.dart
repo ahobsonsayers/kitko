@@ -7,9 +7,11 @@ import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/cache_details_loader.dart';
+import 'package:geocache/api/cache_logger.dart';
 import 'package:geocache/api/cache_page_parser.dart';
 import 'package:geocache/api/error_message.dart';
 import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/log/log_cache_screen.dart';
 import 'package:geocache/format/coordinates.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
@@ -32,12 +34,16 @@ class CacheDetailsView extends StatefulWidget {
     required this.loader,
     required this.onSessionExpired,
     required this.openUrl,
+    this.onLogged,
   });
 
   final Cache cache;
   final CacheDetailsLoader? loader;
   final VoidCallback onSessionExpired;
   final Future<bool> Function(Uri url) openUrl;
+
+  /// Called with the type id after the form posts a log.
+  final ValueChanged<int>? onLogged;
 
   @override
   State<CacheDetailsView> createState() => _CacheDetailsViewState();
@@ -75,6 +81,25 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
 
   Uri get _pageUrl =>
       Uri.parse('https://www.geocaching.com/geocache/${widget.cache.geocode}');
+
+  Future<void> _openLogForm() async {
+    final loader = widget.loader;
+    if (loader is! CacheLogger) return;
+    final logger = loader as CacheLogger;
+    final typeId = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => LogCacheScreen(
+          cache: widget.cache,
+          logger: logger,
+          onSessionExpired: widget.onSessionExpired,
+          openUrl: widget.openUrl,
+        ),
+      ),
+    );
+    if (!mounted || typeId == null) return;
+    widget.onLogged?.call(typeId);
+    await _loadPage(refresh: true);
+  }
 
   Future<void> _openPage() async {
     bool opened;
@@ -139,6 +164,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _markers(page),
+        if (page != null && widget.loader is CacheLogger) _logButton(),
         _DetailRow(
           key: const ValueKey('code-row'),
           label: 'Code',
@@ -189,6 +215,21 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
         ],
         const SizedBox(height: 24),
       ],
+    );
+  }
+
+  Widget _logButton() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          key: const ValueKey('log-cache'),
+          onPressed: () => unawaited(_openLogForm()),
+          icon: const Icon(PhosphorIconsFill.pencilSimple, size: 18),
+          label: const Text('Log cache'),
+        ),
+      ),
     );
   }
 

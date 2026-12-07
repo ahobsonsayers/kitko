@@ -3180,4 +3180,50 @@ void main() {
     expect(find.textContaining('OpenStreetMap contributors'), findsNothing);
     await unmount(tester);
   });
+
+  testWidgets('a found log turns the selected pin green', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    final popup = tester.widget<PinPopup>(find.byType(PinPopup));
+    popup.onLogged!(2);
+    await tester.pump();
+
+    final pin = tester.widget<CachePin>(
+      find.descendant(
+        of: find.byKey(const ValueKey('pin-selected-GC9XKQ1')),
+        matching: find.byType(CachePin),
+      ),
+    );
+    expect(pin.userFound, isTrue);
+    expect(pin.userDidNotFind, isFalse);
+    await unmount(tester);
+  });
+
+  testWidgets('a DNF log turns the selected pin red', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    final popup = tester.widget<PinPopup>(find.byType(PinPopup));
+    popup.onLogged!(3);
+    await tester.pump();
+
+    final pin = tester.widget<CachePin>(
+      find.descendant(
+        of: find.byKey(const ValueKey('pin-selected-GC9XKQ1')),
+        matching: find.byType(CachePin),
+      ),
+    );
+    expect(pin.userFound, isFalse);
+    expect(pin.userDidNotFind, isTrue);
+    await unmount(tester);
+  });
 }

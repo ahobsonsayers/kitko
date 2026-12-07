@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/cache_details_loader.dart';
+import 'package:geocache/api/cache_logger.dart';
 import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/api/log_models.dart';
+import 'package:geocache/api/user_profile.dart';
+import 'package:geocache/log/log_cache_screen.dart';
+import 'package:geocache/log/log_editor.dart';
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/log_faces.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_details_loader.dart';
 
@@ -131,6 +139,8 @@ const _phone = Size(412, 915);
 
 void main() {
   var closed = false;
+
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   final extents = <double>[];
 
   Future<void> pumpCard(
@@ -140,6 +150,7 @@ void main() {
     CacheDetailsLoader? loader,
     VoidCallback? onSessionExpired,
     Future<bool> Function(Uri url)? openUrl,
+    ValueChanged<int>? onLogged,
     Size size = _phone,
   }) async {
     closed = false;
@@ -149,6 +160,13 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          FlutterQuillLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('en')],
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: textScaler),
           child: child!,
@@ -166,6 +184,7 @@ void main() {
               loader: loader,
               onSessionExpired: onSessionExpired,
               openUrl: openUrl,
+              onLogged: onLogged,
             ),
           ),
         ),
@@ -1819,4 +1838,93 @@ void main() {
     expect(atLift, greaterThan(before));
     expect(later, greaterThan(atLift), reason: 'the fling stopped at lift');
   });
+
+  testWidgets('the card offers Log cache when the loader can post', (
+    tester,
+  ) async {
+    await pumpCard(tester, loader: _CardLogger(page: _page));
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('log-cache')), findsOneWidget);
+  });
+
+  testWidgets('the card hides Log cache when the loader cannot post', (
+    tester,
+  ) async {
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('log-cache')), findsNothing);
+  });
+
+  testWidgets('tapping Log cache opens the form', (tester) async {
+    await pumpCard(tester, loader: _CardLogger(page: _page));
+    await expand(tester);
+
+    await tester.tap(find.byKey(const ValueKey('log-cache')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LogCacheScreen), findsOneWidget);
+    expect(find.text('Found it'), findsOneWidget);
+  });
+
+  testWidgets('a posted log calls onLogged and reloads the page', (
+    tester,
+  ) async {
+    final loader = _CardLogger(page: _page);
+    final logged = <int>[];
+    await pumpCard(tester, loader: loader, onLogged: logged.add);
+    await expand(tester);
+
+    await tester.tap(find.byKey(const ValueKey('log-cache')));
+    await tester.pumpAndSettle();
+    final editor = tester.widget<LogEditor>(find.byType(LogEditor));
+    editor.controller.replaceText(
+      0,
+      0,
+      'TFTC',
+      const TextSelection.collapsed(offset: 4),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logged, [2]);
+    expect(loader.pageCalls, 2);
+  });
+}
+
+class _CardLogger extends FakeDetailsLoader implements CacheLogger {
+  _CardLogger({super.page});
+
+  @override
+  Future<LogFormInfo> loadLogForm(String geocode) async =>
+      const LogFormInfo(logTypes: [2]);
+
+  @override
+  Future<UserProfile> profile() async =>
+      const UserProfile(username: 'TestCacher');
+
+  @override
+  Future<int?> loadFavoritePoints(String referenceCode) async => null;
+
+  @override
+  Future<List<InventoryTrackable>> loadTrackableInventory() async => const [];
+
+  @override
+  Future<String> createLog(LogDraft draft) async => 'GL1';
+
+  @override
+  Future<String> uploadLogPhoto(
+    String logReferenceCode,
+    Uint8List bytes,
+  ) async => 'g1';
+
+  @override
+  Future<void> describeLogPhoto(
+    String logReferenceCode,
+    String guid, {
+    required String name,
+    required String description,
+  }) async {}
 }

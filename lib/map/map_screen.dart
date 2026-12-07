@@ -1145,6 +1145,21 @@ class _MapScreenState extends State<MapScreen>
     });
   }
 
+  void _onLogged(int typeId) {
+    final selected = _selected;
+    if (selected == null) return;
+    final updated = selected.cache.afterLog(typeId);
+    if (identical(updated, selected.cache)) return;
+    setState(() {
+      _caches = [
+        for (final cache in _caches)
+          cache.geocode == updated.geocode ? updated : cache,
+      ];
+      _selected = (cache: updated, meters: selected.meters);
+      _rebuildMarkers();
+    });
+  }
+
   void _closePopup() {
     if (_selected == null) return;
     setState(() {
@@ -1381,6 +1396,7 @@ class _MapScreenState extends State<MapScreen>
                   onClose: _closePopup,
                   loader: widget.client,
                   onSessionExpired: widget.onSessionExpired,
+                  onLogged: _onLogged,
                 ),
               ),
             // After the card: with the map live behind it, a failed search
