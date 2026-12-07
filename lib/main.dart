@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/login_screen.dart';
@@ -131,6 +133,13 @@ class _GeocacheAppState extends State<GeocacheApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'geocache',
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        FlutterQuillLocalizations.delegate,
+      ],
+      supportedLocales: const [Locale('en')],
       theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: brandSeed)),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
