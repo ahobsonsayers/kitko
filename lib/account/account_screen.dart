@@ -4,6 +4,7 @@ import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import '../api/cache.dart';
 import '../api/error_message.dart';
 import '../api/geocaching_client.dart';
+import '../api/user_profile.dart';
 import '../map/map_reference.dart';
 import '../widgets/error_card.dart';
 import 'paged_cache_list.dart';

@@ -126,6 +126,8 @@ void main() {
 
     expect(profile.username, 'TestCacher');
     expect(profile.avatarUrl, 'https://img.geocaching.com/user/large/abc.jpg');
+    expect(profile.referenceCode, 'PR12345');
+    expect(profile.isPremium, isTrue);
   });
 
   test('an anonymous profile response means the session expired', () async {

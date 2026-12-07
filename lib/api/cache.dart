@@ -77,6 +77,30 @@ class Cache {
     );
   }
 
+  /// The cache with its logged state changed and everything else kept.
+  Cache copyWith({bool? userFound, bool? userDidNotFind}) => Cache(
+    geocode: geocode,
+    name: name,
+    typeId: typeId,
+    typeName: typeName,
+    lat: lat,
+    lon: lon,
+    userFound: userFound ?? this.userFound,
+    userDidNotFind: userDidNotFind ?? this.userDidNotFind,
+    hasCoordinates: hasCoordinates,
+  );
+
+  /// The cache after the user posted a log of [logTypeId].
+  ///
+  /// Finds win over a DNF, matching the site's own marker: Found it, Attended
+  /// and Webcam Photo Taken are finds; a Did Not Find only shows when no find
+  /// exists.
+  Cache afterLog(int logTypeId) => switch (logTypeId) {
+    2 || 10 || 11 => copyWith(userFound: true, userDidNotFind: false),
+    3 => copyWith(userDidNotFind: true),
+    _ => this,
+  };
+
   /// Groundspeak public waypoint-type ids → display name and a one-line
   /// summary in our own words, from the site's own cache-type descriptions.
   static const types = <int, ({String name, String description})>{

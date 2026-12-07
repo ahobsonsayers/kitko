@@ -2,18 +2,24 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/cache_details_loader.dart';
+import 'package:geocache/api/cache_logger.dart';
 import 'package:geocache/api/cache_page_parser.dart';
 import 'package:geocache/api/coordinate_parser.dart';
+import 'package:geocache/api/log_models.dart';
+import 'package:geocache/api/log_page_parser.dart';
 import 'package:geocache/api/trackable.dart';
+import 'package:geocache/api/user_profile.dart';
 import 'package:geocache/auth/session_probe.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:html/dom.dart' show Document, Element;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 /// Throws when the website session is refused — the UI listens for this to
 /// route back to login.
@@ -79,14 +85,6 @@ class SearchPage {
   final Map<String, String> logDates;
 }
 
-/// The signed-in user as the website reports them.
-class UserProfile {
-  const UserProfile({required this.username, this.avatarUrl});
-
-  final String username;
-  final String? avatarUrl;
-}
-
 /// A GC code that cannot be turned into a cache (missing, premium, or an
 /// unreadable page).
 class CacheLookupException implements Exception {
@@ -102,7 +100,7 @@ class CacheLookupException implements Exception {
 ///
 /// Auth chain: session cookies → short-lived bearer token from
 /// `/account/oauth/token` → `Authorization` header on the search call.
-class GeocachingClient implements CacheDetailsLoader {
+class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   GeocachingClient(
     this._session, {
     http.Client? client,
@@ -638,6 +636,7 @@ class GeocachingClient implements CacheDetailsLoader {
   ///
   /// The site answers with a JS assignment, not JSON; an anonymous response is
   /// still a 200, so `isLoggedIn` decides whether the session is alive.
+  @override
   Future<UserProfile> profile() async {
     final response = await _client
         .get(
@@ -666,10 +665,276 @@ class GeocachingClient implements CacheDetailsLoader {
       throw SessionExpiredException();
     }
     final avatar = user['avatarUrl'];
+    final reference = user['referenceCode'];
     return UserProfile(
       username: username,
       avatarUrl: _normalizeAvatar(avatar is String ? avatar : null),
+      referenceCode: reference is String && reference.isNotEmpty
+          ? reference
+          : null,
+      isPremium: _isPremium(user['userType']),
     );
+  }
+
+  static bool _isPremium(Object? userType) {
+    if (userType is! String) return false;
+    final lower = userType.toLowerCase();
+    return lower.contains('premium') || lower.contains('charter');
+  }
+
+  /// The header set for a write: the normal website headers plus the bearer
+  /// token the reference attaches to every website call, not only to search.
+  Future<Map<String, String>> _writeHeaders() async {
+    final headers = await _headers();
+    final token = await _authorization(headers);
+    return {...headers, 'Authorization': token};
+  }
+
+  @override
+  Future<LogFormInfo> loadLogForm(String geocode) async {
+    final response = await _client
+        .get(
+          Uri.parse('$_base/live/geocache/$geocode/log'),
+          headers: await _writeHeaders(),
+        )
+        .timeout(_timeout);
+    _checkStatus(response);
+    final info = parseLogFormInfo(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+    if (info == null) throw SearchFailedException(-1);
+    return info;
+  }
+
+  @override
+  Future<int?> loadFavoritePoints(String referenceCode) async {
+    final response = await _client
+        .get(
+          Uri.parse(
+            '$_base/api/proxy/web/v1/users/$referenceCode/availablefavoritepoints',
+          ),
+          headers: await _writeHeaders(),
+        )
+        .timeout(_timeout);
+    _checkStatus(response);
+    return int.tryParse(response.body.trim());
+  }
+
+  @override
+  Future<List<InventoryTrackable>> loadTrackableInventory() async {
+    final response = await _client
+        .get(
+          Uri.parse(
+            '$_base/api/proxy/trackables'
+            '?inCollection=false&inInventory=true&take=1000&skip=0',
+          ),
+          headers: await _writeHeaders(),
+        )
+        .timeout(_timeout);
+    _checkStatus(response);
+    final decoded = _decodeJsonOrNull(response.body);
+    if (decoded is! List) throw SearchFailedException(-1);
+    return [
+      for (final entry in decoded)
+        if (entry is Map &&
+            entry['referenceCode'] is String &&
+            entry['name'] is String)
+          InventoryTrackable(
+            referenceCode: entry['referenceCode'] as String,
+            name: entry['name'] as String,
+          ),
+    ];
+  }
+
+  @override
+  Future<String> createLog(LogDraft draft) async {
+    var csrf = await _csrfToken(refresh: true);
+    var response = await _postLog(draft, csrf);
+    if (response.statusCode == 403) {
+      csrf = await _csrfToken(refresh: true);
+      response = await _postLog(draft, csrf);
+    }
+    final body = _decodeJsonOrNull(response.body);
+    if (response.statusCode == 200) {
+      final reference = _logReference(body);
+      if (reference != null) return reference;
+      final message = _trpcMessage(body);
+      if (message != null) {
+        throw LogPostException(message, statusCode: response.statusCode);
+      }
+      throw SearchFailedException(-1);
+    }
+    if (_authFailed(response.statusCode)) throw SessionExpiredException();
+    if (response.statusCode == 429) {
+      throw RateLimitedException(_retryAfter(response));
+    }
+    final message = _trpcMessage(body);
+    if (message != null) {
+      throw LogPostException(message, statusCode: response.statusCode);
+    }
+    throw SearchFailedException(response.statusCode);
+  }
+
+  Future<http.Response> _postLog(LogDraft draft, String csrf) {
+    final body = {
+      '0': {
+        'referenceCode': draft.geocode,
+        'body': {
+          'images': <String>[],
+          'logDate': _logDate(draft.date),
+          'logText': draft.html,
+          'logType': draft.typeId,
+          'trackables': [
+            for (final trackable in draft.trackables)
+              if (trackable.kind != TrackableActionKind.none)
+                {
+                  'trackableCode': trackable.referenceCode,
+                  'trackableLogTypeId':
+                      trackable.kind == TrackableActionKind.visit ? 75 : 14,
+                },
+          ],
+          'geocacheReferenceCode': '',
+          if (draft.favorite) 'usedFavoritePoint': true,
+        },
+      },
+    };
+    return _postJson(
+      Uri.parse('$_base/api/live/v1/trpc/web.logs.createGeocacheLog?batch=1'),
+      body,
+      csrf,
+    );
+  }
+
+  Future<http.Response> _postJson(Uri uri, Object body, String csrf) async {
+    return _client
+        .post(
+          uri,
+          headers: {
+            ...await _writeHeaders(),
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'CSRF-Token': csrf,
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(_timeout);
+  }
+
+  String? _csrf;
+
+  Future<String> _csrfToken({bool refresh = false}) async {
+    final cached = _csrf;
+    if (!refresh && cached != null) return cached;
+    final response = await _client
+        .get(Uri.parse('$_base/api/auth/csrf'), headers: await _writeHeaders())
+        .timeout(_timeout);
+    _checkStatus(response);
+    final decoded = _decodeJsonOrNull(response.body);
+    final token = decoded is Map ? decoded['csrfToken'] : null;
+    if (token is! String || token.isEmpty) throw SearchFailedException(-1);
+    _csrf = token;
+    return token;
+  }
+
+  @override
+  Future<String> uploadLogPhoto(
+    String logReferenceCode,
+    Uint8List bytes,
+  ) async {
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('$_base/api/live/v1/logs/$logReferenceCode/images'),
+    );
+    request.headers.addAll({
+      ...await _writeHeaders(),
+      'CSRF-Token': await _csrfToken(),
+    });
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        'image',
+        bytes,
+        filename: 'log.jpg',
+        contentType: MediaType('image', 'jpeg'),
+      ),
+    );
+    final streamed = await _client.send(request).timeout(_timeout);
+    final response = await http.Response.fromStream(streamed);
+    if (response.statusCode == 403) _csrf = null;
+    _checkStatus(response);
+    final decoded = _decodeJsonOrNull(response.body);
+    final guid = decoded is Map ? decoded['guid'] : null;
+    final url = decoded is Map ? decoded['url'] : null;
+    if (guid is! String || guid.isEmpty || url is! String || url.isEmpty) {
+      throw const LogPostException('The photo did not upload.');
+    }
+    return guid;
+  }
+
+  @override
+  Future<void> describeLogPhoto(
+    String logReferenceCode,
+    String guid, {
+    required String name,
+    required String description,
+  }) async {
+    if (name.isEmpty && description.isEmpty) return;
+    final response = await _client
+        .put(
+          Uri.parse(
+            '$_base/api/live/v1/images/$logReferenceCode/$guid/replace',
+          ),
+          headers: {...await _writeHeaders(), 'CSRF-Token': await _csrfToken()},
+          body: {
+            if (name.isNotEmpty) 'name': name,
+            if (description.isNotEmpty) 'description': description,
+          },
+        )
+        .timeout(_timeout);
+    if (response.statusCode == 403) _csrf = null;
+    _checkStatus(response);
+    final decoded = _decodeJsonOrNull(response.body);
+    final url = decoded is Map ? decoded['url'] : null;
+    if (url is! String || url.isEmpty) {
+      throw const LogPostException('The photo details did not save.');
+    }
+  }
+
+  static Object? _decodeJsonOrNull(String body) {
+    try {
+      return jsonDecode(body);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static String? _logReference(Object? body) {
+    if (body is! List || body.isEmpty) return null;
+    final first = body.first;
+    if (first is! Map) return null;
+    final result = first['result'];
+    if (result is! Map) return null;
+    final data = result['data'];
+    if (data is! Map) return null;
+    final code = data['logReferenceCode'];
+    return code is String && code.isNotEmpty ? code : null;
+  }
+
+  static String? _trpcMessage(Object? body) {
+    if (body is! List || body.isEmpty) return null;
+    final first = body.first;
+    if (first is! Map) return null;
+    final error = first['error'];
+    if (error is! Map) return null;
+    final json = error['json'];
+    final raw = json is Map ? json['message'] : error['message'];
+    return raw is String && raw.trim().isNotEmpty ? raw.trim() : null;
+  }
+
+  static String _logDate(DateTime date) {
+    final local = date.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${local.year}-${two(local.month)}-${two(local.day)}'
+        'T${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
   }
 
   /// Resolves a GC code to a cache from its cache page.

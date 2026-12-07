@@ -164,4 +164,47 @@ void main() {
     expect(cache.typeName, 'Cache');
     expect(cache.typeId, isNull);
   });
+
+  const logged = Cache(
+    geocode: 'GC1',
+    name: 'A cache',
+    typeId: 2,
+    typeName: 'Traditional Cache',
+    lat: 51.4,
+    lon: -2.5,
+  );
+
+  test('copyWith keeps the cache and changes only the flags', () {
+    final changed = logged.copyWith(userFound: true);
+
+    expect(changed.geocode, 'GC1');
+    expect(changed.name, 'A cache');
+    expect(changed.typeId, 2);
+    expect(changed.lat, 51.4);
+    expect(changed.userFound, isTrue);
+    expect(changed.userDidNotFind, isFalse);
+  });
+
+  test('afterLog marks a find', () {
+    for (final typeId in [2, 10, 11]) {
+      final changed = logged.copyWith(userDidNotFind: true).afterLog(typeId);
+      expect(changed.userFound, isTrue, reason: 'type $typeId');
+      expect(changed.userDidNotFind, isFalse, reason: 'type $typeId');
+    }
+  });
+
+  test('afterLog marks a DNF and keeps a find', () {
+    final dnf = logged.afterLog(3);
+    expect(dnf.userDidNotFind, isTrue);
+    expect(dnf.userFound, isFalse);
+
+    final found = logged.copyWith(userFound: true).afterLog(3);
+    expect(found.userFound, isTrue);
+  });
+
+  test('afterLog leaves a note alone', () {
+    final changed = logged.afterLog(4);
+
+    expect(identical(changed, logged), isTrue);
+  });
 }
