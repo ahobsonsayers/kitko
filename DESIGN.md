@@ -248,7 +248,7 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 - **Header:** the drag handle, the title and one action: Close. There is no expand/collapse button; the sheet is dragged open and shut, and a scrolled body returns to its top before a downward drag collapses it.
 - **The peek owns the identity:** title, then one row carrying the type glyph with its status face, the type name and that type's help button, and the distance as Label Large text in Quiet Ink at the row's right edge. The body never repeats the type. The peek shows only what the pin already carries: nothing that needs its own fetch appears there.
 - **Internal Padding:** 16 dp horizontal, 8 dp drag-handle top, 8 dp under the last peek row; the title row sits directly on the type row so the peek stays short.
-- **Body rhythm:** Code and Coordinates open the body as rows you can act on. Tap Code to open the cache on the site. Tap Coordinates to open the pair in a map app. Each row carries a copy button for its own value. Waypoints follow the same rule. Facts follow as the two-column grid, Size and Favourites first, then Difficulty and Terrain, then Owner and Placed. Description text always reads at the card's own body style: inline `font-size` declarations are dropped from the cached HTML, so a description that pasted 10 px or 24 px text reads like every other one, while bold, italic, colour, links and images survive. Every section after the first is opened by a full-bleed 1 dp hairline (`outlineVariant`) with 8 dp above it and the header's 16 dp below; each section's count rides in its header (`Photos · 12`, `Logs · 510 total`), never on a line of its own.
+- **Body rhythm:** Once the page is loaded, the body opens with the `Log cache` button: a full-width filled button above Code and Coordinates, because logging is what the card exists to serve. Code and Coordinates follow as rows you can act on. Tap Code to open the cache on the site. Tap Coordinates to open the pair in a map app. Each row carries a copy button for its own value. Waypoints follow the same rule. Facts follow as the two-column grid, Size and Favourites first, then Difficulty and Terrain, then Owner and Placed. Description text always reads at the card's own body style: inline `font-size` declarations are dropped from the cached HTML, so a description that pasted 10 px or 24 px text reads like every other one, while bold, italic, colour, links and images survive. Every section after the first is opened by a full-bleed 1 dp hairline (`outlineVariant`) with 8 dp above it and the header's 16 dp below; each section's count rides in its header (`Photos · 12`, `Logs · 510 total`), never on a line of its own.
 
 ### Inputs / Fields
 
@@ -256,6 +256,56 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 - **Hint:** the hint appears once, in the field. The helper line exists only while typing, to name what the text looks like (GC code, trackable code, place).
 - **Empty state:** icon, title, one example, and where the results go. The same component serves the first visit ("Search geocaching.com") and no results.
 - **Focus / Error:** Material defaults; error is a text notice row in `colorScheme.error`, not a red field.
+
+### The log form
+
+A full-screen route from the card's `Log cache` button, not a sheet: the form
+needs the keyboard and a pinned action, and the map must not sit under it.
+
+- **Opening:** the cache strip (type glyph, name, code), then one quiet loading
+  line while the site's log page is fetched. The fields appear only after the
+  page answers. A failed fetch is one error card with Retry; a page with no types
+  says so and offers only Close.
+- **Rhythm:** a hairline closes the cache strip so the identity reads as a
+  header, not as the first field. 8 dp inside a section, 24 dp between them.
+  The form is a 560 dp column, centred, so a wide screen keeps phone proportions.
+  The action bar sits in the body, above the keyboard.
+- **Type grid:** the site's own list, two columns, each tile at least 56 dp with
+  a Phosphor Fill icon, its label in Title Small, and a check on the selected
+  tile. The selected tile is the only saturated field on the screen: Sprout
+  Container fill with a 1.5 dp Trail Primary border. Found it keeps the green
+  smiley and Did Not Find the red sad face; every other icon is Quiet Ink. In
+  dark mode those two faces are lifted toward white, because the trail green
+  falls to 2.4:1 on the dark container. Above 1.3x text the grid becomes one column.
+- **Date:** a 56 dp row, Material date picker, 2000 to today. A past day is
+  noon; today keeps the current time.
+- **Log text:** a formatting row (bold, italic, underline, strikethrough, two
+  lists, link) over an outlined 12 dp editor at least 180 dp tall, Body style,
+  with the app's own Quiet Ink placeholder `Tell your story`. The editor grows;
+  the page scrolls.
+- **Favourite:** one switch row, only for a find on a Premium or Charter account
+  with points left. Quiet Ink heart, the balance in the helper.
+- **Photos:** the count sits in the section header (`Photos · 3`). 96 dp square
+  tiles, 12 dp corners, a remove button and a pencil
+  badge for a named photo, and an outlined `Add photo` tile. The source sheet
+  offers camera and gallery. Ten is the limit.
+- **Trackables:** one row per trackable carried: Quiet Ink tag, name, code, and
+  a dropdown for Do nothing, Visit or Drop. The first twenty come from the log
+  page; the rest load on demand. A failure leaves the section out and never
+  blocks the post.
+- **Action bar:** surface with a top hairline, one full-width 48 dp filled
+  button that names the action (`Post find`, `Post DNF`, `Post note`, `Post log`),
+  and one message line above it for progress, refusal, the unknown result or a
+  partial photo upload.
+- **Failures:** the site's sentence when it gives one; a timeout or 5xx says the
+  log may have been posted and never retries by itself; a dead session offers
+  Sign in, and tapping it saves the draft, closes the form and runs the app's
+  expiry path, so the welcome screen is never left under an open form; a failed
+  photo keeps the posted log and retries only the photos that never uploaded,
+  or the captions that did not save; a
+  session that dies during the upload offers Sign in instead of a retry that
+  cannot work, and returns the posted type. A
+  typed log is saved per cache and restored; photos are not.
 
 ### Navigation
 
