@@ -1,0 +1,61 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/log_models.dart';
+import 'package:geocache/log/log_draft_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  final store = SharedPreferencesLogDraftStore();
+
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  SavedLogDraft draft() => SavedLogDraft(
+    typeId: 3,
+    date: DateTime(2026, 11, 1, 12),
+    deltaJson: jsonEncode([
+      {'insert': 'TFTC\n'},
+    ]),
+    favorite: true,
+    trackables: const {'TB1': TrackableActionKind.visit},
+  );
+
+  test('a draft round-trips', () async {
+    await store.write('GC1', draft());
+
+    final read = (await store.read('GC1'))!;
+
+    expect(read.typeId, 3);
+    expect(read.date, DateTime(2026, 11, 1, 12));
+    expect(read.deltaJson, draft().deltaJson);
+    expect(read.favorite, isTrue);
+    expect(read.trackables, const {'TB1': TrackableActionKind.visit});
+  });
+
+  test('a malformed value reads as null', () async {
+    SharedPreferences.setMockInitialValues({'logDraft.GC1': 'not json'});
+
+    expect(await store.read('GC1'), isNull);
+  });
+
+  test('clear removes the key', () async {
+    await store.write('GC1', draft());
+    await store.clear('GC1');
+
+    expect(await store.read('GC1'), isNull);
+  });
+
+  test('an unknown trackable action is dropped', () async {
+    SharedPreferences.setMockInitialValues({
+      'logDraft.GC1': jsonEncode({
+        'date': DateTime(2026, 1, 1).toIso8601String(),
+        'delta': '[]',
+        'trackables': {'TB1': 'dance'},
+      }),
+    });
+
+    final read = (await store.read('GC1'))!;
+
+    expect(read.trackables, isEmpty);
+  });
+}

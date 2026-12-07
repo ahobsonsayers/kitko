@@ -1,0 +1,112 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/log/log_editor.dart';
+
+void main() {
+  test('the delta becomes the site html', () {
+    final controller = QuillController(
+      document: Document.fromJson([
+        {'insert': 'Found it '},
+        {
+          'insert': 'today',
+          'attributes': {'bold': true},
+        },
+        {'insert': '\n'},
+        {'insert': 'One'},
+        {
+          'insert': '\n',
+          'attributes': {'list': 'bullet'},
+        },
+        {'insert': 'Two'},
+        {
+          'insert': '\n',
+          'attributes': {'list': 'bullet'},
+        },
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    final html = logHtmlFrom(controller);
+    expect(html, contains('<strong>today</strong>'));
+    expect(html, contains('<ul>'));
+    controller.dispose();
+  });
+
+  late QuillController controller;
+
+  setUp(() {
+    controller = QuillController.basic();
+  });
+
+  tearDown(() {
+    controller.dispose();
+  });
+
+  Widget host(GlobalKey<LogEditorState> key) => MaterialApp(
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+      FlutterQuillLocalizations.delegate,
+    ],
+    supportedLocales: const [Locale('en')],
+    home: Scaffold(
+      body: LogEditor(key: key, controller: controller),
+    ),
+  );
+
+  testWidgets('the editor shows its placeholder', (tester) async {
+    await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+
+    expect(find.text('Tell your story'), findsOneWidget);
+  });
+
+  testWidgets('the toolbar carries the seven controls', (tester) async {
+    await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+
+    expect(find.byType(QuillToolbarToggleStyleButton), findsNWidgets(6));
+    expect(find.byType(QuillToolbarLinkStyleButton), findsOneWidget);
+  });
+
+  testWidgets('every formatting control is a 48 dp target', (tester) async {
+    await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+
+    for (final button in [
+      ...tester.widgetList(find.byType(QuillToolbarToggleStyleButton)),
+      ...tester.widgetList(find.byType(QuillToolbarLinkStyleButton)),
+    ]) {
+      final size = tester.getSize(find.byWidget(button));
+      expect(size.width, greaterThanOrEqualTo(48), reason: '$button');
+      expect(size.height, greaterThanOrEqualTo(48), reason: '$button');
+    }
+  });
+
+  testWidgets('the document drives the editor and clears the placeholder', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+    expect(find.text('Tell your story'), findsOneWidget);
+
+    controller.replaceText(
+      0,
+      0,
+      'TFTC',
+      const TextSelection.collapsed(offset: 4),
+    );
+    await tester.pump();
+
+    expect(find.text('Tell your story'), findsNothing);
+    expect(controller.document.toPlainText(), contains('TFTC'));
+  });
+
+  testWidgets('requestFocus asks for the editor focus', (tester) async {
+    final key = GlobalKey<LogEditorState>();
+    await tester.pumpWidget(host(key));
+
+    key.currentState!.requestFocus();
+    await tester.pump();
+
+    expect(key.currentState!.hasFocus, isTrue);
+  });
+}

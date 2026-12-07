@@ -1,0 +1,1218 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/cache_logger.dart';
+import 'package:geocache/api/error_message.dart';
+import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/api/log_models.dart';
+import 'package:geocache/api/user_profile.dart';
+import 'package:geocache/log/log_draft_store.dart';
+import 'package:geocache/log/log_editor.dart';
+import 'package:geocache/log/log_photo_grid.dart';
+import 'package:geocache/log/log_photo_picker.dart';
+import 'package:geocache/log/log_trackables.dart';
+import 'package:geocache/log/log_type.dart';
+import 'package:geocache/log/log_type_grid.dart';
+import 'package:geocache/map/cache_pin.dart';
+import 'package:geocache/widgets/error_card.dart';
+import 'package:http/http.dart' as http;
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
+
+bool _sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// The day a picked date becomes: today keeps the current time, a past day is
+/// noon local so a timezone shift cannot move the log to the wrong day.
+DateTime logDateFor(DateTime picked, DateTime now) => _sameDay(picked, now)
+    ? now
+    : DateTime(picked.year, picked.month, picked.day, 12);
+
+/// The site's log form: type, date, rich text and the action bar that posts it.
+class LogCacheScreen extends StatefulWidget {
+  const LogCacheScreen({
+    super.key,
+    required this.cache,
+    required this.logger,
+    this.picker,
+    this.draftStore,
+    this.onSessionExpired,
+    this.openUrl,
+  });
+
+  final Cache cache;
+  final CacheLogger logger;
+  final LogPhotoPicker? picker;
+  final LogDraftStore? draftStore;
+  final VoidCallback? onSessionExpired;
+  final Future<bool> Function(Uri url)? openUrl;
+
+  /// The earliest day the picker allows, so a find can be backdated.
+  static DateTime get firstSelectableDate => DateTime(2000);
+
+  @override
+  State<LogCacheScreen> createState() => _LogCacheScreenState();
+}
+
+class _LogCacheScreenState extends State<LogCacheScreen>
+    with WidgetsBindingObserver {
+  /// The widest the form's content gets; a landscape phone or tablet centres it.
+  static const _formMaxWidth = 560.0;
+
+  static const _spinner = SizedBox(
+    width: 18,
+    height: 18,
+    child: CircularProgressIndicator(strokeWidth: 2),
+  );
+
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  LogFormInfo? _info;
+  bool _loading = true;
+  String? _infoError;
+  int? _typeId;
+  int? _defaultTypeId;
+  DateTime _date = DateTime.now();
+  late final QuillController _editor;
+  final _editorKey = GlobalKey<LogEditorState>();
+
+  final _photos = <_DraftPhoto>[];
+  final _actions = <String, TrackableActionKind>{};
+  List<InventoryTrackable> _trackables = const [];
+  bool _loadingTrackables = false;
+  String? _trackablesError;
+  UserProfile? _profile;
+  int? _favoritePoints;
+  bool _favorite = false;
+
+  bool _posting = false;
+  bool _confirming = false;
+  String? _textError;
+  String? _error;
+  bool _unknown = false;
+  bool _sessionExpired = false;
+
+  String? _postedReference;
+  int? _postedTypeId;
+  _DraftPhoto? _uploading;
+  int _failedPhotos = 0;
+  int _failedCaptions = 0;
+  bool _photoFailure = false;
+
+  late final LogDraftStore _draftStore;
+  Timer? _draftTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _editor = QuillController.basic();
+    _draftStore = widget.draftStore ?? SharedPreferencesLogDraftStore();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadForm());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _draftTimer?.cancel();
+    _editor.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      unawaited(_saveDraftNow());
+    }
+  }
+
+  List<LogType> get _types =>
+      _info == null ? const [] : LogType.selectable(_info!.logTypes);
+
+  bool get _dirty {
+    final text = _editor.document.toPlainText().trim().isNotEmpty;
+    final typeChanged = _defaultTypeId != null && _typeId != _defaultTypeId;
+    final dateChanged = !_isToday(_date);
+    final trackable = _actions.values.any(
+      (kind) => kind != TrackableActionKind.none,
+    );
+    return text ||
+        _photos.isNotEmpty ||
+        typeChanged ||
+        dateChanged ||
+        _favorite ||
+        trackable;
+  }
+
+  static bool _isToday(DateTime date) => _sameDay(date, DateTime.now());
+
+  bool get _locked => _posting || _postedReference != null;
+
+  bool get _canFavorite =>
+      _profile?.isPremium == true &&
+      (_favoritePoints ?? 0) > 0 &&
+      (_typeId == 2 || _typeId == 10 || _typeId == 11);
+
+  String get _buttonLabel => switch (_typeId) {
+    2 => 'Post find',
+    3 => 'Post DNF',
+    4 => 'Post note',
+    _ => 'Post log',
+  };
+
+  String get _postingLabel {
+    final done = _photos.where((photo) => photo.uploaded).length;
+    return _uploading == null
+        ? 'Posting…'
+        : 'Posting photos ${done + 1} of ${_photos.length}…';
+  }
+
+  String get _dateLabel {
+    final now = DateTime.now();
+    final day = '${_date.day} ${_months[_date.month - 1]}';
+    if (_date.year != now.year) return '$day ${_date.year}';
+    return _isToday(_date) ? 'Today · $day' : day;
+  }
+
+  Future<void> _loadForm() async {
+    setState(() {
+      _loading = true;
+      _infoError = null;
+      _sessionExpired = false;
+    });
+    try {
+      final info = await widget.logger.loadLogForm(widget.cache.geocode);
+      if (!mounted) return;
+      final types = LogType.selectable(info.logTypes);
+      setState(() {
+        _info = info;
+        _loading = false;
+        _trackables = info.trackables;
+        _actions.clear();
+        _typeId = _defaultTypeOf(types);
+        _defaultTypeId = _typeId;
+      });
+      unawaited(_loadExtras());
+      if (info.totalTrackables > info.trackables.length) {
+        unawaited(_loadAllTrackables());
+      }
+      unawaited(_restoreDraft(types));
+    } on SessionExpiredException {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _sessionExpired = true;
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _infoError = requestErrorMessage(error);
+      });
+    }
+  }
+
+  static int? _defaultTypeOf(List<LogType> types) {
+    if (types.isEmpty) return null;
+    return types.any((type) => type.id == 2) ? 2 : types.first.id;
+  }
+
+  void _selectType(int id) {
+    if (_locked) return;
+    setState(() {
+      _typeId = id;
+      _textError = null;
+      if (LogType.of(id)?.isFind != true) _favorite = false;
+    });
+    _saveDraftSoon();
+  }
+
+  Future<void> _loadExtras() async {
+    try {
+      final profile = await widget.logger.profile();
+      final reference = profile.referenceCode;
+      final points = reference == null
+          ? null
+          : await widget.logger.loadFavoritePoints(reference);
+      if (!mounted) return;
+      setState(() {
+        _profile = profile;
+        _favoritePoints = points;
+      });
+    } on Object {
+      // The favourite is optional; a failed profile leaves it out.
+    }
+  }
+
+  Future<void> _loadAllTrackables() async {
+    setState(() {
+      _loadingTrackables = true;
+      _trackablesError = null;
+    });
+    try {
+      final all = await widget.logger.loadTrackableInventory();
+      if (!mounted) return;
+      setState(() {
+        _trackables = all;
+        _loadingTrackables = false;
+      });
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _loadingTrackables = false;
+        _trackablesError = 'Could not load your trackables';
+      });
+    }
+  }
+
+  void _setTrackable(String referenceCode, TrackableActionKind kind) {
+    if (_locked) return;
+    setState(() => _actions[referenceCode] = kind);
+    _saveDraftSoon();
+  }
+
+  Future<void> _restoreDraft(List<LogType> types) async {
+    final saved = await _draftStore.read(widget.cache.geocode);
+    if (saved == null || !mounted) return;
+    if (saved.typeId != null && types.any((type) => type.id == saved.typeId)) {
+      _typeId = saved.typeId;
+    }
+    _date = saved.date;
+    _favorite = saved.favorite;
+    _actions
+      ..clear()
+      ..addAll(saved.trackables);
+    try {
+      final delta = jsonDecode(saved.deltaJson);
+      if (delta is List) _editor.document = Document.fromJson(delta);
+    } on Object {
+      // A malformed draft keeps the empty editor.
+    }
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _saveDraftSoon() {
+    if (_postedReference != null) return;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(
+      const Duration(milliseconds: 400),
+      () => unawaited(_saveDraftNow()),
+    );
+  }
+
+  Future<void> _saveDraftNow() async {
+    final typeId = _typeId;
+    if (typeId == null || _postedReference != null) return;
+    await _draftStore.write(
+      widget.cache.geocode,
+      SavedLogDraft(
+        typeId: typeId,
+        date: _date,
+        deltaJson: jsonEncode(_editor.document.toDelta().toJson()),
+        favorite: _favorite,
+        trackables: Map.of(_actions),
+      ),
+    );
+  }
+
+  void _finish(int typeId) {
+    _draftTimer?.cancel();
+    unawaited(_draftStore.clear(widget.cache.geocode));
+    Navigator.of(context).pop(typeId);
+  }
+
+  void _discard() {
+    _draftTimer?.cancel();
+    unawaited(_draftStore.clear(widget.cache.geocode));
+    Navigator.of(context).pop(_postedReference == null ? null : _postedTypeId);
+  }
+
+  void _onChanged() {
+    if (_locked) return;
+    if (_textError != null) setState(() => _textError = null);
+    _saveDraftSoon();
+  }
+
+  Future<void> _addPhoto() async {
+    if (_locked || _photos.length >= 10) return;
+    final source = await showModalBottomSheet<LogPhotoSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.of(context).pop(LogPhotoSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.of(context).pop(LogPhotoSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    final picker = widget.picker ?? const DeviceLogPhotoPicker();
+    final bytes = await picker.pick(source);
+    if (bytes == null || !mounted) return;
+    setState(() => _photos.add(_DraftPhoto(bytes)));
+    _saveDraftSoon();
+  }
+
+  Future<void> _editPhoto(int index) async {
+    if (_locked) return;
+    final photo = _photos[index];
+    final details = await showDialog<({String name, String description})>(
+      context: context,
+      builder: (context) =>
+          _PhotoDetailsDialog(name: photo.name, description: photo.description),
+    );
+    if (details == null || !mounted) return;
+    setState(() {
+      photo.name = details.name;
+      photo.description = details.description;
+    });
+  }
+
+  void _removePhoto(int index) {
+    if (_locked) return;
+    setState(() => _photos.removeAt(index));
+    _saveDraftSoon();
+  }
+
+  Future<void> _uploadPhotos(int typeId) async {
+    var failed = 0;
+    var captions = 0;
+    for (final photo in _photos) {
+      if (!photo.uploaded) {
+        setState(() => _uploading = photo);
+        try {
+          photo.guid = await widget.logger.uploadLogPhoto(
+            _postedReference!,
+            photo.bytes,
+          );
+          photo.uploaded = true;
+        } on SessionExpiredException {
+          _sessionExpiredDuringUpload();
+          return;
+        } on Object {
+          failed++;
+          continue;
+        }
+      }
+      final guid = photo.guid;
+      final hasDetails = photo.name.isNotEmpty || photo.description.isNotEmpty;
+      if (!hasDetails || photo.described || guid == null) continue;
+      try {
+        await widget.logger.describeLogPhoto(
+          _postedReference!,
+          guid,
+          name: photo.name,
+          description: photo.description,
+        );
+        photo.described = true;
+      } on SessionExpiredException {
+        _sessionExpiredDuringUpload();
+        return;
+      } on Object {
+        captions++;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _posting = false;
+      _uploading = null;
+      _failedPhotos = failed;
+      _failedCaptions = captions;
+      _photoFailure = _failedPhotos > 0 || _failedCaptions > 0;
+    });
+    if (!_photoFailure) _finish(typeId);
+  }
+
+  /// The session died mid-upload: the log exists, so Sign in replaces Retry.
+  void _sessionExpiredDuringUpload() {
+    if (!mounted) return;
+    setState(() {
+      _posting = false;
+      _uploading = null;
+      _sessionExpired = true;
+      _photoFailure = false;
+    });
+  }
+
+  Future<void> _retryPhotos() async {
+    final typeId = _postedTypeId;
+    if (typeId == null || _postedReference == null || _posting) return;
+    setState(() {
+      _failedPhotos = 0;
+      _failedCaptions = 0;
+      _photoFailure = false;
+      _posting = true;
+      _error = null;
+    });
+    try {
+      await _uploadPhotos(typeId);
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _posting = false;
+        _photoFailure = true;
+        if (_failedPhotos == 0) _failedPhotos = 1;
+      });
+    }
+  }
+
+  Future<void> _pickDate() async {
+    if (_locked) return;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: LogCacheScreen.firstSelectableDate,
+      lastDate: DateTime.now(),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _date = logDateFor(picked, DateTime.now()));
+    _saveDraftSoon();
+  }
+
+  Future<void> _post() async {
+    final typeId = _typeId;
+    if (typeId == null || _posting || _confirming || _postedReference != null) {
+      return;
+    }
+    final text = _editor.document.toPlainText().trim();
+    if (text.isEmpty) {
+      setState(() => _textError = 'Add a comment before posting');
+      _editorKey.currentState?.requestFocus();
+      return;
+    }
+    final type = LogType.of(typeId);
+    if (type?.confirms == true) {
+      setState(() => _confirming = true);
+      final confirmed = await _confirm(type!);
+      if (!mounted) return;
+      setState(() => _confirming = false);
+      if (confirmed != true) return;
+    }
+    if (_posting) return;
+    setState(() {
+      _posting = true;
+      _error = null;
+      _unknown = false;
+    });
+    try {
+      final trackables = <TrackableAction>[];
+      for (final trackable in _trackables) {
+        final kind = _actions[trackable.referenceCode];
+        if (kind != null && kind != TrackableActionKind.none) {
+          trackables.add(TrackableAction(trackable.referenceCode, kind));
+        }
+      }
+      final reference = await widget.logger.createLog(
+        LogDraft(
+          geocode: widget.cache.geocode,
+          typeId: typeId,
+          date: _date,
+          html: logHtmlFrom(_editor),
+          favorite: _favorite && _canFavorite,
+          trackables: trackables,
+        ),
+      );
+      if (!mounted) return;
+      if (_photos.isEmpty) {
+        _finish(typeId);
+        return;
+      }
+      setState(() {
+        _postedReference = reference;
+        _postedTypeId = typeId;
+      });
+      _draftTimer?.cancel();
+      unawaited(_draftStore.clear(widget.cache.geocode));
+      await _uploadPhotos(typeId);
+    } on TimeoutException {
+      _unknownResult();
+    } on http.ClientException {
+      _unknownResult();
+    } on SessionExpiredException {
+      if (!mounted) return;
+      setState(() {
+        _posting = false;
+        _sessionExpired = true;
+      });
+    } on LogPostException catch (error) {
+      if (!mounted) return;
+      if (error.statusCode >= 500) {
+        _unknownResult();
+        return;
+      }
+      setState(() {
+        _posting = false;
+        _error = error.message;
+      });
+    } on SearchFailedException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _posting = false;
+        if (error.statusCode >= 500) {
+          _unknown = true;
+        } else {
+          _error = requestErrorMessage(error);
+        }
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      if (_postedReference != null) {
+        setState(() {
+          _posting = false;
+          _photoFailure = true;
+          if (_failedPhotos == 0) _failedPhotos = 1;
+        });
+        return;
+      }
+      setState(() {
+        _posting = false;
+        _error = requestErrorMessage(error);
+      });
+    }
+  }
+
+  void _unknownResult() {
+    if (!mounted) return;
+    setState(() {
+      _posting = false;
+      _unknown = true;
+    });
+  }
+
+  Future<bool?> _confirm(LogType type) {
+    final archive = type.id == 5;
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(archive ? 'Archive this cache?' : 'Report a problem?'),
+        content: Text(
+          archive
+              ? 'Other cachers will no longer see it.'
+              : 'This tells the cache owner that the cache needs attention.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Post'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _postAgain() async {
+    final again = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Post again?'),
+        content: const Text(
+          'If the first log was posted, this makes a second one.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel', key: ValueKey('cancel-again')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Post again'),
+          ),
+        ],
+      ),
+    );
+    if (again != true || !mounted) return;
+    setState(() => _unknown = false);
+    await _post();
+  }
+
+  Future<void> _checkOnSite() async {
+    final open = widget.openUrl;
+    if (open == null) return;
+    final opened = await open(
+      Uri.parse('https://www.geocaching.com/geocache/${widget.cache.geocode}'),
+    );
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Could not open the site')));
+  }
+
+  /// Saves the draft, leaves the form, then runs the app's expiry path: the
+  /// welcome screen must not end up under an open form.
+  void _signIn() {
+    final expired = widget.onSessionExpired;
+    _draftTimer?.cancel();
+    final postedTypeId = _postedTypeId;
+    if (postedTypeId != null) {
+      Navigator.of(context).pop(postedTypeId);
+    } else {
+      unawaited(_saveDraftNow());
+      Navigator.of(context).pop();
+    }
+    expired?.call();
+  }
+
+  Future<void> _close() async {
+    if (_posting) return;
+    if (_postedReference != null) {
+      final typeId = _postedTypeId;
+      if (typeId != null) {
+        _finish(typeId);
+      } else {
+        Navigator.of(context).pop();
+      }
+      return;
+    }
+    if (!_dirty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Discard this log?'),
+        content: const Text('Your text will be lost.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) _discard();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final types = _types;
+    final bar = _bottomBar(types);
+    return PopScope(
+      canPop: !_dirty && !_posting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_close());
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Log cache'),
+          leading: IconButton(
+            icon: const Icon(Icons.close),
+            tooltip: 'Close',
+            onPressed: () => unawaited(_close()),
+          ),
+        ),
+        // The bar lives in the body, so the keyboard lifts it above itself
+        // instead of covering it.
+        body: Column(
+          children: [
+            Expanded(child: _body(types)),
+            ?bar,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body(List<LogType> types) {
+    if (_loading) return _page(_opening());
+    if (_sessionExpired && _info == null) return _page(_sessionNotice());
+    if (_infoError != null) {
+      return _page(
+        ErrorCard(message: _infoError!, onRetry: () => unawaited(_loadForm())),
+      );
+    }
+    if (types.isEmpty) return _page(_noTypes());
+    return _form(types);
+  }
+
+  /// The cache strip, then the state: the cache being logged never leaves.
+  Widget _page(Widget child) {
+    return _centred(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: _cacheStrip(),
+          ),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
+
+  Widget _opening() {
+    final theme = Theme.of(context);
+    return Align(
+      alignment: Alignment.topLeft,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _spinner,
+            const SizedBox(width: 8),
+            Text(
+              'Opening the log form…',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sessionNotice() {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Your session has expired. Sign in again to log this cache.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: _signIn, child: const Text('Sign in')),
+        ],
+      ),
+    );
+  }
+
+  Widget _noTypes() {
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Text('The site does not offer a log for this cache.'),
+    );
+  }
+
+  Widget _form(List<LogType> types) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.labelLarge?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return _centred(
+      ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          _cacheStrip(),
+          const SizedBox(height: 8),
+          const Divider(height: 1),
+          const SizedBox(height: 16),
+          Text('What happened?', style: style),
+          const SizedBox(height: 8),
+          LogTypeGrid(
+            types: types,
+            selected: _typeId,
+            onSelected: _selectType,
+            enabled: !_locked,
+          ),
+          const SizedBox(height: 24),
+          ListTile(
+            key: const ValueKey('log-date'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.calendar_today_outlined),
+            title: const Text('Date'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text(_dateLabel), const Icon(Icons.chevron_right)],
+            ),
+            onTap: () => unawaited(_pickDate()),
+          ),
+          const SizedBox(height: 24),
+          Text('Log', style: style),
+          const SizedBox(height: 8),
+          LogEditor(
+            key: _editorKey,
+            controller: _editor,
+            enabled: !_locked,
+            onChanged: _onChanged,
+          ),
+          if (_textError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _textError!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          if (_canFavorite)
+            SwitchListTile(
+              key: const ValueKey('favorite'),
+              contentPadding: EdgeInsets.zero,
+              value: _favorite,
+              onChanged: _locked
+                  ? null
+                  : (value) {
+                      setState(() => _favorite = value);
+                      _saveDraftSoon();
+                    },
+              secondary: Icon(
+                PhosphorIconsFill.heart,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              title: const Text('Add a favourite point'),
+              subtitle: Text(
+                _favoritePoints == 1
+                    ? 'Uses your only favourite point'
+                    : 'Uses one of your $_favoritePoints favourite points',
+              ),
+            ),
+          const SizedBox(height: 24),
+          Text(
+            _photos.isEmpty ? 'Photos' : 'Photos · ${_photos.length}',
+            style: style,
+          ),
+          const SizedBox(height: 8),
+          LogPhotoGrid(
+            photos: [
+              for (final photo in _photos)
+                LogPhotoTile(
+                  bytes: photo.bytes,
+                  name: photo.name,
+                  description: photo.description,
+                ),
+            ],
+            onAdd: _locked ? null : () => unawaited(_addPhoto()),
+            onEdit: (index) => unawaited(_editPhoto(index)),
+            onRemove: _removePhoto,
+            atLimit: _photos.length >= 10,
+          ),
+          if (_trackables.isNotEmpty ||
+              _loadingTrackables ||
+              _trackablesError != null) ...[
+            const SizedBox(height: 24),
+            Text('Trackables', style: style),
+            const SizedBox(height: 8),
+            LogTrackables(
+              trackables: _trackables,
+              actions: _actions,
+              onChanged: _setTrackable,
+              loading: _loadingTrackables,
+              error: _trackablesError,
+              onRetry: () => unawaited(_loadAllTrackables()),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// On a landscape phone or a tablet the form keeps a readable measure in the
+  /// middle instead of stretching a phone layout across the glass.
+  Widget _centred(Widget child) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _formMaxWidth),
+      child: child,
+    ),
+  );
+
+  Widget _cacheStrip() {
+    final theme = Theme.of(context);
+    final style = pinStyleFor(widget.cache.typeId);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: CacheGlyph(style: style, size: 18, color: style.color),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.cache.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                widget.cache.geocode,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget? _bottomBar(List<LogType> types) {
+    if (_loading) return null;
+    if (_sessionExpired) {
+      // With nothing loaded the body owns the message and the action.
+      return _info == null ? null : _signInBar();
+    }
+    if (types.isEmpty) {
+      if (_info == null) return null;
+      return _actionBar(
+        child: FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      );
+    }
+    return _actionBar(
+      message: _message(),
+      child: FilledButton(onPressed: _primaryAction(), child: _primaryChild()),
+    );
+  }
+
+  VoidCallback? _primaryAction() {
+    if (_photoFailure) {
+      final typeId = _postedTypeId;
+      return () {
+        if (typeId != null) _finish(typeId);
+      };
+    }
+    if (_posting || _unknown || _sessionExpired) return null;
+    return _post;
+  }
+
+  Widget _primaryChild() {
+    if (_photoFailure) return const Text('Done');
+    if (!_posting) return Text(_buttonLabel);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [_spinner, const SizedBox(width: 12), Text(_postingLabel)],
+    );
+  }
+
+  Widget _barFrame(Widget child) {
+    final theme = Theme.of(context);
+    return SafeArea(
+      top: false,
+      child: Container(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          border: Border(
+            top: BorderSide(color: theme.colorScheme.outlineVariant),
+          ),
+        ),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: _formMaxWidth),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _signInBar() {
+    final theme = Theme.of(context);
+    return _barFrame(
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              _postedReference == null
+                  ? 'Your session has expired. Sign in again to post.'
+                  : 'Log posted. Sign in again to upload the photos.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+          TextButton(onPressed: _signIn, child: const Text('Sign in')),
+        ],
+      ),
+    );
+  }
+
+  Widget _actionBar({Widget? message, required Widget child}) {
+    return _barFrame(
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (message != null) ...[message, const SizedBox(height: 8)],
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: child,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget? _message() {
+    final theme = Theme.of(context);
+    if (_photoFailure) {
+      final parts = <String>[
+        if (_failedPhotos > 0)
+          '$_failedPhotos ${_failedPhotos == 1 ? 'photo' : 'photos'} did not upload.',
+        if (_failedCaptions > 0)
+          '$_failedCaptions ${_failedCaptions == 1 ? "photo's details" : "photos' details"} did not save.',
+      ];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Log posted. ${parts.join(' ')}',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          TextButton(
+            onPressed: () => unawaited(_retryPhotos()),
+            child: const Text('Retry photos'),
+          ),
+        ],
+      );
+    }
+    if (_error != null) {
+      return Text(
+        _error!,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.error,
+        ),
+      );
+    }
+    if (_unknown) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'The log may have been posted. Check the cache before posting again.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () => unawaited(_checkOnSite()),
+                child: const Text('Check on the site'),
+              ),
+              TextButton(
+                onPressed: () => unawaited(_postAgain()),
+                child: const Text('Post again'),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+    return null;
+  }
+}
+
+class _PhotoDetailsDialog extends StatefulWidget {
+  const _PhotoDetailsDialog({required this.name, required this.description});
+
+  final String name;
+  final String description;
+
+  @override
+  State<_PhotoDetailsDialog> createState() => _PhotoDetailsDialogState();
+}
+
+class _PhotoDetailsDialogState extends State<_PhotoDetailsDialog> {
+  late final _name = TextEditingController(text: widget.name);
+  late final _description = TextEditingController(text: widget.description);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Photo details'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _name,
+            maxLength: 50,
+            decoration: const InputDecoration(labelText: 'Name'),
+          ),
+          TextField(
+            controller: _description,
+            maxLength: 250,
+            maxLines: 2,
+            decoration: const InputDecoration(labelText: 'Description'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop((
+            name: _name.text.trim(),
+            description: _description.text.trim(),
+          )),
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _DraftPhoto {
+  _DraftPhoto(this.bytes);
+
+  final Uint8List bytes;
+  String name = '';
+  String description = '';
+  String? guid;
+  bool uploaded = false;
+  bool described = false;
+}

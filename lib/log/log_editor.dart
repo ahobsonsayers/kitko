@@ -1,0 +1,142 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
+
+/// The site's log text: the editor's Delta as HTML.
+String logHtmlFrom(QuillController controller) {
+  final ops = controller.document.toDelta().toJson();
+  return QuillDeltaToHtmlConverter(
+    List<Map<String, dynamic>>.from(ops),
+    ConverterOptions.forEmail(),
+  ).convert();
+}
+
+/// The log text as the site's editor offers it: a formatting row over an
+/// outlined editor.
+class LogEditor extends StatefulWidget {
+  const LogEditor({
+    super.key,
+    required this.controller,
+    this.enabled = true,
+    this.onChanged,
+  });
+
+  final QuillController controller;
+  final bool enabled;
+  final VoidCallback? onChanged;
+
+  @override
+  LogEditorState createState() => LogEditorState();
+}
+
+class LogEditorState extends State<LogEditor> {
+  final _focus = FocusNode();
+
+  bool get hasFocus => _focus.hasFocus;
+
+  void requestFocus() => _focus.requestFocus();
+
+  void _notify() => widget.onChanged?.call();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.readOnly = !widget.enabled;
+    widget.controller.addListener(_notify);
+  }
+
+  @override
+  void didUpdateWidget(covariant LogEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_notify);
+      widget.controller.addListener(_notify);
+    }
+    widget.controller.readOnly = !widget.enabled;
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_notify);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final border = theme.colorScheme.outlineVariant;
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final attribute in const [
+                  Attribute.bold,
+                  Attribute.italic,
+                  Attribute.underline,
+                  Attribute.strikeThrough,
+                  Attribute.ul,
+                  Attribute.ol,
+                ])
+                  QuillToolbarToggleStyleButton(
+                    controller: widget.controller,
+                    attribute: attribute,
+                  ),
+                QuillToolbarLinkStyleButton(controller: widget.controller),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: border),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 180),
+            child: Stack(
+              children: [
+                QuillEditor.basic(
+                  controller: widget.controller,
+                  focusNode: _focus,
+                  config: const QuillEditorConfig(
+                    padding: EdgeInsets.all(16),
+                    scrollable: false,
+                    expands: false,
+                  ),
+                ),
+                AnimatedBuilder(
+                  animation: widget.controller,
+                  builder: (context, _) {
+                    if (!widget.controller.document.isEmpty()) {
+                      return const SizedBox.shrink();
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: IgnorePointer(
+                          child: Text(
+                            'Tell your story',
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

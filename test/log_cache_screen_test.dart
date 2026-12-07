@@ -1,0 +1,1102 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/api/log_models.dart';
+import 'package:geocache/api/user_profile.dart';
+import 'package:geocache/log/log_cache_screen.dart';
+import 'package:geocache/log/log_draft_store.dart';
+import 'package:geocache/log/log_editor.dart';
+import 'package:geocache/log/log_photo_picker.dart';
+import 'package:geocache/log/log_type_grid.dart';
+
+import 'support/fake_cache_logger.dart';
+import 'support/tiny_png.dart';
+
+void main() {
+  const cache = Cache(
+    geocode: 'GC12345',
+    name: 'SideTracked - New Malden',
+    typeId: 2,
+    typeName: 'Traditional Cache',
+    lat: 51.40502,
+    lon: -0.25183,
+  );
+
+  late FakeCacheLogger logger;
+  late _FakePicker picker;
+  late _MemoryDraftStore store;
+  int? result;
+  var sessionExpired = false;
+
+  setUp(() {
+    logger = FakeCacheLogger();
+    picker = _FakePicker(kTinyPng);
+    store = _MemoryDraftStore();
+    result = null;
+    sessionExpired = false;
+  });
+
+  Future<void> open(WidgetTester tester, {bool settle = true}) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF388E3C)),
+        ),
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          FlutterQuillLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('en')],
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () async {
+                  result = await Navigator.of(context).push<int>(
+                    MaterialPageRoute(
+                      builder: (_) => LogCacheScreen(
+                        cache: cache,
+                        logger: logger,
+                        picker: picker,
+                        draftStore: store,
+                        onSessionExpired: () => sessionExpired = true,
+                        openUrl: (_) async => true,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+  }
+
+  void premium({int points = 3}) {
+    logger.profileValue = const UserProfile(
+      username: 'TestCacher',
+      referenceCode: 'PR1',
+      isPremium: true,
+    );
+    logger.favoritePoints = points;
+  }
+
+  void type(WidgetTester tester, String text) {
+    final editor = tester.widget<LogEditor>(find.byType(LogEditor));
+    editor.controller.replaceText(
+      0,
+      0,
+      text,
+      TextSelection.collapsed(offset: text.length),
+    );
+  }
+
+  Future<void> reveal(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> addPhoto(WidgetTester tester) async {
+    await reveal(tester, find.text('Add photo'));
+    await tester.tap(find.text('Add photo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose from gallery'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the loading state shows while the form is fetched', (
+    tester,
+  ) async {
+    logger.formGate = Completer();
+    await open(tester, settle: false);
+
+    expect(find.text('Opening the log form…'), findsOneWidget);
+
+    logger.formGate!.complete(logger.form);
+    await tester.pumpAndSettle();
+    expect(find.text('Found it'), findsOneWidget);
+  });
+
+  testWidgets('the loading state names the cache it is opening', (
+    tester,
+  ) async {
+    logger.formGate = Completer();
+    await open(tester, settle: false);
+
+    expect(find.text('SideTracked - New Malden'), findsOneWidget);
+  });
+
+  testWidgets('a failed fetch keeps the cache on screen', (tester) async {
+    logger.formError = SearchFailedException(500);
+    await open(tester);
+
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('SideTracked - New Malden'), findsOneWidget);
+  });
+
+  testWidgets('a dead session on open says it once and Sign in leaves', (
+    tester,
+  ) async {
+    logger.formError = SessionExpiredException();
+    await open(tester);
+
+    expect(find.textContaining('session has expired'), findsOneWidget);
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+
+    expect(sessionExpired, isTrue);
+    expect(find.byType(LogCacheScreen), findsNothing);
+  });
+
+  testWidgets('a failed fetch shows Retry and Retry asks again', (
+    tester,
+  ) async {
+    logger.formError = SearchFailedException(500);
+    await open(tester);
+
+    expect(find.text('Retry'), findsOneWidget);
+    logger.formError = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Found it'), findsOneWidget);
+    expect(logger.formCalls, 2);
+  });
+
+  testWidgets('a page with no types offers only Close', (tester) async {
+    logger.form = const LogFormInfo(logTypes: []);
+    await open(tester);
+
+    expect(
+      find.text('The site does not offer a log for this cache.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    expect(result, isNull);
+    expect(find.byType(LogCacheScreen), findsNothing);
+  });
+
+  testWidgets('Found it is selected by default', (tester) async {
+    logger.form = const LogFormInfo(logTypes: [2, 3, 4, 45]);
+    await open(tester);
+
+    expect(find.text('Post find'), findsOneWidget);
+  });
+
+  testWidgets('without Found it the first type is selected', (tester) async {
+    logger.form = const LogFormInfo(logTypes: [3, 4]);
+    await open(tester);
+
+    expect(find.text('Post DNF'), findsOneWidget);
+  });
+
+  testWidgets('choosing a type changes the button', (tester) async {
+    await open(tester);
+
+    await tester.tap(find.text('Write note'));
+    await tester.pump();
+
+    expect(find.text('Post note'), findsOneWidget);
+  });
+
+  testWidgets('a long label at 2x does not overflow the grid', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    logger.form = const LogFormInfo(logTypes: [22]);
+    await open(tester);
+
+    expect(find.text('Post log'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an empty log shows the inline error and posts nothing', (
+    tester,
+  ) async {
+    await open(tester);
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Add a comment before posting', skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(
+      tester.state<LogEditorState>(find.byType(LogEditor)).hasFocus,
+      isTrue,
+    );
+    expect(logger.createCalls, 0);
+  });
+
+  testWidgets('posting sends the draft and pops with the type', (tester) async {
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(result, 2);
+    expect(logger.lastDraft!.typeId, 2);
+    expect(logger.lastDraft!.html, contains('TFTC'));
+  });
+
+  testWidgets('a refusal keeps the form and shows its message', (tester) async {
+    logger.createError = const LogPostException(
+      'You already logged this cache.',
+    );
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('You already logged this cache.'), findsOneWidget);
+    expect(find.byType(LogCacheScreen), findsOneWidget);
+  });
+
+  testWidgets('a timeout shows the unknown state and never retries alone', (
+    tester,
+  ) async {
+    logger.createError = TimeoutException('t');
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('may have been posted'), findsOneWidget);
+    expect(logger.createCalls, 1);
+
+    await tester.tap(find.text('Post again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Post again'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(logger.createCalls, 2);
+  });
+
+  testWidgets('a 5xx with a site message is an unknown result', (tester) async {
+    logger.createError = const LogPostException(
+      'Internal server error',
+      statusCode: 500,
+    );
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('may have been posted'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Post find'))
+          .onPressed,
+      isNull,
+    );
+    expect(logger.createCalls, 1);
+  });
+
+  testWidgets('a dead session offers Sign in and does not pop alone', (
+    tester,
+  ) async {
+    logger.createError = SessionExpiredException();
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('session has expired'), findsOneWidget);
+    expect(find.byType(LogCacheScreen), findsOneWidget);
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+
+    expect(sessionExpired, isTrue);
+    expect(find.byType(LogCacheScreen), findsNothing);
+  });
+
+  testWidgets('a picked day reaches the draft at noon', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Date'));
+    await tester.pumpAndSettle();
+
+    final dialog = tester.widget<DatePickerDialog>(
+      find.byType(DatePickerDialog),
+    );
+    expect(dialog.firstDate, DateTime(2000));
+
+    await tester.tap(find.byTooltip('Previous month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    type(tester, 'TFTC');
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    final now = DateTime.now();
+    final previous = DateTime(now.year, now.month - 1);
+    expect(
+      logger.lastDraft!.date,
+      DateTime(previous.year, previous.month, 15, 12),
+    );
+  });
+
+  testWidgets('closing with text asks to discard', (tester) async {
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard this log?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LogCacheScreen), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+
+    expect(result, isNull);
+    expect(find.byType(LogCacheScreen), findsNothing);
+  });
+
+  testWidgets('Needs maintenance asks before posting', (tester) async {
+    logger.form = const LogFormInfo(logTypes: [45]);
+    await open(tester);
+    await tester.tap(find.text('Needs maintenance'));
+    await tester.pump();
+    type(tester, 'Logbook is full');
+    await tester.pump();
+
+    await tester.tap(find.text('Post log'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Report a problem?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(logger.createCalls, 0);
+
+    await tester.tap(find.text('Post log'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Post'));
+    await tester.pumpAndSettle();
+    expect(logger.createCalls, 1);
+  });
+
+  testWidgets('the source sheet offers camera and gallery', (tester) async {
+    await open(tester);
+    await reveal(tester, find.text('Add photo'));
+    await tester.tap(find.text('Add photo'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Take a photo'), findsOneWidget);
+    expect(find.text('Choose from gallery'), findsOneWidget);
+  });
+
+  testWidgets('adding a gallery photo puts a tile on the form', (tester) async {
+    await open(tester);
+    await addPhoto(tester);
+
+    expect(find.byKey(const ValueKey('photo-0')), findsOneWidget);
+    expect(picker.calls, 1);
+    expect(picker.lastSource, LogPhotoSource.gallery);
+  });
+
+  testWidgets('a caption is saved on the photo', (tester) async {
+    await open(tester);
+    await addPhoto(tester);
+
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'Red Bug');
+    await tester.enterText(find.byType(TextField).at(1), 'On the trail');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.describeCalls, 1);
+    expect(logger.describedName, 'Red Bug');
+    expect(logger.describedDescription, 'On the trail');
+    expect(result, 2);
+  });
+
+  testWidgets('removing a photo takes it out', (tester) async {
+    await open(tester);
+    await addPhoto(tester);
+
+    await tester.tap(find.byKey(const ValueKey('remove-photo-0')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('photo-0')), findsNothing);
+  });
+
+  testWidgets('the tenth photo disables Add', (tester) async {
+    await open(tester);
+    for (var index = 0; index < 10; index++) {
+      await addPhoto(tester);
+    }
+
+    expect(
+      find.text('10 photos is the limit', skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(find.text('Add photo', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets(
+    'a failed upload reports partial success and does not post again',
+    (tester) async {
+      logger.failUploadOnCall = 2;
+      logger.uploadError = Exception('no');
+      await open(tester);
+      await addPhoto(tester);
+      await addPhoto(tester);
+      type(tester, 'TFTC');
+      await tester.pump();
+
+      await tester.tap(find.text('Post find'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('1 photo did not upload'), findsOneWidget);
+      expect(find.text('Retry photos'), findsOneWidget);
+      expect(logger.createCalls, 1);
+
+      logger.failUploadOnCall = null;
+      logger.uploadError = null;
+      await tester.tap(find.text('Retry photos'));
+      await tester.pumpAndSettle();
+
+      expect(logger.uploadCalls, 3);
+      expect(result, 2);
+    },
+  );
+
+  testWidgets('a dead session during upload offers Sign in, not Retry', (
+    tester,
+  ) async {
+    logger.failUploadOnCall = 1;
+    logger.uploadError = SessionExpiredException();
+    await open(tester);
+    await addPhoto(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.createCalls, 1);
+    expect(find.text('Retry photos'), findsNothing);
+    expect(find.textContaining('Log posted'), findsOneWidget);
+    expect(sessionExpired, isFalse);
+
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+
+    expect(sessionExpired, isTrue);
+    expect(result, 2);
+  });
+
+  LogFormInfo pageWithTrackables(int count, {int? total}) => LogFormInfo(
+    logTypes: const [2],
+    totalTrackables: total ?? count,
+    trackables: [
+      for (var index = 0; index < count; index++)
+        InventoryTrackable(referenceCode: 'TB$index', name: 'Bug $index'),
+    ],
+  );
+
+  testWidgets('the log page twenty trackables appear', (tester) async {
+    logger.form = pageWithTrackables(20);
+    await open(tester);
+
+    expect(find.text('Bug 0', skipOffstage: false), findsOneWidget);
+    expect(logger.inventoryCalls, 0);
+  });
+
+  testWidgets('more than twenty loads the full inventory', (tester) async {
+    logger.form = pageWithTrackables(20, total: 21);
+    logger.inventory = [
+      for (var index = 0; index < 21; index++)
+        InventoryTrackable(referenceCode: 'TB$index', name: 'Bug $index'),
+    ];
+    await open(tester);
+
+    expect(logger.inventoryCalls, 1);
+    expect(find.text('Bug 20', skipOffstage: false), findsOneWidget);
+  });
+
+  testWidgets('a visit reaches the draft as type 75', (tester) async {
+    logger.form = pageWithTrackables(1);
+    await open(tester);
+    await reveal(tester, find.byKey(const ValueKey('trackable-TB0')));
+    await tester.tap(find.text('Do nothing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Visit').last);
+    await tester.pumpAndSettle();
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.trackables.single.kind, TrackableActionKind.visit);
+  });
+
+  testWidgets('a drop reaches the draft as type 14', (tester) async {
+    logger.form = pageWithTrackables(1);
+    await open(tester);
+    await reveal(tester, find.byKey(const ValueKey('trackable-TB0')));
+    await tester.tap(find.text('Do nothing'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Drop').last);
+    await tester.pumpAndSettle();
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.trackables.single.kind, TrackableActionKind.drop);
+  });
+
+  testWidgets('a trackable dropdown names its trackable', (tester) async {
+    logger.form = pageWithTrackables(1);
+    final handle = tester.ensureSemantics();
+    await open(tester);
+    await reveal(tester, find.byKey(const ValueKey('trackable-TB0')));
+
+    expect(find.bySemanticsLabel(RegExp('Action for Bug 0')), findsOneWidget);
+
+    handle.dispose();
+  });
+
+  testWidgets('a trackable failure does not block or sign out', (tester) async {
+    logger.form = pageWithTrackables(20, total: 21);
+    logger.inventoryError = SessionExpiredException();
+    await open(tester);
+
+    expect(sessionExpired, isFalse);
+    expect(
+      find.text('Could not load your trackables', skipOffstage: false),
+      findsOneWidget,
+    );
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.createCalls, 1);
+    expect(logger.lastDraft!.trackables, isEmpty);
+  });
+
+  testWidgets('the favourite row needs premium, a find and points', (
+    tester,
+  ) async {
+    premium();
+    await open(tester);
+
+    expect(
+      find.text('Add a favourite point', skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Uses one of your 3 favourite points', skipOffstage: false),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a basic account has no favourite row', (tester) async {
+    logger.profileValue = const UserProfile(
+      username: 'TestCacher',
+      referenceCode: 'PR1',
+    );
+    await open(tester);
+
+    expect(
+      find.text('Add a favourite point', skipOffstage: false),
+      findsNothing,
+    );
+  });
+
+  testWidgets('zero points hides the favourite row', (tester) async {
+    premium(points: 0);
+    await open(tester);
+
+    expect(
+      find.text('Add a favourite point', skipOffstage: false),
+      findsNothing,
+    );
+  });
+
+  testWidgets('a note hides the favourite row', (tester) async {
+    premium();
+    await open(tester);
+    await tester.tap(find.text('Write note'));
+    await tester.pump();
+
+    expect(
+      find.text('Add a favourite point', skipOffstage: false),
+      findsNothing,
+    );
+  });
+
+  testWidgets('the favourite switch reaches the draft', (tester) async {
+    premium();
+    await open(tester);
+    await reveal(tester, find.text('Add a favourite point'));
+    await tester.tap(find.text('Add a favourite point'));
+    await tester.pump();
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.favorite, isTrue);
+  });
+
+  testWidgets(
+    'removing a photo during the upload does not crash or post again',
+    (tester) async {
+      logger.uploadGate = Completer();
+      await open(tester);
+      await addPhoto(tester);
+      await addPhoto(tester);
+      type(tester, 'TFTC');
+      await tester.pump();
+      await tester.tap(find.text('Post find'));
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('remove-photo-0')));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      logger.uploadGate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(logger.createCalls, 1);
+      expect(result, 2);
+    },
+  );
+
+  test('a past day is noon and today keeps the time', () {
+    final now = DateTime(2026, 12, 7, 14, 5);
+
+    expect(logDateFor(DateTime(2026, 12, 1), now), DateTime(2026, 12, 1, 12));
+    expect(logDateFor(DateTime(2026, 12, 7), now), now);
+  });
+
+  testWidgets('closing after a photo failure returns the posted type', (
+    tester,
+  ) async {
+    logger.failUploadOnCall = 1;
+    logger.uploadError = Exception('no');
+    await open(tester);
+    await addPhoto(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsNothing);
+    expect(result, 2);
+  });
+
+  testWidgets('two Post taps open one confirmation and one log', (
+    tester,
+  ) async {
+    logger.form = const LogFormInfo(logTypes: [45]);
+    await open(tester);
+    type(tester, 'Logbook full');
+    await tester.pump();
+
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Post log'),
+    );
+    button.onPressed!();
+    button.onPressed!();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('Post'));
+    await tester.pumpAndSettle();
+
+    expect(logger.createCalls, 1);
+    expect(result, 45);
+  });
+
+  testWidgets('a type change alone asks to discard', (tester) async {
+    await open(tester);
+    await tester.tap(find.text('Needs maintenance'));
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsOneWidget);
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+  });
+
+  testWidgets('a pause during the upload does not restore a posted draft', (
+    tester,
+  ) async {
+    logger.uploadGate = Completer();
+    await open(tester);
+    await addPhoto(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pump();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(store.saved['GC12345'], isNull);
+
+    logger.uploadGate!.complete();
+    await tester.pumpAndSettle();
+    expect(result, 2);
+  });
+
+  testWidgets('Done reports the posted type, not the one selected later', (
+    tester,
+  ) async {
+    logger.failUploadOnCall = 1;
+    logger.uploadError = Exception('no');
+    await open(tester);
+    await addPhoto(tester);
+    expect(find.byKey(const ValueKey('photo-0')), findsOneWidget);
+    type(tester, 'TFTC');
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LogCacheScreen), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, 1200));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<LogTypeGrid>(find.byType(LogTypeGrid)).enabled,
+      isFalse,
+    );
+    expect(tester.widget<LogEditor>(find.byType(LogEditor)).enabled, isFalse);
+    await tester.tap(find.text("Didn't find it"));
+    await tester.pump();
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    expect(result, 2);
+  });
+
+  testWidgets('a profile failure hides the favourite and does not sign out', (
+    tester,
+  ) async {
+    logger.profileValue = const UserProfile(
+      username: 'TestCacher',
+      referenceCode: 'PR1',
+      isPremium: true,
+    );
+    logger.profileError = SessionExpiredException();
+    await open(tester);
+
+    expect(
+      find.text('Add a favourite point', skipOffstage: false),
+      findsNothing,
+    );
+    expect(sessionExpired, isFalse);
+  });
+
+  testWidgets('typing does not rebuild the form', (tester) async {
+    await open(tester);
+    final before = tester.widget<LogEditor>(find.byType(LogEditor));
+
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    expect(
+      identical(tester.widget<LogEditor>(find.byType(LogEditor)), before),
+      isTrue,
+    );
+  });
+
+  testWidgets('a failed caption can be retried without posting again', (
+    tester,
+  ) async {
+    logger.describeError = Exception('no');
+    await open(tester);
+    await addPhoto(tester);
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'Red Bug');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining("photo's details did not save"), findsOneWidget);
+    expect(find.text('Retry photos'), findsOneWidget);
+    expect(logger.createCalls, 1);
+
+    logger.describeError = null;
+    await tester.tap(find.text('Retry photos'));
+    await tester.pumpAndSettle();
+
+    expect(logger.describeCalls, 2);
+    expect(logger.uploadCalls, 1);
+    expect(result, 2);
+  });
+
+  testWidgets('a dead session on a caption save offers Sign in', (
+    tester,
+  ) async {
+    logger.describeError = SessionExpiredException();
+    await open(tester);
+    await addPhoto(tester);
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'Red Bug');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.createCalls, 1);
+    expect(find.text('Retry photos'), findsNothing);
+    expect(find.textContaining('Log posted'), findsOneWidget);
+    expect(sessionExpired, isFalse);
+
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+
+    expect(sessionExpired, isTrue);
+    expect(result, 2);
+  });
+
+  testWidgets('a saved draft comes back', (tester) async {
+    logger.form = LogFormInfo(
+      logTypes: const [2, 3],
+      totalTrackables: 1,
+      trackables: const [
+        InventoryTrackable(referenceCode: 'TB0', name: 'Bug 0'),
+      ],
+    );
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 3,
+      date: DateTime(2026, 11, 1, 12),
+      deltaJson: jsonEncode([
+        {'insert': 'TFTC\n'},
+      ]),
+      trackables: const {'TB0': TrackableActionKind.visit},
+    );
+    await open(tester);
+
+    expect(find.text('Post DNF'), findsOneWidget);
+    expect(
+      find.textContaining('TFTC', findRichText: true, skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(find.text('Visit', skipOffstage: false), findsOneWidget);
+
+    await tester.tap(find.text('Post DNF'));
+    await tester.pumpAndSettle();
+    expect(logger.lastDraft!.date, DateTime(2026, 11, 1, 12));
+  });
+
+  testWidgets('a saved type no longer offered falls back', (tester) async {
+    logger.form = const LogFormInfo(logTypes: [2]);
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 3,
+      date: DateTime(2026, 11, 1, 12),
+      deltaJson: jsonEncode([
+        {'insert': 'TFTC\n'},
+      ]),
+    );
+    await open(tester);
+
+    expect(find.text('Post find'), findsOneWidget);
+  });
+
+  testWidgets('typing writes the draft', (tester) async {
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(store.writes, 1);
+    expect(store.saved['GC12345']!.deltaJson, contains('TFTC'));
+  });
+
+  testWidgets('pausing the app writes the draft', (tester) async {
+    await open(tester);
+    type(tester, 'TFTC');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    expect(store.writes, greaterThanOrEqualTo(1));
+    expect(store.saved['GC12345']!.deltaJson, contains('TFTC'));
+  });
+
+  testWidgets('closing while the form is loading keeps the saved draft', (
+    tester,
+  ) async {
+    logger.formGate = Completer();
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 2,
+      date: DateTime(2026, 11, 1, 12),
+      deltaJson: jsonEncode([
+        {'insert': 'TFTC\n'},
+      ]),
+    );
+    await open(tester, settle: false);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LogCacheScreen), findsNothing);
+    expect(store.saved['GC12345'], isNotNull);
+    expect(store.clears, 0);
+    logger.formGate!.complete(logger.form);
+  });
+
+  testWidgets('a successful post clears the draft', (tester) async {
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 2,
+      date: DateTime(2026, 11, 1, 12),
+      deltaJson: jsonEncode([
+        {'insert': 'TFTC\n'},
+      ]),
+    );
+    await open(tester);
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(store.clears, greaterThanOrEqualTo(1));
+    expect(store.saved, isEmpty);
+    expect(result, 2);
+  });
+
+  testWidgets('a wide screen keeps the form at a readable width', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1830, 824);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await open(tester);
+
+    final screen = tester.getRect(find.byType(LogCacheScreen));
+    final grid = tester.getRect(find.byType(LogTypeGrid));
+    final button = tester.getRect(
+      find.widgetWithText(FilledButton, 'Post find'),
+    );
+
+    expect(grid.width, 528);
+    expect(grid.left - screen.left, closeTo(screen.right - grid.right, 1));
+    expect(button.width, 528);
+    expect(button.left, grid.left);
+  });
+
+  testWidgets('the post button stays above the keyboard', (tester) async {
+    tester.view.physicalSize = const Size(824, 1830);
+    tester.view.devicePixelRatio = 2;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+    addTearDown(tester.view.reset);
+    await open(tester);
+
+    final button = tester.getRect(
+      find.widgetWithText(FilledButton, 'Post find'),
+    );
+
+    expect(button.bottom, lessThanOrEqualTo(615));
+    expect(button.bottom, greaterThan(0));
+  });
+}
+
+class _MemoryDraftStore implements LogDraftStore {
+  final saved = <String, SavedLogDraft>{};
+  int writes = 0;
+  int clears = 0;
+
+  @override
+  Future<SavedLogDraft?> read(String geocode) async => saved[geocode];
+
+  @override
+  Future<void> write(String geocode, SavedLogDraft draft) async {
+    writes++;
+    saved[geocode] = draft;
+  }
+
+  @override
+  Future<void> clear(String geocode) async {
+    clears++;
+    saved.remove(geocode);
+  }
+}
+
+class _FakePicker implements LogPhotoPicker {
+  _FakePicker(this.bytes);
+
+  Uint8List? bytes;
+  LogPhotoSource? lastSource;
+  int calls = 0;
+
+  @override
+  Future<Uint8List?> pick(LogPhotoSource source) async {
+    calls++;
+    lastSource = source;
+    return bytes;
+  }
+}

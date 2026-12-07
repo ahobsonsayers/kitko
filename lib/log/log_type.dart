@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
+
+/// One kind of log the site offers, keyed by its numeric id.
+///
+/// A table, not an enum: the ids are the site's data and a new id must not
+/// break the build.
+class LogType {
+  const LogType(
+    this.id,
+    this.label,
+    this.icon, {
+    this.isFind = false,
+    this.confirms = false,
+  });
+
+  final int id;
+  final String label;
+  final IconData icon;
+
+  /// Whether the site counts this log as a find.
+  final bool isFind;
+
+  /// Whether the log reports a problem, so the form asks first.
+  final bool confirms;
+
+  static const all = <int, LogType>{
+    2: LogType(2, 'Found it', PhosphorIconsFill.smiley, isFind: true),
+    3: LogType(3, "Didn't find it", PhosphorIconsFill.smileySad),
+    4: LogType(4, 'Write note', PhosphorIconsFill.notepad),
+    5: LogType(5, 'Archive', PhosphorIconsFill.archive, confirms: true),
+    7: LogType(7, 'Needs archived', PhosphorIconsFill.flag, confirms: true),
+    9: LogType(9, 'Will attend', PhosphorIconsFill.calendarCheck),
+    10: LogType(10, 'Attended', PhosphorIconsFill.usersThree, isFind: true),
+    11: LogType(
+      11,
+      'Webcam photo taken',
+      PhosphorIconsFill.camera,
+      isFind: true,
+    ),
+    12: LogType(12, 'Unarchive', PhosphorIconsFill.archiveBox),
+    18: LogType(18, 'Post reviewer note', PhosphorIconsFill.sealCheck),
+    22: LogType(
+      22,
+      'Temporarily disable listing',
+      PhosphorIconsFill.pauseCircle,
+    ),
+    23: LogType(23, 'Enable listing', PhosphorIconsFill.playCircle),
+    24: LogType(24, 'Publish listing', PhosphorIconsFill.uploadSimple),
+    25: LogType(25, 'Retract listing', PhosphorIconsFill.arrowCounterClockwise),
+    45: LogType(
+      45,
+      'Needs maintenance',
+      PhosphorIconsFill.wrench,
+      confirms: true,
+    ),
+    46: LogType(46, 'Owner maintenance', PhosphorIconsFill.wrench),
+    47: LogType(47, 'Update coordinates', PhosphorIconsFill.crosshair),
+    74: LogType(74, 'Announcement', PhosphorIconsFill.megaphone),
+    76: LogType(76, 'Submit for review', PhosphorIconsFill.paperPlaneTilt),
+  };
+
+  static LogType? of(int id) => all[id];
+
+  /// The types the form may offer, in the site's order.
+  ///
+  /// [Update coordinates] is left out: the write body has no coordinate field.
+  static List<LogType> selectable(Iterable<int> ids) => [
+    for (final id in ids)
+      if (id != 47 && all[id] != null) all[id]!,
+  ];
+}
