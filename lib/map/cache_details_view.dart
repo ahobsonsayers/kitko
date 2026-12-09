@@ -164,7 +164,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _markers(page),
-        if (page != null && widget.loader is CacheLogger) _logButton(),
+        if (widget.loader is CacheLogger) _logButton(),
         _DetailRow(
           key: const ValueKey('code-row'),
           label: 'Code',
@@ -203,7 +203,8 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
         ),
         if (widget.loader != null) ...[
           const Divider(height: 24),
-          if (_loadingPage) const _LoadingRow(key: ValueKey('details-loading')),
+          if (_loadingPage)
+            const _DetailSkeleton(key: ValueKey('details-loading')),
           if (_pageError != null)
             _ErrorRow(
               key: const ValueKey('details-error'),
@@ -1153,8 +1154,69 @@ class _PremiumNotice extends StatelessWidget {
   }
 }
 
+/// The card's shape while the page is on its way: fact cells and a description
+/// where the loaded content lands, so nothing jumps when it arrives.
+class _DetailSkeleton extends StatelessWidget {
+  const _DetailSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = Theme.of(context).colorScheme.surfaceContainerHighest;
+
+    Widget bar({double widthFactor = 1, double height = 12}) =>
+        FractionallySizedBox(
+          alignment: Alignment.centerLeft,
+          widthFactor: widthFactor,
+          child: Container(
+            height: height,
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+        );
+
+    Widget fact() => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        bar(widthFactor: 0.4, height: 10),
+        const SizedBox(height: 8),
+        bar(widthFactor: 0.75),
+      ],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var row = 0; row < 3; row++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Row(
+                children: [
+                  Expanded(child: fact()),
+                  const SizedBox(width: 16),
+                  Expanded(child: fact()),
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
+          bar(widthFactor: 0.3, height: 14),
+          const SizedBox(height: 12),
+          bar(),
+          const SizedBox(height: 8),
+          bar(widthFactor: 0.92),
+          const SizedBox(height: 8),
+          bar(widthFactor: 0.6),
+        ],
+      ),
+    );
+  }
+}
+
 class _LoadingRow extends StatelessWidget {
-  const _LoadingRow({super.key, this.label = 'Loading details…'});
+  const _LoadingRow({super.key, required this.label});
 
   final String label;
 

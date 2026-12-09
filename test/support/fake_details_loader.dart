@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/cache_details_loader.dart';
 
@@ -13,6 +15,9 @@ class FakeDetailsLoader implements CacheDetailsLoader {
   Object? pageError;
   Object? logsError;
   Object? galleryError;
+
+  /// Holds the details fetch open so a test can look at the loading state.
+  Completer<void>? pageGate;
 
   int pageCalls = 0;
   int logCalls = 0;
@@ -32,6 +37,7 @@ class FakeDetailsLoader implements CacheDetailsLoader {
   }) async {
     pageCalls++;
     geocodes.add(geocode);
+    if (pageGate != null) await pageGate!.future;
     if (pageError != null) throw pageError!;
     if (!refresh && _pageCache != null) return _pageCache!;
     final value = page ?? CacheDetails(geocode: geocode);

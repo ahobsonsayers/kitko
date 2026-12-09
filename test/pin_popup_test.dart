@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -15,6 +17,7 @@ import 'package:geocache/log/log_cache_screen.dart';
 import 'package:geocache/log/log_editor.dart';
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/log_faces.dart';
+import 'package:geocache/map/cache_details_view.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1837,6 +1840,37 @@ void main() {
 
     expect(atLift, greaterThan(before));
     expect(later, greaterThan(atLift), reason: 'the fling stopped at lift');
+  });
+
+  testWidgets('Log cache and a skeleton show while the page loads', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final loader = _CardLogger(page: _page)..pageGate = gate;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: CacheDetailsView(
+              cache: _cache,
+              loader: loader,
+              onSessionExpired: () {},
+              openUrl: (_) async => true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('log-cache')), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-loading')), findsOneWidget);
+    expect(find.text('Loading details…'), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('details-loading')), findsNothing);
   });
 
   testWidgets('the card offers Log cache when the loader can post', (
