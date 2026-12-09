@@ -9,7 +9,7 @@ class LoadingPill extends StatelessWidget {
     this.pillKey = 'loading-pill',
   });
 
-  final String label;
+  final String? label;
   final String semanticsLabel;
   final String pillKey;
 
@@ -40,8 +40,10 @@ class LoadingPill extends StatelessWidget {
                   dimension: 14,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                const SizedBox(width: 8),
-                Text(label, style: theme.textTheme.labelMedium),
+                if (label != null) ...[
+                  const SizedBox(width: 8),
+                  Text(label!, style: theme.textTheme.labelMedium),
+                ],
               ],
             ),
           ),

@@ -1364,7 +1364,7 @@ class _MapScreenState extends State<MapScreen>
                     children: [
                       if (_acquiring) ...[
                         const LoadingPill(
-                          label: 'Locating',
+                          label: null,
                           semanticsLabel: 'Finding your location',
                           pillKey: 'locating-pill',
                         ),

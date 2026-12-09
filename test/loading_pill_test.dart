@@ -37,14 +37,14 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('it can carry the locating label', (tester) async {
+  testWidgets('without a label it is the spinner alone', (tester) async {
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
           body: Center(
             child: LoadingPill(
-              label: 'Locating',
+              label: null,
               semanticsLabel: 'Finding your location',
               pillKey: 'locating-pill',
             ),
@@ -54,7 +54,14 @@ void main() {
     );
 
     expect(find.byKey(const ValueKey('locating-pill')), findsOneWidget);
-    expect(find.text('Locating'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('locating-pill')),
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(Text), findsNothing);
     expect(find.bySemanticsLabel('Finding your location'), findsOneWidget);
     handle.dispose();
   });
