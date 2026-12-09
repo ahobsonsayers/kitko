@@ -841,25 +841,28 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     String logReferenceCode,
     Uint8List bytes,
   ) async {
-    final request = http.MultipartRequest(
-      'POST',
-      Uri.parse('$_base/api/live/v1/logs/$logReferenceCode/images'),
-    );
-    request.headers.addAll({
-      ...await _writeHeaders(),
-      'CSRF-Token': await _csrfToken(),
-    });
-    request.files.add(
-      http.MultipartFile.fromBytes(
-        'image',
-        bytes,
-        filename: 'log.jpg',
-        contentType: MediaType('image', 'jpeg'),
-      ),
-    );
-    final streamed = await _client.send(request).timeout(_timeout);
-    final response = await http.Response.fromStream(streamed);
-    if (response.statusCode == 403) _csrf = null;
+    Future<http.Response> send(String csrf) async {
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$_base/api/live/v1/logs/$logReferenceCode/images'),
+      );
+      request.headers.addAll({...await _writeHeaders(), 'CSRF-Token': csrf});
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'image',
+          bytes,
+          filename: 'log.jpg',
+          contentType: MediaType('image', 'jpeg'),
+        ),
+      );
+      final streamed = await _client.send(request).timeout(_timeout);
+      return http.Response.fromStream(streamed);
+    }
+
+    var response = await send(await _csrfToken());
+    if (response.statusCode == 403) {
+      response = await send(await _csrfToken(refresh: true));
+    }
     _checkStatus(response);
     final decoded = _decodeJsonOrNull(response.body);
     final guid = decoded is Map ? decoded['guid'] : null;
@@ -878,19 +881,24 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     required String description,
   }) async {
     if (name.isEmpty && description.isEmpty) return;
-    final response = await _client
+    final uri = Uri.parse(
+      '$_base/api/live/v1/images/$logReferenceCode/$guid/replace',
+    );
+    Future<http.Response> send(String csrf) async => _client
         .put(
-          Uri.parse(
-            '$_base/api/live/v1/images/$logReferenceCode/$guid/replace',
-          ),
-          headers: {...await _writeHeaders(), 'CSRF-Token': await _csrfToken()},
+          uri,
+          headers: {...await _writeHeaders(), 'CSRF-Token': csrf},
           body: {
             if (name.isNotEmpty) 'name': name,
             if (description.isNotEmpty) 'description': description,
           },
         )
         .timeout(_timeout);
-    if (response.statusCode == 403) _csrf = null;
+
+    var response = await send(await _csrfToken());
+    if (response.statusCode == 403) {
+      response = await send(await _csrfToken(refresh: true));
+    }
     _checkStatus(response);
     final decoded = _decodeJsonOrNull(response.body);
     final url = decoded is Map ? decoded['url'] : null;

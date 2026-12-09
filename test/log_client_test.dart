@@ -314,6 +314,77 @@ void main() {
     expect(put.body, contains('description=On+the+trail'));
   });
 
+  test('a 403 on the upload refreshes the CSRF once and retries', () async {
+    var uploads = 0;
+    var csrfCalls = 0;
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        csrfCalls++;
+        return Response('{"csrfToken":"csrf-$csrfCalls"}', 200);
+      }
+      if (request.url.path == '/api/live/v1/logs/GL123/images') {
+        uploads++;
+        if (uploads == 1) return Response('', 403);
+        return Response('{"guid":"g1","url":"https://img.example/1.jpg"}', 200);
+      }
+      return Response('', 404);
+    });
+
+    expect(await client.uploadLogPhoto('GL123', Uint8List.fromList([1])), 'g1');
+    expect(uploads, 2);
+    expect(csrfCalls, 2);
+    final second = requests
+        .where((r) => r.url.path == '/api/live/v1/logs/GL123/images')
+        .last;
+    expect(second.headers['CSRF-Token'], 'csrf-2');
+  });
+
+  test('a second 403 on the upload is a session expiry', () async {
+    var csrfCalls = 0;
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        csrfCalls++;
+        return Response('{"csrfToken":"csrf-$csrfCalls"}', 200);
+      }
+      if (request.url.path == '/api/live/v1/logs/GL123/images') {
+        return Response('', 403);
+      }
+      return Response('', 404);
+    });
+
+    await expectLater(
+      client.uploadLogPhoto('GL123', Uint8List.fromList([1])),
+      throwsA(isA<SessionExpiredException>()),
+    );
+    expect(csrfCalls, 2);
+  });
+
+  test('a 403 on the replace refreshes the CSRF once and retries', () async {
+    var puts = 0;
+    var csrfCalls = 0;
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        csrfCalls++;
+        return Response('{"csrfToken":"csrf-$csrfCalls"}', 200);
+      }
+      if (request.url.path == '/api/live/v1/images/GL123/g1/replace') {
+        puts++;
+        if (puts == 1) return Response('', 403);
+        return Response('{"url":"https://img.example/1.jpg"}', 200);
+      }
+      return Response('', 404);
+    });
+
+    await client.describeLogPhoto(
+      'GL123',
+      'g1',
+      name: 'Red Bug',
+      description: '',
+    );
+    expect(puts, 2);
+    expect(csrfCalls, 2);
+  });
+
   test('requestErrorMessage returns the site message', () {
     expect(
       requestErrorMessage(const LogPostException('You already logged this.')),
