@@ -1,6 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
 import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
+
+/// The site's HTML as editor content, so an edit opens with the original text.
+///
+/// A tag the converter cannot read falls back to the plain text, never to an
+/// empty editor that would save over the log.
+/// A log's HTML as one plain line, for lists and for matching.
+String plainLogText(String html) => html
+    .replaceAll(RegExp('<[^>]*>'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) {
+  final List<Map<String, dynamic>> json;
+  try {
+    json = HtmlToDelta().convert(html).toJson();
+  } on Object {
+    return [
+      {'insert': '${plainLogText(html)}\n'},
+    ];
+  }
+  // A log with no text is legal, and quill refuses an empty document.
+  return json.isEmpty
+      ? [
+          {'insert': '\n'},
+        ]
+      : json;
+}
 
 /// The site's log text: the editor's Delta as HTML.
 String logHtmlFrom(QuillController controller) {

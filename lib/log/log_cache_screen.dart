@@ -5,18 +5,22 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/cache_logger.dart';
 import 'package:geocache/api/error_message.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/api/log_models.dart';
 import 'package:geocache/api/user_profile.dart';
 import 'package:geocache/log/log_draft_store.dart';
+import 'package:geocache/log/log_edit_target.dart';
+import 'package:geocache/log/log_date.dart';
 import 'package:geocache/log/log_editor.dart';
 import 'package:geocache/log/log_photo_grid.dart';
 import 'package:geocache/log/log_photo_picker.dart';
 import 'package:geocache/log/log_trackables.dart';
 import 'package:geocache/log/log_type.dart';
 import 'package:geocache/log/log_type_grid.dart';
+import 'package:geocache/log/my_logs_fetch.dart';
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/widgets/error_card.dart';
 import 'package:http/http.dart' as http;
@@ -39,6 +43,8 @@ class LogCacheScreen extends StatefulWidget {
     required this.logger,
     this.picker,
     this.draftStore,
+    this.editing,
+    this.details,
     this.onSessionExpired,
     this.openUrl,
   });
@@ -47,6 +53,13 @@ class LogCacheScreen extends StatefulWidget {
   final CacheLogger logger;
   final LogPhotoPicker? picker;
   final LogDraftStore? draftStore;
+
+  /// The log this form rewrites, or null when it creates a new one.
+  final LogEditTarget? editing;
+
+  /// The page the edit started from, needed to re-read my logs after a
+  /// timeout to see whether the edit landed.
+  final CacheDetails? details;
   final VoidCallback? onSessionExpired;
   final Future<bool> Function(Uri url)? openUrl;
 
@@ -118,10 +131,18 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   late final LogDraftStore _draftStore;
   Timer? _draftTimer;
 
+  bool get _isEdit => widget.editing != null;
+
   @override
   void initState() {
     super.initState();
     _editor = QuillController.basic();
+    final editing = widget.editing;
+    if (editing != null) {
+      _editor.document = Document.fromJson(logDeltaJsonFromHtml(editing.html));
+      _date = editing.date;
+      _favorite = editing.favorite;
+    }
     _draftStore = widget.draftStore ?? SharedPreferencesLogDraftStore();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_loadForm());
@@ -149,7 +170,9 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   bool get _dirty {
     final text = _editor.document.toPlainText().trim().isNotEmpty;
     final typeChanged = _defaultTypeId != null && _typeId != _defaultTypeId;
-    final dateChanged = !_isToday(_date);
+    final dateChanged = _isEdit
+        ? _date != widget.editing!.date
+        : !_isToday(_date);
     final trackable = _actions.values.any(
       (kind) => kind != TrackableActionKind.none,
     );
@@ -166,16 +189,26 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   bool get _locked => _posting || _postedReference != null;
 
   bool get _canFavorite =>
+      widget.editing?.favorite == true ||
       _profile?.isPremium == true &&
-      (_favoritePoints ?? 0) > 0 &&
-      (_typeId == 2 || _typeId == 10 || _typeId == 11);
+          (_favoritePoints ?? 0) > 0 &&
+          (_typeId == 2 || _typeId == 10 || _typeId == 11);
 
-  String get _buttonLabel => switch (_typeId) {
-    2 => 'Post find',
-    3 => 'Post DNF',
-    4 => 'Post note',
-    _ => 'Post log',
-  };
+  String get _favoriteSubtitle {
+    if (_isEdit) return 'This log used a favourite point';
+    return _favoritePoints == 1
+        ? 'Uses your only favourite point'
+        : 'Uses one of your $_favoritePoints favourite points';
+  }
+
+  String get _buttonLabel => _isEdit
+      ? 'Save changes'
+      : switch (_typeId) {
+          2 => 'Post find',
+          3 => 'Post DNF',
+          4 => 'Post note',
+          _ => 'Post log',
+        };
 
   String get _postingLabel {
     final done = _photos.where((photo) => photo.uploaded).length;
@@ -206,14 +239,15 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         _loading = false;
         _trackables = info.trackables;
         _actions.clear();
-        _typeId = _defaultTypeOf(types);
+        _typeId = widget.editing?.typeId ?? _defaultTypeOf(types);
         _defaultTypeId = _typeId;
       });
       unawaited(_loadExtras());
-      if (info.totalTrackables > info.trackables.length) {
+      if (info.trackables.isEmpty ||
+          info.totalTrackables > info.trackables.length) {
         unawaited(_loadAllTrackables());
       }
-      unawaited(_restoreDraft(types));
+      if (!_isEdit) unawaited(_restoreDraft(types));
     } on SessionExpiredException {
       if (!mounted) return;
       setState(() {
@@ -310,7 +344,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   }
 
   void _saveDraftSoon() {
-    if (_postedReference != null) return;
+    if (_isEdit || _postedReference != null) return;
     _draftTimer?.cancel();
     _draftTimer = Timer(
       const Duration(milliseconds: 400),
@@ -320,7 +354,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   Future<void> _saveDraftNow() async {
     final typeId = _typeId;
-    if (typeId == null || _postedReference != null) return;
+    if (_isEdit || typeId == null || _postedReference != null) return;
     await _draftStore.write(
       widget.cache.geocode,
       SavedLogDraft(
@@ -335,13 +369,13 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   void _finish(int typeId) {
     _draftTimer?.cancel();
-    unawaited(_draftStore.clear(widget.cache.geocode));
+    if (!_isEdit) unawaited(_draftStore.clear(widget.cache.geocode));
     Navigator.of(context).pop(typeId);
   }
 
   void _discard() {
     _draftTimer?.cancel();
-    unawaited(_draftStore.clear(widget.cache.geocode));
+    if (!_isEdit) unawaited(_draftStore.clear(widget.cache.geocode));
     Navigator.of(context).pop(_postedReference == null ? null : _postedTypeId);
   }
 
@@ -486,11 +520,15 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   Future<void> _pickDate() async {
     if (_locked) return;
+    final now = DateTime.now();
+    // A future-dated log (a Will attend) keeps its own day as the picker's end,
+    // so the picker never opens after its own last date.
+    final last = _isEdit && _date.isAfter(now) ? _date : now;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _date,
+      initialDate: _date.isAfter(last) ? last : _date,
       firstDate: LogCacheScreen.firstSelectableDate,
-      lastDate: DateTime.now(),
+      lastDate: last,
     );
     if (picked == null || !mounted) return;
     setState(() => _date = logDateFor(picked, DateTime.now()));
@@ -503,7 +541,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       return;
     }
     final text = _editor.document.toPlainText().trim();
-    if (text.isEmpty) {
+    if (text.isEmpty && !_isEdit) {
       setState(() => _textError = 'Add a comment before posting');
       _editorKey.currentState?.requestFocus();
       return;
@@ -523,6 +561,22 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       _unknown = false;
     });
     try {
+      if (_isEdit) {
+        await widget.logger.updateLog(
+          widget.editing!.code,
+          LogDraft(
+            geocode: widget.cache.geocode,
+            typeId: typeId,
+            date: _date,
+            html: logHtmlFrom(_editor),
+            favorite: _favorite,
+            imageGuids: widget.editing!.imageGuids,
+          ),
+        );
+        if (!mounted) return;
+        _finish(typeId);
+        return;
+      }
       final trackables = <TrackableAction>[];
       for (final trackable in _trackables) {
         final kind = _actions[trackable.referenceCode];
@@ -553,9 +607,9 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       unawaited(_draftStore.clear(widget.cache.geocode));
       await _uploadPhotos(typeId);
     } on TimeoutException {
-      _unknownResult();
+      _unknownResult(typeId);
     } on http.ClientException {
-      _unknownResult();
+      _unknownResult(typeId);
     } on SessionExpiredException {
       if (!mounted) return;
       setState(() {
@@ -565,7 +619,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     } on LogPostException catch (error) {
       if (!mounted) return;
       if (error.statusCode >= 500) {
-        _unknownResult();
+        _unknownResult(typeId);
         return;
       }
       setState(() {
@@ -574,13 +628,13 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       });
     } on SearchFailedException catch (error) {
       if (!mounted) return;
+      if (error.statusCode >= 500) {
+        _unknownResult(typeId);
+        return;
+      }
       setState(() {
         _posting = false;
-        if (error.statusCode >= 500) {
-          _unknown = true;
-        } else {
-          _error = requestErrorMessage(error);
-        }
+        _error = requestErrorMessage(error);
       });
     } on Object catch (error) {
       if (!mounted) return;
@@ -599,7 +653,49 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     }
   }
 
-  void _unknownResult() {
+  void _unknownResult(int typeId) {
+    if (_isEdit) {
+      unawaited(_resolveEdit(typeId));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _posting = false;
+      _unknown = true;
+    });
+  }
+
+  /// Whether the site's own log already carries the whole edit, not just the
+  /// text: a date-only or favourite-only change must not count as saved.
+  bool _matchesEdit(CacheLog log, int typeId) {
+    final country =
+        WidgetsBinding.instance.platformDispatcher.locale.countryCode;
+    final date = parseLogVisited(log.date, dayFirst: country != 'US');
+    return LogType.fromName(log.type)?.id == typeId &&
+        plainLogText(log.text) == plainLogText(logHtmlFrom(_editor)) &&
+        date != null &&
+        date.year == _date.year &&
+        date.month == _date.month &&
+        date.day == _date.day &&
+        log.favorite == _favorite;
+  }
+
+  /// After an unknown edit, my logs say whether it landed.
+  Future<void> _resolveEdit(int typeId) async {
+    final details = widget.details;
+    if (details != null) {
+      try {
+        final logs = await allMyLogs(widget.logger, details);
+        final mine = logs.where((log) => log.code == widget.editing!.code);
+        if (mine.isNotEmpty && _matchesEdit(mine.first, typeId)) {
+          if (!mounted) return;
+          _finish(typeId);
+          return;
+        }
+      } on Object {
+        // The re-read failed too. The result stays unknown.
+      }
+    }
     if (!mounted) return;
     setState(() {
       _posting = false;
@@ -892,46 +988,44 @@ class _LogCacheScreenState extends State<LogCacheScreen>
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               title: const Text('Add a favourite point'),
-              subtitle: Text(
-                _favoritePoints == 1
-                    ? 'Uses your only favourite point'
-                    : 'Uses one of your $_favoritePoints favourite points',
-              ),
+              subtitle: Text(_favoriteSubtitle),
             ),
-          const SizedBox(height: 24),
-          Text(
-            _photos.isEmpty ? 'Photos' : 'Photos · ${_photos.length}',
-            style: style,
-          ),
-          const SizedBox(height: 8),
-          LogPhotoGrid(
-            photos: [
-              for (final photo in _photos)
-                LogPhotoTile(
-                  bytes: photo.bytes,
-                  name: photo.name,
-                  description: photo.description,
-                ),
-            ],
-            onAdd: _locked ? null : () => unawaited(_addPhoto()),
-            onEdit: (index) => unawaited(_editPhoto(index)),
-            onRemove: _removePhoto,
-            atLimit: _photos.length >= 10,
-          ),
-          if (_trackables.isNotEmpty ||
-              _loadingTrackables ||
-              _trackablesError != null) ...[
+          if (!_isEdit) ...[
             const SizedBox(height: 24),
-            Text('Trackables', style: style),
-            const SizedBox(height: 8),
-            LogTrackables(
-              trackables: _trackables,
-              actions: _actions,
-              onChanged: _setTrackable,
-              loading: _loadingTrackables,
-              error: _trackablesError,
-              onRetry: () => unawaited(_loadAllTrackables()),
+            Text(
+              _photos.isEmpty ? 'Photos' : 'Photos · ${_photos.length}',
+              style: style,
             ),
+            const SizedBox(height: 8),
+            LogPhotoGrid(
+              photos: [
+                for (final photo in _photos)
+                  LogPhotoTile(
+                    bytes: photo.bytes,
+                    name: photo.name,
+                    description: photo.description,
+                  ),
+              ],
+              onAdd: _locked ? null : () => unawaited(_addPhoto()),
+              onEdit: (index) => unawaited(_editPhoto(index)),
+              onRemove: _removePhoto,
+              atLimit: _photos.length >= 10,
+            ),
+            if (_trackables.isNotEmpty ||
+                _loadingTrackables ||
+                _trackablesError != null) ...[
+              const SizedBox(height: 24),
+              Text('Trackables', style: style),
+              const SizedBox(height: 8),
+              LogTrackables(
+                trackables: _trackables,
+                actions: _actions,
+                onChanged: _setTrackable,
+                loading: _loadingTrackables,
+                error: _trackablesError,
+                onRetry: () => unawaited(_loadAllTrackables()),
+              ),
+            ],
           ],
         ],
       ),
@@ -1125,7 +1219,9 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'The log may have been posted. Check the cache before posting again.',
+            _isEdit
+                ? 'The site did not say whether that saved. Check the cache before trying again.'
+                : 'The log may have been posted. Check the cache before posting again.',
             style: theme.textTheme.bodyMedium,
           ),
           Wrap(
@@ -1135,10 +1231,11 @@ class _LogCacheScreenState extends State<LogCacheScreen>
                 onPressed: () => unawaited(_checkOnSite()),
                 child: const Text('Check on the site'),
               ),
-              TextButton(
-                onPressed: () => unawaited(_postAgain()),
-                child: const Text('Post again'),
-              ),
+              if (!_isEdit)
+                TextButton(
+                  onPressed: () => unawaited(_postAgain()),
+                  child: const Text('Post again'),
+                ),
             ],
           ),
         ],

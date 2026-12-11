@@ -62,6 +62,21 @@ class LogType {
 
   static LogType? of(int id) => all[id];
 
+  /// The type the site's own log text names, or null when it is unknown.
+  ///
+  /// The site title-cases its names and may use a curly apostrophe, so the
+  /// comparison normalises both sides before it matches.
+  static LogType? fromName(String name) {
+    final wanted = _normalised(name);
+    for (final type in all.values) {
+      if (_normalised(type.label) == wanted) return type;
+    }
+    return null;
+  }
+
+  static String _normalised(String name) =>
+      name.trim().replaceAll('\u2019', "'").toLowerCase();
+
   /// The types the form may offer, in the site's order.
   ///
   /// [Update coordinates] is left out: the write body has no coordinate field.

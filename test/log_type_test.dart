@@ -43,4 +43,20 @@ void main() {
     expect(LogType.of(7)!.confirms, isTrue);
     expect(LogType.of(5)!.confirms, isTrue);
   });
+
+  test("the site's own name finds the type", () {
+    expect(LogType.fromName('Found it')?.id, 2);
+    expect(LogType.fromName("Didn't find it")?.id, 3);
+    expect(LogType.fromName('Write note')?.id, 4);
+    expect(LogType.fromName('Needs maintenance')?.id, 45);
+    expect(LogType.fromName('Something new'), isNull);
+  });
+
+  test('the site title-cases names the table spells in sentence case', () {
+    expect(LogType.fromName('Needs Maintenance')?.id, 45);
+    expect(LogType.fromName('Owner Maintenance')?.id, 46);
+    expect(LogType.fromName('Webcam Photo Taken')?.id, 11);
+    expect(LogType.fromName('Temporarily Disable Listing')?.id, 22);
+    expect(LogType.fromName('Didn\u2019t find it')?.id, 3);
+  });
 }

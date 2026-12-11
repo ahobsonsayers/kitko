@@ -7,11 +7,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/api/log_models.dart';
 import 'package:geocache/api/user_profile.dart';
 import 'package:geocache/log/log_cache_screen.dart';
 import 'package:geocache/log/log_draft_store.dart';
+import 'package:geocache/log/log_edit_target.dart';
 import 'package:geocache/log/log_editor.dart';
 import 'package:geocache/log/log_photo_picker.dart';
 import 'package:geocache/log/log_type_grid.dart';
@@ -43,7 +45,12 @@ void main() {
     sessionExpired = false;
   });
 
-  Future<void> open(WidgetTester tester, {bool settle = true}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    bool settle = true,
+    LogEditTarget? editing,
+    CacheDetails? details,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(
@@ -68,6 +75,8 @@ void main() {
                         logger: logger,
                         picker: picker,
                         draftStore: store,
+                        editing: editing,
+                        details: details,
                         onSessionExpired: () => sessionExpired = true,
                         openUrl: (_) async => true,
                       ),
@@ -557,6 +566,17 @@ void main() {
     expect(logger.inventoryCalls, 0);
   });
 
+  testWidgets('a page with no trackables loads the inventory', (tester) async {
+    logger.form = const LogFormInfo(logTypes: [2]);
+    logger.inventory = const [
+      InventoryTrackable(referenceCode: 'TB9', name: 'Bug 9'),
+    ];
+    await open(tester);
+
+    expect(logger.inventoryCalls, 1);
+    expect(find.text('Bug 9', skipOffstage: false), findsOneWidget);
+  });
+
   testWidgets('more than twenty loads the full inventory', (tester) async {
     logger.form = pageWithTrackables(20, total: 21);
     logger.inventory = [
@@ -1011,6 +1031,204 @@ void main() {
     logger.formGate!.complete(logger.form);
   });
 
+  final sampleEdit = LogEditTarget(
+    code: 'GL1',
+    typeId: 3,
+    date: DateTime(2026, 12, 1, 12),
+    html: '<p>TFTC</p>',
+    favorite: false,
+    imageGuids: ['img-1-0'],
+  );
+
+  testWidgets('edit mode prefills the log and saves changes', (tester) async {
+    await open(tester, editing: sampleEdit);
+
+    expect(find.text('Save changes'), findsOneWidget);
+    expect(find.text("Didn't find it"), findsOneWidget);
+    expect(
+      find.textContaining('TFTC', findRichText: true, skipOffstage: false),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.createCalls, 0);
+    expect(logger.lastUpdateCode, 'GL1');
+    expect(logger.lastUpdateDraft!.imageGuids, ['img-1-0']);
+    expect(store.clears, 0);
+  });
+
+  testWidgets('discarding an edit keeps a pending draft', (tester) async {
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 2,
+      date: DateTime(2026, 12, 7, 12),
+      deltaJson: '[{"insert":"draft\\n"}]',
+    );
+    await open(tester, editing: sampleEdit);
+    type(tester, ' changed');
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+
+    expect(store.clears, 0);
+    expect(store.saved['GC12345'], isNotNull);
+  });
+
+  testWidgets('an edited log says the point is already spent', (tester) async {
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 2,
+        date: DateTime(2026, 12, 1, 12),
+        html: '<p>TFTC</p>',
+        favorite: true,
+      ),
+    );
+
+    expect(
+      find.text('This log used a favourite point', skipOffstage: false),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an update that times out but landed finishes', (tester) async {
+    logger.updateError = TimeoutException('slow');
+    logger.myLogs = [
+      CacheLog(
+        type: "Didn't find it",
+        author: 'TestCacher',
+        date: '2026-12-01',
+        text: '<p>TFTC</p>',
+        code: 'GL1',
+      ),
+    ];
+    await open(
+      tester,
+      editing: sampleEdit,
+      details: const CacheDetails(geocode: 'GC12345', userToken: 'tkn-1'),
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(result, 3);
+  });
+
+  testWidgets('editing a future-dated log can open the picker', (tester) async {
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 9,
+        date: DateTime.now().add(const Duration(days: 3)),
+        html: '<p>Will be there</p>',
+        favorite: false,
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('log-date')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+  });
+
+  testWidgets('a 5xx without a site message on an edit is re-read', (
+    tester,
+  ) async {
+    logger.updateError = SearchFailedException(503);
+    logger.myLogs = [
+      CacheLog(
+        type: "Didn't find it",
+        author: 'TestCacher',
+        date: '2026-12-01',
+        text: '<p>TFTC</p>',
+        code: 'GL1',
+      ),
+    ];
+    await open(
+      tester,
+      editing: sampleEdit,
+      details: const CacheDetails(geocode: 'GC12345', userToken: 'tkn-1'),
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(result, 3);
+  });
+
+  testWidgets('an unknown edit that changed only the date is not saved', (
+    tester,
+  ) async {
+    logger.updateError = TimeoutException('slow');
+    logger.myLogs = [
+      CacheLog(
+        type: "Didn't find it",
+        author: 'TestCacher',
+        date: '01/12/2026',
+        text: '<p>TFTC</p>',
+        code: 'GL1',
+      ),
+    ];
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 3,
+        date: DateTime(2026, 12, 2, 12),
+        html: '<p>TFTC</p>',
+        favorite: false,
+      ),
+      details: const CacheDetails(geocode: 'GC12345', userToken: 'tkn-1'),
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(result, isNull);
+    expect(
+      find.textContaining('did not say whether that saved'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a log with no text can still be saved', (tester) async {
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 3,
+        date: DateTime(2026, 12, 1, 12),
+        html: '',
+        favorite: false,
+      ),
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(result, 3);
+  });
+
+  testWidgets('edit mode never touches the draft store', (tester) async {
+    await open(tester, editing: sampleEdit);
+
+    type(tester, ' changed');
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(store.reads, 0);
+    expect(store.writes, 0);
+    expect(store.clears, 0);
+  });
+
   testWidgets('a successful post clears the draft', (tester) async {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 2,
@@ -1067,11 +1285,15 @@ void main() {
 
 class _MemoryDraftStore implements LogDraftStore {
   final saved = <String, SavedLogDraft>{};
+  int reads = 0;
   int writes = 0;
   int clears = 0;
 
   @override
-  Future<SavedLogDraft?> read(String geocode) async => saved[geocode];
+  Future<SavedLogDraft?> read(String geocode) async {
+    reads++;
+    return saved[geocode];
+  }
 
   @override
   Future<void> write(String geocode, SavedLogDraft draft) async {

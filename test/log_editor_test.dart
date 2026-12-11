@@ -109,4 +109,21 @@ void main() {
 
     expect(key.currentState!.hasFocus, isTrue);
   });
+
+  test('site html comes back as rich text', () {
+    final json = logDeltaJsonFromHtml(
+      '<p>Nice <strong>walk</strong></p><p>thanks</p>',
+    );
+    final text = Document.fromJson(json).toPlainText();
+
+    expect(json.toString(), contains('bold: true'));
+    expect(text, contains('Nice walk'));
+    expect(text, contains('thanks'));
+  });
+
+  test('an empty log still makes a document', () {
+    final json = logDeltaJsonFromHtml('');
+    expect(json, isNotEmpty);
+    expect(Document.fromJson(json).toPlainText(), '\n');
+  });
 }

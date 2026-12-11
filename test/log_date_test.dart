@@ -1,0 +1,33 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/log/log_date.dart';
+
+void main() {
+  test('an ISO day parses', () {
+    expect(parseLogVisited('2026-03-05', dayFirst: true), DateTime(2026, 3, 5));
+  });
+
+  test('slashes follow the day-first flag when ambiguous', () {
+    expect(parseLogVisited('05/03/2026', dayFirst: true), DateTime(2026, 3, 5));
+    expect(
+      parseLogVisited('05/03/2026', dayFirst: false),
+      DateTime(2026, 5, 3),
+    );
+  });
+
+  test('a day above twelve decides on its own', () {
+    expect(
+      parseLogVisited('28/02/2026', dayFirst: false),
+      DateTime(2026, 2, 28),
+    );
+    expect(
+      parseLogVisited('02/28/2026', dayFirst: true),
+      DateTime(2026, 2, 28),
+    );
+  });
+
+  test('nonsense is null', () {
+    expect(parseLogVisited('not a date', dayFirst: true), isNull);
+    expect(parseLogVisited('', dayFirst: true), isNull);
+    expect(parseLogVisited('31/02/2026', dayFirst: true), isNull);
+  });
+}

@@ -1,0 +1,392 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/cache_details.dart';
+import 'package:geocache/api/log_models.dart';
+import 'package:geocache/log/my_logs_screen.dart';
+
+import 'support/fake_cache_logger.dart';
+
+void main() {
+  const cache = Cache(
+    geocode: 'GC12345',
+    name: 'SideTracked - New Malden',
+    typeId: 2,
+    typeName: 'Traditional Cache',
+    lat: 51.40502,
+    lon: -0.25183,
+  );
+
+  const details = CacheDetails(geocode: 'GC12345', userToken: 'tkn-1');
+
+  late FakeCacheLogger logger;
+  var changes = 0;
+
+  CacheLog log({
+    String code = 'GL1',
+    String type = 'Found it',
+    String date = '05/03/2026',
+    String text = 'TFTC',
+    bool favorite = false,
+  }) => CacheLog(
+    type: type,
+    author: 'TestCacher',
+    date: date,
+    text: text,
+    code: code,
+    favorite: favorite,
+  );
+
+  setUp(() {
+    logger = FakeCacheLogger();
+    changes = 0;
+    logger.myLogs = [
+      log(),
+      log(code: 'GL2', type: 'Write note', date: '04/03/2026', text: 'A note'),
+      log(code: 'GL3', date: '03/03/2026', text: 'Another find'),
+    ];
+  });
+
+  Future<void> open(
+    WidgetTester tester, {
+    void Function(bool found, bool dnf)? onState,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          FlutterQuillLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('en')],
+        home: MyLogsScreen(
+          cache: cache,
+          details: details,
+          logger: logger,
+          onChanged: () => changes++,
+          onState: onState,
+          openUrl: (_) async => true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('my logs are listed with their type, date and text', (
+    tester,
+  ) async {
+    await open(tester);
+
+    expect(find.byKey(const ValueKey('my-log-GL1')), findsOneWidget);
+    expect(find.text('Found it'), findsNWidgets(2));
+    expect(find.text('Write note'), findsOneWidget);
+    expect(find.text('05/03/2026'), findsOneWidget);
+    expect(find.textContaining('TFTC'), findsOneWidget);
+  });
+
+  testWidgets('delete asks once and removes the row', (tester) async {
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete this log?'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(logger.deleteCalls, 1);
+    expect(logger.lastDeletedCode, 'GL1');
+    expect(find.byKey(const ValueKey('my-log-GL1')), findsNothing);
+    expect(changes, 1);
+  });
+
+  testWidgets('cancelling the delete keeps the row', (tester) async {
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(logger.deleteCalls, 0);
+    expect(find.byKey(const ValueKey('my-log-GL1')), findsOneWidget);
+  });
+
+  testWidgets('a delete failure keeps the row and shows the message', (
+    tester,
+  ) async {
+    logger.deleteError = const LogPostException('You cannot delete this log.');
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('You cannot delete this log.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('my-log-GL1')), findsOneWidget);
+  });
+
+  testWidgets('a delete that times out but landed counts as done', (
+    tester,
+  ) async {
+    logger.deleteError = TimeoutException('slow');
+    logger.deleteRemovesOnError = true;
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('my-log-GL1')), findsNothing);
+    expect(find.textContaining('did not say'), findsNothing);
+  });
+
+  testWidgets('a log whose date cannot be read offers delete only', (
+    tester,
+  ) async {
+    logger.myLogs = [log(date: 'not a date')];
+    await open(tester);
+
+    expect(find.textContaining('cannot be read'), findsOneWidget);
+    expect(find.byKey(const ValueKey('edit-GL1')), findsNothing);
+    expect(find.byKey(const ValueKey('delete-GL1')), findsOneWidget);
+  });
+
+  testWidgets('a log whose type cannot be read offers delete only', (
+    tester,
+  ) async {
+    logger.myLogs = [log(type: 'Something new')];
+    await open(tester);
+
+    expect(find.textContaining('type cannot be read'), findsOneWidget);
+    expect(find.byKey(const ValueKey('edit-GL1')), findsNothing);
+    expect(find.byKey(const ValueKey('delete-GL1')), findsOneWidget);
+  });
+
+  testWidgets('a busy cache reads the next page of my logs', (tester) async {
+    logger.myLogs = [
+      for (var index = 0; index < 26; index++)
+        log(code: 'GL${index + 1}', text: 'Log $index'),
+    ];
+    await open(tester);
+
+    expect(logger.myLogsCalls, 2);
+    expect(find.byKey(const ValueKey('my-log-GL26')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('my-log-GL26')),
+      200,
+    );
+    expect(find.byKey(const ValueKey('my-log-GL26')), findsOneWidget);
+  });
+
+  testWidgets('a US device reads the date month first and posts noon', (
+    tester,
+  ) async {
+    tester.binding.platformDispatcher.localeTestValue = const Locale(
+      'en',
+      'US',
+    );
+    addTearDown(tester.binding.platformDispatcher.clearLocaleTestValue);
+    logger.myLogs = [log(date: '05/03/2026')];
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+    await tester.pumpAndSettle();
+    expect(find.text('3 May'), findsOneWidget);
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(logger.lastUpdateDraft!.date, DateTime(2026, 5, 3, 12));
+  });
+
+  testWidgets('an empty list says so', (tester) async {
+    logger.myLogs = const [];
+    await open(tester);
+
+    expect(find.textContaining('not logged this cache'), findsOneWidget);
+  });
+
+  testWidgets('editing from the list saves the same log', (tester) async {
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Save changes'), findsOneWidget);
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.lastUpdateCode, 'GL1');
+    expect(logger.lastUpdateDraft!.typeId, 2);
+    expect(changes, 1);
+  });
+
+  Future<void> openFromHost(
+    WidgetTester tester, {
+    required void Function(bool found, bool dnf)? onState,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          FlutterQuillLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('en')],
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => MyLogsScreen(
+                      cache: cache,
+                      details: details,
+                      logger: logger,
+                      onChanged: () => changes++,
+                      onState: onState,
+                      openUrl: (_) async => true,
+                    ),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a failed reload after an edit claims no state', (tester) async {
+    final states = <(bool, bool)>[];
+    await open(tester, onState: (found, dnf) => states.add((found, dnf)));
+
+    await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+    await tester.pumpAndSettle();
+    logger.myLogsError = Exception('no');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(states, isEmpty);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('a successful edit reports the new state', (tester) async {
+    final states = <(bool, bool)>[];
+    await open(tester, onState: (found, dnf) => states.add((found, dnf)));
+
+    await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+    await tester.pumpAndSettle();
+    logger.myLogs = [log(type: 'Write note')];
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(states, [(false, false)]);
+  });
+
+  testWidgets('a delete after a failed reload claims no state', (tester) async {
+    final states = <(bool, bool)>[];
+    await open(tester, onState: (found, dnf) => states.add((found, dnf)));
+
+    await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+    await tester.pumpAndSettle();
+    logger.myLogsError = Exception('no');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(logger.deleteCalls, 1);
+    expect(states, isEmpty);
+  });
+
+  testWidgets('a delete that lands after I leave still updates the card', (
+    tester,
+  ) async {
+    final states = <(bool, bool)>[];
+    logger.myLogs = [log(), log(code: 'GL2', type: 'Write note')];
+    logger.deleteGate = Completer<void>();
+    await openFromHost(
+      tester,
+      onState: (found, dnf) => states.add((found, dnf)),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pump();
+
+    Navigator.of(tester.element(find.byType(MyLogsScreen))).pop();
+    await tester.pumpAndSettle();
+
+    logger.deleteGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(changes, 1);
+    expect(states, [(false, false)]);
+  });
+
+  testWidgets('a 5xx with a site message on a delete is re-read', (
+    tester,
+  ) async {
+    logger.deleteError = const LogPostException(
+      'Internal server error',
+      statusCode: 500,
+    );
+    logger.deleteRemovesOnError = true;
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(changes, 1);
+    expect(find.byKey(const ValueKey('my-log-GL1')), findsNothing);
+    expect(find.text('Internal server error'), findsNothing);
+  });
+
+  testWidgets('a delete that times out after I leave is not reported as done', (
+    tester,
+  ) async {
+    logger.deleteGate = Completer<void>();
+    logger.deleteError = TimeoutException('slow');
+    await openFromHost(tester, onState: (_, _) {});
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pump();
+
+    Navigator.of(tester.element(find.byType(MyLogsScreen))).pop();
+    await tester.pumpAndSettle();
+
+    logger.deleteGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(changes, 0);
+  });
+
+  testWidgets('a failed fetch shows Retry', (tester) async {
+    logger.myLogsError = Exception('no');
+    await open(tester);
+
+    expect(find.text('Retry'), findsOneWidget);
+  });
+}

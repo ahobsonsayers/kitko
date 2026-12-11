@@ -1,0 +1,324 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:geocache/api/cache.dart';
+import 'package:geocache/api/cache_details.dart';
+import 'package:geocache/api/cache_logger.dart';
+import 'package:geocache/api/error_message.dart';
+import 'package:geocache/api/geocaching_client.dart';
+import 'package:geocache/api/log_models.dart';
+import 'package:geocache/log/log_cache_screen.dart';
+import 'package:geocache/log/log_date.dart';
+import 'package:geocache/log/log_edit_target.dart';
+import 'package:geocache/log/log_editor.dart';
+import 'package:geocache/log/my_logs_fetch.dart';
+import 'package:geocache/log/log_type.dart';
+
+/// My own logs on one cache: see them, edit one, or delete one.
+class MyLogsScreen extends StatefulWidget {
+  const MyLogsScreen({
+    super.key,
+    required this.cache,
+    required this.details,
+    required this.logger,
+    this.onChanged,
+    this.onState,
+    this.onSessionExpired,
+    this.openUrl,
+  });
+
+  final Cache cache;
+  final CacheDetails details;
+  final CacheLogger logger;
+
+  /// Called after a delete or an edit landed, so the card can reload.
+  final VoidCallback? onChanged;
+
+  /// Called with my remaining found and DNF state after a change.
+  final void Function(bool found, bool dnf)? onState;
+  final VoidCallback? onSessionExpired;
+  final Future<bool> Function(Uri url)? openUrl;
+
+  @override
+  State<MyLogsScreen> createState() => _MyLogsScreenState();
+}
+
+class _MyLogsScreenState extends State<MyLogsScreen> {
+  final _logs = <CacheLog>[];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<bool> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final logs = await allMyLogs(widget.logger, widget.details);
+      if (!mounted) return false;
+      setState(() {
+        _logs
+          ..clear()
+          ..addAll(logs);
+        _loading = false;
+      });
+      return true;
+    } on Object catch (error) {
+      if (!mounted) return false;
+      setState(() {
+        _loading = false;
+        _error = requestErrorMessage(error);
+      });
+      return false;
+    }
+  }
+
+  Future<void> _edit(CacheLog log) async {
+    final date = _dateOf(log);
+    final type = LogType.fromName(log.type);
+    if (date == null || type == null) return;
+    final result = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (_) => LogCacheScreen(
+          cache: widget.cache,
+          logger: widget.logger,
+          onSessionExpired: widget.onSessionExpired,
+          openUrl: widget.openUrl,
+          details: widget.details,
+          editing: LogEditTarget(
+            code: log.code,
+            typeId: type.id,
+            date: logDateFor(date, DateTime.now()),
+            html: log.text,
+            favorite: log.favorite,
+            imageGuids: log.imageGuids,
+          ),
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    widget.onChanged?.call();
+    final loaded = await _load();
+    if (loaded) _reportState(widget.onState);
+  }
+
+  Future<void> _delete(CacheLog log) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete this log?'),
+        content: Text('${log.type} on ${log.date}'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final onChanged = widget.onChanged;
+    final onState = widget.onState;
+    try {
+      await widget.logger.deleteLog(log.code);
+      _landed(log.code, onChanged, onState);
+    } on LogPostException catch (error) {
+      if (error.statusCode >= 500) {
+        await _resolveDelete(log.code, onChanged, onState);
+      } else {
+        _show(error.message);
+      }
+    } on SessionExpiredException {
+      _show('Your session has expired. Sign in again.');
+    } on Object {
+      await _resolveDelete(log.code, onChanged, onState);
+    }
+  }
+
+  /// The site did not say what happened: my logs decide.
+  Future<void> _resolveDelete(
+    String code,
+    VoidCallback? onChanged,
+    void Function(bool found, bool dnf)? onState,
+  ) async {
+    final gone = await _refetch(code);
+    if (gone) {
+      _landed(code, onChanged, onState);
+    } else {
+      _show(
+        'The site did not say whether that worked. Check the cache before trying again.',
+      );
+    }
+  }
+
+  Future<bool> _refetch(String code) async {
+    try {
+      final logs = await allMyLogs(widget.logger, widget.details);
+      if (mounted) {
+        setState(() {
+          _logs
+            ..clear()
+            ..addAll(logs);
+        });
+      }
+      return !logs.any((log) => log.code == code);
+    } on Object {
+      return false;
+    }
+  }
+
+  /// The row is gone on the site. The card still hears about it when this
+  /// screen is already closed, which is why the callbacks were captured.
+  void _landed(
+    String code,
+    VoidCallback? onChanged,
+    void Function(bool found, bool dnf)? onState,
+  ) {
+    _logs.removeWhere((log) => log.code == code);
+    if (mounted) setState(() {});
+    onChanged?.call();
+    // The list is known stale when an error is up. Claim nothing from it.
+    if (_error == null) _reportState(onState);
+  }
+
+  /// Found wins over a DNF, as the site's own marker does.
+  void _reportState(void Function(bool found, bool dnf)? onState) {
+    final types = [
+      for (final log in _logs) LogType.fromName(log.type)?.id ?? 0,
+    ];
+    final found = types.any((id) => LogType.of(id)?.isFind ?? false);
+    onState?.call(found, !found && types.contains(3));
+  }
+
+  void _show(String message) {
+    if (!mounted) return;
+    setState(() => _error = message);
+  }
+
+  DateTime? _dateOf(CacheLog log) {
+    // The device's locale, not the app's: the app supports only `en`, whose
+    // resolved locale has no country and would always read day first.
+    final country =
+        WidgetsBinding.instance.platformDispatcher.locale.countryCode;
+    return parseLogVisited(log.date, dayFirst: country != 'US');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('My logs')),
+      body: _body(theme),
+    );
+  }
+
+  Widget _body(ThemeData theme) {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.all(16),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Text('Loading your logs…'),
+          ],
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        if (_error != null) ...[
+          Text(
+            _error!,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+          TextButton(
+            onPressed: () => unawaited(_load()),
+            child: const Text('Retry'),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_logs.isEmpty && _error == null)
+          const Text('You have not logged this cache.'),
+        for (final log in _logs) _row(theme, log),
+      ],
+    );
+  }
+
+  Widget _row(ThemeData theme, CacheLog log) {
+    final type = LogType.fromName(log.type);
+    final date = _dateOf(log);
+    return Padding(
+      key: ValueKey('my-log-${log.code}'),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            type?.icon ?? Icons.chat_bubble_outline,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(log.type, style: theme.textTheme.titleSmall),
+                Text(log.date, style: theme.textTheme.bodySmall),
+                if (date == null)
+                  Text(
+                    "This log's date cannot be read, edit it on the site",
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                if (type == null)
+                  Text(
+                    "This log's type cannot be read, edit it on the site",
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                Text(
+                  plainLogText(log.text),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ],
+            ),
+          ),
+          if (date != null && type != null)
+            TextButton(
+              key: ValueKey('edit-${log.code}'),
+              onPressed: () => unawaited(_edit(log)),
+              child: const Text('Edit'),
+            ),
+          TextButton(
+            key: ValueKey('delete-${log.code}'),
+            onPressed: () => unawaited(_delete(log)),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+}
