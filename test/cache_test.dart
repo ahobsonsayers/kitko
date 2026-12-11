@@ -207,4 +207,22 @@ void main() {
 
     expect(identical(changed, logged), isTrue);
   });
+
+  test('a log state change can clear a find', () {
+    const found = Cache(
+      geocode: 'GC1',
+      name: 'x',
+      typeId: 2,
+      typeName: 'T',
+      lat: 1,
+      lon: 2,
+      userFound: true,
+    );
+
+    final cleared = found.withLogState(found: false, dnf: true);
+
+    expect(cleared.userFound, isFalse);
+    expect(cleared.userDidNotFind, isTrue);
+    expect(cleared.geocode, 'GC1');
+  });
 }

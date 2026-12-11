@@ -200,6 +200,17 @@ void main() {
     expect(first.images.first.caption, 'the gate');
   });
 
+  test('a log carries its code, its favourite and its image ids', () {
+    final logs = parseCacheLogs(_fixture('logbook.json'));
+
+    expect(logs.first.code, 'GL1');
+    expect(logs.first.favorite, isTrue);
+    expect(logs.first.imageGuids, ['img-1-0']);
+    expect(logs[1].code, 'GL2');
+    expect(logs[1].favorite, isFalse);
+    expect(logs[3].imageGuids, isEmpty);
+  });
+
   test('a non-success logbook answer is an error', () {
     expect(
       () => parseCacheLogs('{"status":"fail","data":[]}'),

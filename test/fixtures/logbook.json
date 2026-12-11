@@ -9,8 +9,16 @@
       "LogText": "Nice walk<br/>thanks",
       "LatLonString": "",
       "Images": [
-        {"FileName": "a.jpg", "Name": "the gate", "Descr": ""}
-      ]
+        {
+          "FileName": "a.jpg",
+          "Name": "the gate",
+          "Descr": "",
+          "ImageGuid": "img-1-0",
+          "ImageID": 0
+        }
+      ],
+      "AccountGuid": "acc-1",
+      "FavoritePointUsed": true
     },
     {
       "LogID": 2,
@@ -19,7 +27,9 @@
       "Visited": "04/03/2026",
       "LogText": "Quick find.",
       "LatLonString": "N 51 27.100 W 002 35.200",
-      "Images": []
+      "Images": [],
+      "AccountGuid": "acc-2",
+      "FavoritePointUsed": false
     },
     {
       "LogID": 3,
@@ -28,14 +38,18 @@
       "Visited": "03/03/2026",
       "LogText": "Looked for ten minutes.",
       "LatLonString": "",
-      "Images": []
+      "Images": [],
+      "AccountGuid": "acc-3",
+      "FavoritePointUsed": false
     },
     {
       "LogID": 4,
       "LogType": "Write note",
       "UserName": "Owner1",
       "Visited": "02/03/2026",
-      "LogText": "New logbook placed."
+      "LogText": "New logbook placed.",
+      "AccountGuid": "acc-4",
+      "FavoritePointUsed": false
     },
     {
       "LogID": 5,
@@ -43,7 +57,9 @@
       "UserName": "Finder4",
       "Visited": "01/03/2026",
       "LogText": "TFTC",
-      "Images": []
+      "Images": [],
+      "AccountGuid": "acc-5",
+      "FavoritePointUsed": false
     },
     {
       "LogID": 6,
@@ -52,8 +68,16 @@
       "Visited": "28/02/2026",
       "LogText": "Muddy but fun.",
       "Images": [
-        {"FileName": "b.jpg", "Name": "the mud", "Descr": ""}
-      ]
+        {
+          "FileName": "b.jpg",
+          "Name": "the mud",
+          "Descr": "",
+          "ImageGuid": "img-6-0",
+          "ImageID": 0
+        }
+      ],
+      "AccountGuid": "acc-6",
+      "FavoritePointUsed": false
     },
     {
       "LogID": 7,
@@ -61,7 +85,9 @@
       "UserName": "Finder6",
       "Visited": "27/02/2026",
       "LogText": "Thanks!",
-      "Images": []
+      "Images": [],
+      "AccountGuid": "acc-7",
+      "FavoritePointUsed": false
     },
     {
       "LogID": 8,
@@ -69,7 +95,9 @@
       "UserName": "Finder7",
       "Visited": "26/02/2026",
       "LogText": "A lovely spot.",
-      "Images": []
+      "Images": [],
+      "AccountGuid": "acc-8",
+      "FavoritePointUsed": false
     },
     {
       "LogID": 9,
@@ -77,7 +105,9 @@
       "UserName": "Finder8",
       "Visited": "25/02/2026",
       "LogText": "Too many muggles.",
-      "Images": []
+      "Images": [],
+      "AccountGuid": "acc-9",
+      "FavoritePointUsed": false
     },
     {
       "LogID": 10,
@@ -85,7 +115,9 @@
       "UserName": "Finder9",
       "Visited": "24/02/2026",
       "LogText": "First to find after the storm.",
-      "Images": []
+      "Images": [],
+      "AccountGuid": "acc-10",
+      "FavoritePointUsed": false
     }
   ]
 }

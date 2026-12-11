@@ -39,6 +39,7 @@ class LogDraft {
     required this.html,
     this.favorite = false,
     this.trackables = const [],
+    this.imageGuids = const [],
   });
 
   final String geocode;
@@ -47,6 +48,9 @@ class LogDraft {
   final String html;
   final bool favorite;
   final List<TrackableAction> trackables;
+
+  /// The photos already on the log, kept by an edit. Empty when creating.
+  final List<String> imageGuids;
 }
 
 /// The site answered with a sentence a person can read.

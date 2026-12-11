@@ -101,6 +101,9 @@ class CacheLog {
     required this.date,
     required this.text,
     this.images = const [],
+    this.code = '',
+    this.favorite = false,
+    this.imageGuids = const [],
   });
 
   /// The site's log type name, e.g. "Found it".
@@ -113,6 +116,15 @@ class CacheLog {
   /// The site's log text, which may carry HTML.
   final String text;
   final List<CacheImage> images;
+
+  /// The site's own code for this log, e.g. "GL1", used to edit or delete it.
+  final String code;
+
+  /// Whether the log spent a favourite point.
+  final bool favorite;
+
+  /// The ids of the photos already attached, used to keep them on an edit.
+  final List<String> imageGuids;
 }
 
 class CacheDetailsException implements Exception {

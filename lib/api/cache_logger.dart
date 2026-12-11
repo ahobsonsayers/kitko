@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'cache_details.dart';
 import 'log_models.dart';
 import 'user_profile.dart';
 
@@ -19,6 +20,15 @@ abstract interface class CacheLogger {
 
   /// Creates the log and returns its reference code, used by photo uploads.
   Future<String> createLog(LogDraft draft);
+
+  /// My own logs on [details]'s cache, newest first, 25 per page.
+  Future<List<CacheLog>> fetchMyLogs(CacheDetails details, {int logPage = 1});
+
+  /// Rewrites my log [code] with [draft]'s type, date, text and favourite.
+  Future<void> updateLog(String code, LogDraft draft);
+
+  /// Deletes my log [code] with the site's own reason text.
+  Future<void> deleteLog(String code);
 
   /// Uploads one JPEG. Returns the image guid.
   Future<String> uploadLogPhoto(String logReferenceCode, Uint8List bytes);

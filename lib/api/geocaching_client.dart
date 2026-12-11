@@ -352,13 +352,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           .get(Uri.parse(_labLogsUrl), headers: headers)
           .timeout(timeout);
       var document = _labDocument(response);
-      if (_isLabSignIn(document)) {
+      if (_isSignInPage(document)) {
         response = await _client
             .get(Uri.parse(_labLoginUrl), headers: headers)
             .timeout(timeout);
         document = _labDocument(response);
       }
-      if (response.statusCode != 200 || _isLabSignIn(document)) {
+      if (response.statusCode != 200 || _isSignInPage(document)) {
         return const {};
       }
       return _parseLabDates(document);
@@ -371,9 +371,15 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   Document _labDocument(http.Response response) =>
       html_parser.parse(utf8.decode(response.bodyBytes, allowMalformed: true));
 
-  bool _isLabSignIn(Document document) =>
+  bool _isSignInPage(Document document) =>
       document.querySelector('input[name=UsernameOrEmail]') != null ||
+      document.querySelector('#UsernameOrEmail') != null ||
       document.querySelector('form[action*=signin]') != null;
+
+  /// A 200 whose body is the site's sign-in page: the session is dead, not
+  /// unreadable. The site answers a cookie-less call with the page, not a 401.
+  bool _isSignInBody(String body) =>
+      body.trimLeft().startsWith('<') && _isSignInPage(html_parser.parse(body));
 
   Map<String, String> _parseLabDates(Document document) {
     final dates = <String, String>{};
@@ -699,11 +705,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         )
         .timeout(_timeout);
     _checkStatus(response);
-    final info = parseLogFormInfo(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-    );
-    if (info == null) throw SearchFailedException(-1);
-    return info;
+    final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+    if (_isSignInPage(html_parser.parse(html))) throw SessionExpiredException();
+    // A browser page can change shape. The write does not need it: a normal
+    // cache offers these four types.
+    return parseLogFormInfo(html) ?? const LogFormInfo(logTypes: [2, 3, 4, 45]);
   }
 
   @override
@@ -748,31 +754,127 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   @override
   Future<String> createLog(LogDraft draft) async {
-    var csrf = await _csrfToken(refresh: true);
-    var response = await _postLog(draft, csrf);
-    if (response.statusCode == 403) {
-      csrf = await _csrfToken(refresh: true);
-      response = await _postLog(draft, csrf);
-    }
+    final response = await _writeWithFreshCsrf((csrf) => _postLog(draft, csrf));
+    if (response.statusCode != 200) _throwWriteFailure(response);
+    if (_isSignInBody(response.body)) throw SessionExpiredException();
     final body = _decodeJsonOrNull(response.body);
-    if (response.statusCode == 200) {
-      final reference = _logReference(body);
-      if (reference != null) return reference;
-      final message = _trpcMessage(body);
-      if (message != null) {
-        throw LogPostException(message, statusCode: response.statusCode);
-      }
-      throw SearchFailedException(-1);
-    }
-    if (_authFailed(response.statusCode)) throw SessionExpiredException();
-    if (response.statusCode == 429) {
-      throw RateLimitedException(_retryAfter(response));
-    }
+    final reference = _logReference(body);
+    if (reference != null) return reference;
     final message = _trpcMessage(body);
     if (message != null) {
       throw LogPostException(message, statusCode: response.statusCode);
     }
+    throw SearchFailedException(-1);
+  }
+
+  /// One CSRF refresh and resend, as the site's stale-token answer needs.
+  Future<http.Response> _writeWithFreshCsrf(
+    Future<http.Response> Function(String csrf) send,
+  ) async {
+    final response = await send(await _csrfToken(refresh: true));
+    if (response.statusCode != 403) return response;
+    return send(await _csrfToken(refresh: true));
+  }
+
+  /// A 200 is done, a 200 sign-in page is a dead session, anything else fails.
+  void _checkWrite(http.Response response) {
+    if (response.statusCode != 200) _throwWriteFailure(response);
+    if (_isSignInBody(response.body)) throw SessionExpiredException();
+  }
+
+  Never _throwWriteFailure(http.Response response) {
+    if (_authFailed(response.statusCode)) throw SessionExpiredException();
+    if (response.statusCode == 429) {
+      throw RateLimitedException(_retryAfter(response));
+    }
+    final message = _trpcMessage(_decodeJsonOrNull(response.body));
+    if (message != null) {
+      throw LogPostException(message, statusCode: response.statusCode);
+    }
     throw SearchFailedException(response.statusCode);
+  }
+
+  @override
+  Future<List<CacheLog>> fetchMyLogs(
+    CacheDetails details, {
+    int logPage = 1,
+  }) async {
+    final token = details.userToken;
+    if (token == null || token.isEmpty) {
+      throw CacheDetailsException(
+        'Could not read the logs of ${details.geocode}',
+      );
+    }
+    final response = await _client
+        .get(
+          Uri.parse('$_base/seek/geocache.logbook').replace(
+            queryParameters: {
+              'tkn': token,
+              'idx': '$logPage',
+              'num': '25',
+              'decrypt': 'false',
+              'sp': 'true',
+            },
+          ),
+          headers: await _headers(),
+        )
+        .timeout(_timeout);
+    _checkStatus(response);
+    return parseCacheLogs(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    );
+  }
+
+  @override
+  Future<void> updateLog(String code, LogDraft draft) async {
+    final response = await _writeWithFreshCsrf(
+      (csrf) => _updateLog(code, draft, csrf),
+    );
+    _checkWrite(response);
+  }
+
+  Future<http.Response> _updateLog(String code, LogDraft draft, String csrf) {
+    final body = {
+      '0': {
+        'referenceCode': code,
+        'body': {
+          'images': draft.imageGuids,
+          'logDate': _logDate(draft.date),
+          'logText': draft.html,
+          'logType': draft.typeId,
+          'trackables': <Object>[],
+          'geocacheReferenceCode': '',
+          'usedFavoritePoint': draft.favorite,
+        },
+      },
+    };
+    return _postJson(
+      Uri.parse('$_base/api/live/v1/trpc/web.logs.updateGeocacheLog?batch=1'),
+      body,
+      csrf,
+    );
+  }
+
+  @override
+  Future<void> deleteLog(String code) async {
+    final response = await _writeWithFreshCsrf(
+      (csrf) => _deleteLog(code, csrf),
+    );
+    _checkWrite(response);
+  }
+
+  Future<http.Response> _deleteLog(String code, String csrf) {
+    final body = {
+      '0': {
+        'referenceCode': code,
+        'reasonText': 'Log was deleted using geocache',
+      },
+    };
+    return _postJson(
+      Uri.parse('$_base/api/live/v1/trpc/web.logs.deleteGeocacheLog?batch=1'),
+      body,
+      csrf,
+    );
   }
 
   Future<http.Response> _postLog(LogDraft draft, String csrf) {
@@ -829,6 +931,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         .get(Uri.parse('$_base/api/auth/csrf'), headers: await _writeHeaders())
         .timeout(_timeout);
     _checkStatus(response);
+    if (_isSignInBody(response.body)) throw SessionExpiredException();
     final decoded = _decodeJsonOrNull(response.body);
     final token = decoded is Map ? decoded['csrfToken'] : null;
     if (token is! String || token.isEmpty) throw SearchFailedException(-1);

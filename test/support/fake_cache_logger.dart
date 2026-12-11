@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/cache_logger.dart';
 import 'package:geocache/api/log_models.dart';
 import 'package:geocache/api/user_profile.dart';
@@ -25,6 +26,17 @@ class FakeCacheLogger implements CacheLogger {
   Object? inventoryError;
 
   Object? createError;
+  Object? updateError;
+  Object? deleteError;
+  Object? myLogsError;
+
+  /// Models the site deleting the log even when the answer never arrives.
+  bool deleteRemovesOnError = false;
+
+  /// Holds a delete open so a test can leave the screen mid-flight.
+  Completer<void>? deleteGate;
+
+  List<CacheLog> myLogs = const [];
   String createdReference = 'GL123';
   String uploadedGuid = 'g1';
   Object? uploadError;
@@ -37,6 +49,12 @@ class FakeCacheLogger implements CacheLogger {
   int favoriteCalls = 0;
   int inventoryCalls = 0;
   int createCalls = 0;
+  int myLogsCalls = 0;
+  int updateCalls = 0;
+  int deleteCalls = 0;
+  String? lastUpdateCode;
+  LogDraft? lastUpdateDraft;
+  String? lastDeletedCode;
   int uploadCalls = 0;
   int describeCalls = 0;
 
@@ -86,6 +104,40 @@ class FakeCacheLogger implements CacheLogger {
     final error = createError;
     if (error != null) throw error;
     return createdReference;
+  }
+
+  @override
+  Future<List<CacheLog>> fetchMyLogs(
+    CacheDetails details, {
+    int logPage = 1,
+  }) async {
+    myLogsCalls++;
+    final error = myLogsError;
+    if (error != null) throw error;
+    return myLogs.skip((logPage - 1) * 25).take(25).toList();
+  }
+
+  @override
+  Future<void> updateLog(String code, LogDraft draft) async {
+    updateCalls++;
+    lastUpdateCode = code;
+    lastUpdateDraft = draft;
+    final error = updateError;
+    if (error != null) throw error;
+  }
+
+  @override
+  Future<void> deleteLog(String code) async {
+    deleteCalls++;
+    lastDeletedCode = code;
+    if (deleteRemovesOnError) {
+      myLogs = myLogs.where((log) => log.code != code).toList();
+    }
+    final gate = deleteGate;
+    if (gate != null) await gate.future;
+    final error = deleteError;
+    if (error != null) throw error;
+    myLogs = myLogs.where((log) => log.code != code).toList();
   }
 
   @override

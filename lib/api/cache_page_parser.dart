@@ -4,6 +4,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
 import 'cache_details.dart';
+import 'log_code.dart';
 import 'coordinate_parser.dart';
 
 const _base = 'https://www.geocaching.com';
@@ -327,10 +328,13 @@ List<CacheLog> parseCacheLogs(String body) {
       continue;
     }
     final images = <CacheImage>[];
+    final imageGuids = <String>[];
     final rawImages = entry['Images'];
     if (rawImages is List) {
       for (final image in rawImages) {
         if (image is! Map<String, dynamic>) continue;
+        final guid = image['ImageGuid'];
+        if (guid is String && guid.isNotEmpty) imageGuids.add(guid);
         final file = image['FileName'];
         if (file is! String || file.isEmpty) continue;
         final caption = image['Name'];
@@ -344,6 +348,7 @@ List<CacheLog> parseCacheLogs(String body) {
     }
     final author = entry['UserName'];
     final text = entry['LogText'];
+    final rawId = entry['LogID'];
     logs.add(
       CacheLog(
         type: type,
@@ -351,6 +356,9 @@ List<CacheLog> parseCacheLogs(String body) {
         date: visited,
         text: text is String ? text : '',
         images: images,
+        code: rawId is num ? logCodeFor(rawId.toInt()) : '',
+        favorite: entry['FavoritePointUsed'] == true,
+        imageGuids: imageGuids,
       ),
     );
   }

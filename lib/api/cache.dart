@@ -90,6 +90,12 @@ class Cache {
     hasCoordinates: hasCoordinates,
   );
 
+  /// The cache with the state of my own logs, after an edit or a delete.
+  ///
+  /// Set from my whole log list, so it can clear a find that no longer exists.
+  Cache withLogState({required bool found, required bool dnf}) =>
+      copyWith(userFound: found, userDidNotFind: dnf);
+
   /// The cache after the user posted a log of [logTypeId].
   ///
   /// Finds win over a DNF, matching the site's own marker: Found it, Attended

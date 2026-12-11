@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geocache/api/cache_details.dart';
 import 'package:geocache/api/error_message.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/api/log_models.dart';
@@ -16,6 +17,7 @@ import 'support/mock_client.dart';
 
 void main() {
   final logPage = File('test/fixtures/log_page.html').readAsStringSync();
+  final logbookJson = File('test/fixtures/logbook.json').readAsStringSync();
   late List<Request> requests;
   late SessionStore session;
 
@@ -50,14 +52,29 @@ void main() {
     expect(page.headers['Authorization'], 'Bearer at-1');
   });
 
-  test('a page without the key is a failure', () async {
+  test('a page we cannot read falls back to the local types', () async {
     final client = clientWith(
       (_) async => Response('<html>sign in</html>', 200),
     );
 
+    final info = await client.loadLogForm('GC12345');
+
+    expect(info.logTypes, [2, 3, 4, 45]);
+    expect(info.trackables, isEmpty);
+  });
+
+  test('a sign-in page means the session is gone', () async {
+    final client = clientWith(
+      (_) async => Response(
+        '<html><form action="/account/signin">'
+        '<input name="UsernameOrEmail"></form></html>',
+        200,
+      ),
+    );
+
     expect(
       client.loadLogForm('GC12345'),
-      throwsA(isA<SearchFailedException>()),
+      throwsA(isA<SessionExpiredException>()),
     );
   });
 
@@ -93,6 +110,7 @@ void main() {
   LogDraft draft({
     bool favorite = false,
     List<TrackableAction> trackables = const [],
+    List<String> imageGuids = const [],
   }) => LogDraft(
     geocode: 'GC12345',
     typeId: 2,
@@ -100,6 +118,7 @@ void main() {
     html: '<p>TFTC</p>',
     favorite: favorite,
     trackables: trackables,
+    imageGuids: imageGuids,
   );
 
   GeocachingClient writeClient({
@@ -171,6 +190,49 @@ void main() {
       {'trackableCode': 'TB123', 'trackableLogTypeId': 75},
       {'trackableCode': 'TB456', 'trackableLogTypeId': 14},
     ]);
+  });
+
+  test('a sign-in page from the CSRF call is a dead session', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response(
+          '<html><form action="/account/signin"></form></html>',
+          200,
+        );
+      }
+      return Response('', 200);
+    });
+
+    await expectLater(
+      client.createLog(draft()),
+      throwsA(isA<SessionExpiredException>()),
+    );
+  });
+
+  test('an id-only sign-in page is a dead session too', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('<html><input id="UsernameOrEmail"></html>', 200);
+      }
+      return Response('', 200);
+    });
+
+    await expectLater(
+      client.createLog(draft()),
+      throwsA(isA<SessionExpiredException>()),
+    );
+  });
+
+  test('a sign-in page instead of a log reply is a dead session', () async {
+    final client = writeClient(
+      create: (_) async =>
+          Response('<html><form action="/account/signin"></form></html>', 200),
+    );
+
+    await expectLater(
+      client.createLog(draft()),
+      throwsA(isA<SessionExpiredException>()),
+    );
   });
 
   test('a 403 refreshes the CSRF once and retries', () async {
@@ -383,6 +445,182 @@ void main() {
     );
     expect(puts, 2);
     expect(csrfCalls, 2);
+  });
+
+  test('my logs ask for the own-log filter', () async {
+    const details = CacheDetails(geocode: 'GC1', userToken: 'tkn-1');
+    final client = clientWith((_) async => Response(logbookJson, 200));
+
+    final logs = await client.fetchMyLogs(details, logPage: 2);
+
+    expect(logs, hasLength(10));
+    final call = requests.singleWhere(
+      (r) => r.url.path == '/seek/geocache.logbook',
+    );
+    expect(call.url.queryParameters['sp'], 'true');
+    expect(call.url.queryParameters['idx'], '2');
+    expect(call.url.queryParameters['num'], '25');
+    expect(call.url.queryParameters['tkn'], 'tkn-1');
+  });
+
+  test('an update posts the log code, the images and the favourite', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path.contains('updateGeocacheLog')) {
+        return Response('', 200);
+      }
+      return Response('', 404);
+    });
+
+    await client.updateLog(
+      'GL1',
+      draft(favorite: true, imageGuids: const ['img-1-0']),
+    );
+
+    final call = requests.singleWhere(
+      (r) => r.url.path.contains('updateGeocacheLog'),
+    );
+    final entry =
+        (jsonDecode(call.body) as Map<String, dynamic>)['0']
+            as Map<String, dynamic>;
+    expect(entry['referenceCode'], 'GL1');
+    final body = entry['body'] as Map<String, dynamic>;
+    expect(body['images'], ['img-1-0']);
+    expect(body['usedFavoritePoint'], isTrue);
+    expect(body['trackables'], isEmpty);
+  });
+
+  test('an update without a favourite sends false, not nothing', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path.contains('updateGeocacheLog')) {
+        return Response('', 200);
+      }
+      return Response('', 404);
+    });
+
+    await client.updateLog('GL1', draft());
+
+    final call = requests.singleWhere(
+      (r) => r.url.path.contains('updateGeocacheLog'),
+    );
+    final body =
+        ((jsonDecode(call.body) as Map<String, dynamic>)['0']
+                as Map<String, dynamic>)['body']
+            as Map<String, dynamic>;
+    expect(body['usedFavoritePoint'], isFalse);
+  });
+
+  test('a delete posts the code and a reason', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path.contains('deleteGeocacheLog')) {
+        return Response('', 200);
+      }
+      return Response('', 404);
+    });
+
+    await client.deleteLog('GL1');
+
+    final call = requests.singleWhere(
+      (r) => r.url.path.contains('deleteGeocacheLog'),
+    );
+    final entry =
+        (jsonDecode(call.body) as Map<String, dynamic>)['0']
+            as Map<String, dynamic>;
+    expect(entry['referenceCode'], 'GL1');
+    expect(entry['reasonText'], isNotEmpty);
+  });
+
+  test('a 403 on a delete refreshes the CSRF once and retries', () async {
+    var deletes = 0;
+    var csrfCalls = 0;
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        csrfCalls++;
+        return Response('{"csrfToken":"csrf-$csrfCalls"}', 200);
+      }
+      if (request.url.path.contains('deleteGeocacheLog')) {
+        deletes++;
+        if (deletes == 1) return Response('', 403);
+        return Response('', 200);
+      }
+      return Response('', 404);
+    });
+
+    await client.deleteLog('GL1');
+
+    expect(deletes, 2);
+    expect(csrfCalls, 2);
+  });
+
+  test('a second 403 on an update is a session expiry', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path.contains('updateGeocacheLog')) {
+        return Response('', 403);
+      }
+      return Response('', 404);
+    });
+
+    await expectLater(
+      client.updateLog('GL1', draft()),
+      throwsA(isA<SessionExpiredException>()),
+    );
+  });
+
+  test('a sign-in page instead of a delete answer is a dead session', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path.contains('deleteGeocacheLog')) {
+        return Response(
+          '<html><form action="/account/signin"></form></html>',
+          200,
+        );
+      }
+      return Response('', 404);
+    });
+
+    await expectLater(
+      client.deleteLog('GL1'),
+      throwsA(isA<SessionExpiredException>()),
+    );
+  });
+
+  test('a delete refusal keeps the site message', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path.contains('deleteGeocacheLog')) {
+        return Response(
+          '[{"error":{"json":{"message":"This log cannot be deleted."}}}]',
+          400,
+        );
+      }
+      return Response('', 404);
+    });
+
+    await expectLater(
+      client.deleteLog('GL1'),
+      throwsA(
+        isA<LogPostException>().having(
+          (error) => error.message,
+          'message',
+          'This log cannot be deleted.',
+        ),
+      ),
+    );
   });
 
   test('requestErrorMessage returns the site message', () {
