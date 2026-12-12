@@ -214,18 +214,15 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   ///
   /// [lat],[lon] are the centre of the viewport and [box] its bounds: a map
   /// search answers with the caches inside that rectangle only, which keeps
-  /// both the response and the number of pins on the map small.
-  Future<List<Cache>> searchViewport({
+  /// both the response and the number of pins on the map small. The answer is
+  /// the nearest [take] caches, so [SearchPage.total] tells whether caches
+  /// inside the box were left out.
+  Future<SearchPage> searchViewport({
     required double lat,
     required double lon,
     required SearchBox box,
     int take = 500,
-  }) async {
-    final page = await _searchPage(
-      _searchUri(lat: lat, lon: lon, box: box, take: take),
-    );
-    return page.caches;
-  }
+  }) => _searchPage(_searchUri(lat: lat, lon: lon, box: box, take: take));
 
   /// The caches this user found, newest first.
   ///

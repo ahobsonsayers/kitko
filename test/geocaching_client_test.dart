@@ -72,7 +72,7 @@ void main() {
     () async {
       final client = await clientWith();
 
-      final caches = await client.searchViewport(
+      final page = await client.searchViewport(
         lat: 51.45,
         lon: -2.59,
         box: box,
@@ -100,8 +100,8 @@ void main() {
       });
       expect(searchReq.headers['Authorization'], 'Bearer at-1');
 
-      expect(caches.length, 3);
-      expect(caches.first.geocode, 'GC9XKQ1');
+      expect(page.caches.length, 3);
+      expect(page.caches.first.geocode, 'GC9XKQ1');
     },
   );
 
@@ -183,13 +183,13 @@ void main() {
     () async {
       final client = await clientWithStale();
 
-      final caches = await client.searchViewport(
+      final page = await client.searchViewport(
         lat: 51.45,
         lon: -2.59,
         box: box,
       );
 
-      expect(caches.length, 3);
+      expect(page.caches.length, 3);
       expect(tokenCalls, 2);
     },
   );
@@ -245,12 +245,8 @@ void main() {
         ],
       }),
     );
-    final caches = await client.searchViewport(
-      lat: 51.45,
-      lon: -2.59,
-      box: box,
-    );
-    expect(caches.map((c) => c.geocode), ['GCFULL']);
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.caches.map((c) => c.geocode), ['GCFULL']);
   });
 
   test('a non-map postedCoordinates is skipped, not a crash', () async {
@@ -266,12 +262,8 @@ void main() {
         ],
       }),
     );
-    final caches = await client.searchViewport(
-      lat: 51.45,
-      lon: -2.59,
-      box: box,
-    );
-    expect(caches.map((c) => c.geocode), ['GCOK2']);
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.caches.map((c) => c.geocode), ['GCOK2']);
   });
 
   test('a non-finite coordinate is skipped, not a pin at infinity', () async {
@@ -283,12 +275,8 @@ void main() {
           '{"code": "GCOK3", '
           '"postedCoordinates": {"latitude": 51.5, "longitude": -2.6}}]}',
     );
-    final caches = await client.searchViewport(
-      lat: 51.45,
-      lon: -2.59,
-      box: box,
-    );
-    expect(caches.map((c) => c.geocode), ['GCOK3']);
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.caches.map((c) => c.geocode), ['GCOK3']);
   });
 
   test(
@@ -300,13 +288,13 @@ void main() {
             '{"code": "GCINF", "geocacheType": 1e999, '
             '"postedCoordinates": {"latitude": 51.5, "longitude": -2.6}}]}',
       );
-      final caches = await client.searchViewport(
+      final page = await client.searchViewport(
         lat: 51.45,
         lon: -2.59,
         box: box,
       );
-      expect(caches.single.geocode, 'GCINF');
-      expect(caches.single.typeName, 'Cache');
+      expect(page.caches.single.geocode, 'GCINF');
+      expect(page.caches.single.typeName, 'Cache');
     },
   );
 
@@ -314,12 +302,8 @@ void main() {
     final client = await clientWith(
       body: jsonEncode({'total': 1, 'results': 'garbage'}),
     );
-    final caches = await client.searchViewport(
-      lat: 51.45,
-      lon: -2.59,
-      box: box,
-    );
-    expect(caches, isEmpty);
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.caches, isEmpty);
   });
 
   test('retry that fails again 401s into SessionExpiredException', () async {
@@ -347,24 +331,16 @@ void main() {
 
   test('non-map response bodies return an empty list, not a crash', () async {
     final client = await clientWith(body: '["garbage"]');
-    final caches = await client.searchViewport(
-      lat: 51.45,
-      lon: -2.59,
-      box: box,
-    );
-    expect(caches, isEmpty);
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.caches, isEmpty);
   });
 
   test('non-map result elements are skipped', () async {
     final client = await clientWith(
       body: '{"total": 2, "results": ["garbage", 42]}',
     );
-    final caches = await client.searchViewport(
-      lat: 51.45,
-      lon: -2.59,
-      box: box,
-    );
-    expect(caches, isEmpty);
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.caches, isEmpty);
   });
 
   test('malformed results are skipped, valid ones kept', () async {
@@ -386,12 +362,8 @@ void main() {
         ],
       }),
     );
-    final caches = await client.searchViewport(
-      lat: 51.45,
-      lon: -2.59,
-      box: box,
-    );
-    expect(caches.map((c) => c.geocode), ['GCOK1']);
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.caches.map((c) => c.geocode), ['GCOK1']);
   });
 
   /// A client whose probe talks to [handler] instead of the live site.

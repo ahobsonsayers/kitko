@@ -550,12 +550,13 @@ class _MapScreenState extends State<MapScreen>
       _searchError = null;
     });
     try {
-      final caches = await widget.client.searchViewport(
+      final answer = await widget.client.searchViewport(
         lat: origin.latitude,
         lon: origin.longitude,
         box: box,
       );
       if (!mounted) return;
+      final caches = answer.caches;
       _cache.store(box, caches, DateTime.now());
       final visible = _visibleBox(_mapController.camera);
       setState(() {
