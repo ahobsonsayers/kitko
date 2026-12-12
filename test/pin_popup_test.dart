@@ -259,6 +259,13 @@ void main() {
     return copied;
   }
 
+  /// The glyph a copy button shows: the tick after a copy, the copy icon once
+  /// it clears.
+  Finder actionIcon(String id, IconData icon) => find.descendant(
+    of: find.byKey(ValueKey('copy-$id')),
+    matching: find.byIcon(icon),
+  );
+
   /// Pumps the card with an openUrl that records every link it is given.
   Future<List<Uri>> pumpCardOpening(
     WidgetTester tester, {
@@ -576,55 +583,74 @@ void main() {
     expect(find.text(_cache.typeDescription), findsOneWidget);
   });
 
-  testWidgets('the action icon sits beside the value it acts on', (
+  testWidgets('the copy button sits beside the value it copies', (
     tester,
   ) async {
     await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
     await expand(tester);
 
-    final value = tester.getRect(find.text('GC9XKQ1'));
-    final button = tester.getRect(
-      find.descendant(
-        of: find.byKey(const ValueKey('code-row')),
-        matching: find.byType(IconButton),
-      ),
-    );
+    final chip = tester.getRect(find.byKey(const ValueKey('open-code')));
+    final copy = tester.getRect(find.byKey(const ValueKey('copy-code')));
 
-    expect(button.left - value.right, lessThanOrEqualTo(8));
+    expect(copy.left - chip.right, lessThanOrEqualTo(8));
     expect(
-      button.left,
+      copy.left,
       lessThan(tester.getRect(find.byType(CustomScrollView)).center.dx),
     );
   });
 
-  testWidgets('the code row opens the cache page', (tester) async {
-    final urls = await pumpCardOpening(tester);
-    await expand(tester);
+  testWidgets('a value pill opens its destination', (tester) async {
+    const cases = [
+      ('open-code', 'https://www.geocaching.com/geocache/GC9XKQ1'),
+      (
+        'open-coordinates',
+        'geo:51.45451,-2.58791?q=51.45451,-2.58791(Riverside%20Walk)',
+      ),
+    ];
+    for (final (key, url) in cases) {
+      final urls = await pumpCardOpening(tester);
+      await expand(tester);
 
-    await tapVisible(tester, find.byKey(const ValueKey('code-row')));
+      await tapVisible(tester, find.byKey(ValueKey(key)));
 
-    expect(
-      urls.single.toString(),
-      'https://www.geocaching.com/geocache/GC9XKQ1',
-    );
+      expect(urls.single.toString(), url, reason: key);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
-  testWidgets('the coordinates row opens a map app', (tester) async {
-    final urls = await pumpCardOpening(tester);
-    await expand(tester);
+  testWidgets('a copy button copies its own value', (tester) async {
+    const cases = [
+      ('code', 'GC9XKQ1', 'Code copied'),
+      ('coordinates', '51.45451, -2.58791', 'Coordinates copied'),
+    ];
+    for (final (id, value, message) in cases) {
+      final copied = captureClipboard(tester);
+      final urls = await pumpCardOpening(tester);
+      await expand(tester);
 
-    await tapVisible(tester, find.byKey(const ValueKey('coordinates-row')));
+      await tapVisible(tester, find.byKey(ValueKey('copy-$id')));
 
-    expect(
-      urls.single.toString(),
-      'geo:51.45451,-2.58791?q=51.45451,-2.58791(Riverside%20Walk)',
-    );
+      expect(copied.single, value, reason: id);
+      expect(find.text(message), findsOneWidget, reason: id);
+      expect(actionIcon(id, Icons.check), findsOneWidget, reason: id);
+      expect(urls, isEmpty, reason: id);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
-  testWidgets('the code row copies the geocode without opening', (
-    tester,
-  ) async {
-    final copied = captureClipboard(tester);
+  testWidgets('the copy tick goes away again', (tester) async {
+    captureClipboard(tester);
+    await pumpCardOpening(tester);
+    await expand(tester);
+
+    await tapVisible(tester, find.byKey(const ValueKey('copy-code')));
+    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pumpAndSettle();
+
+    expect(actionIcon('code', Icons.copy), findsOneWidget);
+  });
+
+  testWidgets('the row itself is not a tap target', (tester) async {
     final urls = await pumpCardOpening(tester);
     await expand(tester);
 
@@ -632,30 +658,25 @@ void main() {
       tester,
       find.descendant(
         of: find.byKey(const ValueKey('code-row')),
-        matching: find.byType(IconButton),
+        matching: find.text('Code'),
       ),
     );
 
-    expect(copied.single, 'GC9XKQ1');
-    expect(find.text('Code copied'), findsOneWidget);
     expect(urls, isEmpty);
   });
 
-  testWidgets('the coordinates row copies from its button', (tester) async {
-    final copied = captureClipboard(tester);
+  testWidgets('a waypoint name is not a tap target', (tester) async {
     final urls = await pumpCardOpening(tester);
     await expand(tester);
 
     await tapVisible(
       tester,
       find.descendant(
-        of: find.byKey(const ValueKey('coordinates-row')),
-        matching: find.byType(IconButton),
+        of: find.byKey(const ValueKey('waypoint-0-Parking')),
+        matching: find.text('Parking'),
       ),
     );
 
-    expect(copied.single, '51.45451, -2.58791');
-    expect(find.text('Coordinates copied'), findsOneWidget);
     expect(urls, isEmpty);
   });
 
@@ -663,7 +684,7 @@ void main() {
     await pumpCardOpening(tester, opens: false);
     await expand(tester);
 
-    await tapVisible(tester, find.byKey(const ValueKey('coordinates-row')));
+    await tapVisible(tester, find.byKey(const ValueKey('open-coordinates')));
 
     expect(find.text('No map app found'), findsOneWidget);
   });
@@ -681,21 +702,15 @@ void main() {
     expect(code.height, lessThanOrEqualTo(80));
   });
 
-  testWidgets('the rows and waypoints say where a tap goes', (tester) async {
-    final handle = tester.ensureSemantics();
+  testWidgets('the rows name where they go', (tester) async {
     await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
     await expand(tester);
 
-    String hintOf(Key key) =>
-        tester.getSemantics(find.byKey(key)).getSemanticsData().hint;
-
-    expect(
-      hintOf(const ValueKey('code-row')),
-      'Opens the cache on geocaching.com',
-    );
-    expect(hintOf(const ValueKey('coordinates-row')), 'Opens in a map app');
-    expect(hintOf(const ValueKey('waypoint-0-Parking')), 'Opens in a map app');
-    handle.dispose();
+    expect(find.byTooltip('Open on geocaching.com'), findsOneWidget);
+    expect(find.byTooltip('Copy code'), findsOneWidget);
+    expect(find.byTooltip('Open in a map app'), findsWidgets);
+    expect(find.byTooltip('Copy coordinates'), findsOneWidget);
+    expect(find.byTooltip('Copy waypoint coordinates'), findsOneWidget);
   });
 
   testWidgets('the rows hold at double text scale', (tester) async {
@@ -710,6 +725,10 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('code-row')), findsOneWidget);
     expect(find.byKey(const ValueKey('coordinates-row')), findsOneWidget);
+
+    await scrollTo(tester, find.byKey(const ValueKey('open-waypoint-0')));
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('sections are separated by hairlines', (tester) async {
@@ -1187,10 +1206,10 @@ void main() {
     expect(find.byTooltip('Copy waypoint coordinates'), findsOneWidget);
   });
 
-  testWidgets('tapping a waypoint opens a map app', (tester) async {
+  testWidgets('tapping a waypoint pill opens a map app', (tester) async {
     final urls = await pumpCardOpening(tester);
     await expand(tester);
-    await tapVisible(tester, find.byKey(const ValueKey('waypoint-0-Parking')));
+    await tapVisible(tester, find.byKey(const ValueKey('open-waypoint-0')));
 
     expect(
       urls.single.toString(),
@@ -1202,15 +1221,10 @@ void main() {
     final copied = captureClipboard(tester);
     final urls = await pumpCardOpening(tester);
     await expand(tester);
-    await tapVisible(
-      tester,
-      find.descendant(
-        of: find.byKey(const ValueKey('waypoint-0-Parking')),
-        matching: find.byTooltip('Copy waypoint coordinates'),
-      ),
-    );
+    await tapVisible(tester, find.byKey(const ValueKey('copy-waypoint-0')));
 
     expect(copied.single, '51.451667, -2.586667');
+    expect(actionIcon('waypoint-0', Icons.check), findsOneWidget);
     expect(urls, isEmpty);
   });
 

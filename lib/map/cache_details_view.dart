@@ -121,6 +121,12 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     );
   }
 
+  Future<void> _openCoordinates() => _openInMap(
+    context,
+    coordinatesLink(widget.cache.lat, widget.cache.lon, widget.cache.name),
+    widget.openUrl,
+  );
+
   Future<void> _loadPage({bool refresh = false}) async {
     final loader = widget.loader;
     if (loader == null || _loadingPage) return;
@@ -176,38 +182,28 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
         _DetailRow(
           key: const ValueKey('code-row'),
           label: 'Code',
-          value: widget.cache.geocode,
-          trailing: IconButton(
-            icon: const Icon(Icons.copy, size: 20),
-            tooltip: 'Copy code',
-            onPressed: () =>
-                unawaited(_copy(context, widget.cache.geocode, 'Code copied')),
+          child: _ValueActions(
+            id: 'code',
+            label: widget.cache.geocode,
+            openTooltip: 'Open on geocaching.com',
+            onOpen: () => unawaited(_openPage()),
+            copyText: widget.cache.geocode,
+            copyTooltip: 'Copy code',
+            copyMessage: 'Code copied',
           ),
-          onTap: () => unawaited(_openPage()),
-          hint: 'Opens the cache on geocaching.com',
         ),
         _DetailRow(
           key: const ValueKey('coordinates-row'),
           label: 'Coordinates',
-          value: coordinates,
-          trailing: IconButton(
-            icon: const Icon(Icons.copy, size: 20),
-            tooltip: 'Copy coordinates',
-            onPressed: () =>
-                unawaited(_copy(context, coordinates, 'Coordinates copied')),
+          child: _ValueActions(
+            id: 'coordinates',
+            label: coordinates,
+            openTooltip: 'Open in a map app',
+            onOpen: () => unawaited(_openCoordinates()),
+            copyText: coordinates,
+            copyTooltip: 'Copy coordinates',
+            copyMessage: 'Coordinates copied',
           ),
-          onTap: () => unawaited(
-            _openInMap(
-              context,
-              coordinatesLink(
-                widget.cache.lat,
-                widget.cache.lon,
-                widget.cache.name,
-              ),
-              widget.openUrl,
-            ),
-          ),
-          hint: 'Opens in a map app',
         ),
         if (widget.loader != null) ...[
           const Divider(height: 24),
@@ -1020,47 +1016,44 @@ class _Waypoints extends StatelessWidget {
           ),
         ),
         for (final (index, waypoint) in waypoints.indexed)
-          Semantics(
-            hint: 'Opens in a map app',
-            child: ListTile(
-              key: ValueKey('waypoint-$index-${waypoint.name}'),
-              dense: true,
-              leading: Icon(
-                PhosphorIconsFill.mapPin,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              title: Text(waypoint.name),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (waypoint.type != null) Text(waypoint.type!),
-                  Text(waypoint.coordinatesText),
-                  if (waypoint.note != null) Text(waypoint.note!),
-                ],
-              ),
-              trailing: IconButton(
-                icon: const Icon(Icons.copy, size: 18),
-                tooltip: 'Copy waypoint coordinates',
-                onPressed: () => unawaited(
-                  _copy(
-                    context,
-                    formatCoordinates(waypoint.lat, waypoint.lon, decimals: 6),
-                    'Coordinates copied',
+          ListTile(
+            key: ValueKey('waypoint-$index-${waypoint.name}'),
+            dense: true,
+            leading: Icon(
+              PhosphorIconsFill.mapPin,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            title: Text(waypoint.name),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (waypoint.type != null) Text(waypoint.type!),
+                _ValueActions(
+                  id: 'waypoint-$index',
+                  label: waypoint.coordinatesText,
+                  openTooltip: 'Open in a map app',
+                  onOpen: () => unawaited(
+                    _openInMap(
+                      context,
+                      coordinatesLink(
+                        waypoint.lat,
+                        waypoint.lon,
+                        waypoint.name,
+                        decimals: 6,
+                      ),
+                      openUrl,
+                    ),
                   ),
-                ),
-              ),
-              onTap: () => unawaited(
-                _openInMap(
-                  context,
-                  coordinatesLink(
+                  copyText: formatCoordinates(
                     waypoint.lat,
                     waypoint.lon,
-                    waypoint.name,
                     decimals: 6,
                   ),
-                  openUrl,
+                  copyTooltip: 'Copy waypoint coordinates',
+                  copyMessage: 'Coordinates copied',
                 ),
-              ),
+                if (waypoint.note != null) Text(waypoint.note!),
+              ],
             ),
           ),
       ],
@@ -1521,50 +1514,148 @@ Future<void> _openInMap(
 }
 
 class _DetailRow extends StatelessWidget {
-  const _DetailRow({
-    super.key,
-    required this.label,
-    required this.value,
-    this.trailing,
-    this.onTap,
-    this.hint,
-  });
+  const _DetailRow({super.key, required this.label, required this.child});
 
   final String label;
-  final String value;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-  final String? hint;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: Semantics(
-        hint: hint,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: theme.textTheme.labelMedium),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(value, style: theme.textTheme.bodyLarge),
-                  ),
-                  if (trailing != null) ...[
-                    const SizedBox(width: 6),
-                    trailing!,
-                  ],
-                ],
-              ),
-            ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: theme.textTheme.labelMedium),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// A value that leaves the app: the value as a tonal pill, a plain copy button
+/// beside it.
+class _ValueActions extends StatelessWidget {
+  const _ValueActions({
+    required this.id,
+    required this.label,
+    required this.openTooltip,
+    required this.onOpen,
+    required this.copyText,
+    required this.copyTooltip,
+    required this.copyMessage,
+  });
+
+  final String id;
+  final String label;
+  final String openTooltip;
+  final VoidCallback onOpen;
+  final String copyText;
+  final String copyTooltip;
+  final String copyMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: _LinkChip(
+            key: ValueKey('open-$id'),
+            label: label,
+            tooltip: openTooltip,
+            onPressed: onOpen,
           ),
         ),
+        const SizedBox(width: 4),
+        _CopyButton(
+          key: ValueKey('copy-$id'),
+          text: copyText,
+          tooltip: copyTooltip,
+          message: copyMessage,
+        ),
+      ],
+    );
+  }
+}
+
+/// The value itself is the tap target, and the trailing icon says where it goes.
+class _LinkChip extends StatelessWidget {
+  const _LinkChip({
+    super.key,
+    required this.label,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final String label;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: FilledButton.tonalIcon(
+        iconAlignment: IconAlignment.end,
+        icon: const Icon(Icons.open_in_new),
+        label: Text(label),
+        style: FilledButton.styleFrom(
+          textStyle: Theme.of(context).textTheme.bodyLarge,
+        ),
+        onPressed: onPressed,
       ),
+    );
+  }
+}
+
+/// Copies its value, then shows a check in place for a moment.
+class _CopyButton extends StatefulWidget {
+  const _CopyButton({
+    super.key,
+    required this.text,
+    required this.tooltip,
+    required this.message,
+  });
+
+  final String text;
+  final String tooltip;
+  final String message;
+
+  @override
+  State<_CopyButton> createState() => _CopyButtonState();
+}
+
+class _CopyButtonState extends State<_CopyButton> {
+  static const _tick = Duration(milliseconds: 1200);
+
+  bool _copied = false;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _press() async {
+    await _copy(context, widget.text, widget.message);
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _timer?.cancel();
+    _timer = Timer(_tick, () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      icon: Icon(_copied ? Icons.check : Icons.copy, size: 20),
+      tooltip: widget.tooltip,
+      onPressed: () => unawaited(_press()),
     );
   }
 }
