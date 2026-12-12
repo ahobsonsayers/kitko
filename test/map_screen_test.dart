@@ -1904,6 +1904,30 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a capped answer does not hide the next pan', (tester) async {
+    // The site answers with the nearest caches only, so the pins stop well
+    // short of the edge of the 3x box the map asked for.
+    const cappedBody = '''
+{"total":5000,"results":[{"code":"GCB","name":"B","geocacheType":2,
+"postedCoordinates":{"latitude":51.45,"longitude":-2.59}}]}
+''';
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(cappedBody, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+
+    // Still inside the 3x box, past the view the answer was asked for.
+    controllerOf(tester).move(const LatLng(51.48, -2.59), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
+  });
+
   testWidgets('a pan inside the searched ground sends nothing', (tester) async {
     final requests = <Request>[];
     await pumpScreen(

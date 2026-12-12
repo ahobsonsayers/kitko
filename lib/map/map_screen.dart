@@ -519,7 +519,7 @@ class _MapScreenState extends State<MapScreen>
       _settleLoader();
       return;
     }
-    unawaited(_search(visible.expanded(_viewportScale), camera.center));
+    unawaited(_search(visible, camera.center));
   }
 
   void _apply(List<Cache> caches) {
@@ -540,11 +540,12 @@ class _MapScreenState extends State<MapScreen>
     });
   }
 
-  /// Asks for the caches inside [box], centred on [origin].
+  /// Asks for the caches inside [view], centred on [origin].
   ///
-  /// The query is bounded by the box, so the map carries only the pins the
-  /// user can see and the request stays small enough for a phone.
-  Future<void> _search(SearchBox box, LatLng origin) async {
+  /// The query asks for a box larger than [view], so a pan inside that ground
+  /// needs no new request.
+  Future<void> _search(SearchBox view, LatLng origin) async {
+    final box = view.expanded(_viewportScale);
     setState(() {
       _searching = true;
       _searchError = null;
@@ -557,7 +558,11 @@ class _MapScreenState extends State<MapScreen>
       );
       if (!mounted) return;
       final caches = answer.caches;
-      _cache.store(box, caches, DateTime.now());
+      // The site answers with the nearest caches first: a capped answer has
+      // no pins near the box's edge, so it covers only the view it was asked
+      // for.
+      final covered = answer.total > caches.length ? view : box;
+      _cache.store(covered, caches, DateTime.now());
       final visible = _visibleBox(_mapController.camera);
       setState(() {
         _searching = false;
@@ -565,7 +570,7 @@ class _MapScreenState extends State<MapScreen>
         _autoRetryUsed = false;
         // An answer for a view the user has left keeps the pins already
         // there: they are at least where the user is not looking.
-        if (visible != null && box.contains(visible)) {
+        if (visible != null && covered.contains(visible)) {
           _caches = caches;
           _rebuildMarkers();
         }
