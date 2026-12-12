@@ -248,6 +248,14 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 - **Header:** the drag handle, the title and one action: Close. There is no expand/collapse button; the sheet is dragged open and shut, and a scrolled body returns to its top before a downward drag collapses it.
 - **The peek owns the identity:** title, then one row carrying the type glyph with its status face, the type name and that type's help button, and the distance as Label Large text in Quiet Ink at the row's right edge. The body never repeats the type. The peek shows only what the pin already carries: nothing that needs its own fetch appears there.
 - **Internal Padding:** 16 dp horizontal, 8 dp drag-handle top, 8 dp under the last peek row; the title row sits directly on the type row so the peek stays short.
+- **My logs:** once the site says the user has a log on this cache, a square
+  tonal history button joins Log cache on its right, with the Phosphor Fill
+  `clockCounterClockwise` icon. It opens a full-screen
+  `My logs` list: one row per own log with the type's icon and name, the site's
+  raw date, one line of text, and Edit and Delete. Delete asks once. Edit opens
+  the log form filled with that log and labelled `Save changes`; photos are
+  hidden and kept as they are, and a log whose date cannot be read offers Delete
+  only.
 - **Body rhythm:** The body opens with the `Log cache` button from the first frame: a full-width filled button above Code and Coordinates, because logging is what the card exists to serve. It never waits for the page fetch. While that fetch runs, the space below the divider is a skeleton of fact cells and text bars, never a spinner row, so nothing shifts when the content lands. Code and Coordinates follow as rows you can act on. Tap Code to open the cache on the site. Tap Coordinates to open the pair in a map app. Each row carries a copy button for its own value. Waypoints follow the same rule. Facts follow as the two-column grid, Size and Favourites first, then Difficulty and Terrain, then Owner and Placed. Description text always reads at the card's own body style: inline `font-size` declarations are dropped from the cached HTML, so a description that pasted 10 px or 24 px text reads like every other one, while bold, italic, colour, links and images survive. Every section after the first is opened by a full-bleed 1 dp hairline (`outlineVariant`) with 8 dp above it and the header's 16 dp below; each section's count rides in its header (`Photos · 12`, `Logs · 510 total`), never on a line of its own.
 
 ### Inputs / Fields
