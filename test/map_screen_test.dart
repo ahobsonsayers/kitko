@@ -2671,7 +2671,7 @@ void main() {
     final pill = tester.getRect(find.byKey(const ValueKey('locating-pill')));
     final button = tester.getRect(find.byKey(const ValueKey('map-locate')));
     expect(pill.bottom + 8, closeTo(button.top, 0.5));
-    expect(pill.right, button.right);
+    expect(pill.center.dx, closeTo(button.center.dx, 0.5));
     expect(pill.height, lessThanOrEqualTo(32));
   });
 

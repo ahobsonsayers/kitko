@@ -1374,7 +1374,7 @@ class _MapScreenState extends State<MapScreen>
                   minimum: const EdgeInsets.only(right: 12, bottom: 12),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       if (_acquiring) ...[
                         const LoadingPill(
