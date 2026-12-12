@@ -12,6 +12,8 @@ import 'package:geocache/api/cache_page_parser.dart';
 import 'package:geocache/api/error_message.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/log/log_cache_screen.dart';
+import 'package:geocache/log/my_logs_fetch.dart';
+import 'package:geocache/log/my_logs_screen.dart';
 import 'package:geocache/format/coordinates.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
@@ -35,6 +37,7 @@ class CacheDetailsView extends StatefulWidget {
     required this.onSessionExpired,
     required this.openUrl,
     this.onLogged,
+    this.onLogState,
   });
 
   final Cache cache;
@@ -45,6 +48,9 @@ class CacheDetailsView extends StatefulWidget {
   /// Called with the type id after the form posts a log.
   final ValueChanged<int>? onLogged;
 
+  /// Called with my remaining found and DNF state after an edit or a delete.
+  final void Function(bool found, bool dnf)? onLogState;
+
   @override
   State<CacheDetailsView> createState() => _CacheDetailsViewState();
 }
@@ -53,6 +59,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     with AutomaticKeepAliveClientMixin {
   CacheDetails? _page;
   bool _loadingPage = false;
+  List<CacheLog> _ownLogs = const [];
   String? _pageError;
 
   List<CacheLog>? _logs;
@@ -132,6 +139,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
         _loadingPage = false;
       });
       unawaited(_loadLogs(page, refresh: refresh));
+      unawaited(_loadOwnLogs());
       if (page.galleryGuid != null) {
         unawaited(_loadGallery(page, refresh: refresh));
       }
@@ -164,7 +172,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _markers(page),
-        if (widget.loader is CacheLogger) _logButton(),
+        if (widget.loader is CacheLogger) _logRow(),
         _DetailRow(
           key: const ValueKey('code-row'),
           label: 'Code',
@@ -219,19 +227,75 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     );
   }
 
-  Widget _logButton() {
+  Widget _logRow() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          key: const ValueKey('log-cache'),
-          onPressed: () => unawaited(_openLogForm()),
-          icon: const Icon(PhosphorIconsFill.pencilSimple, size: 18),
-          label: const Text('Log cache'),
+      child: Row(
+        children: [
+          Expanded(
+            child: FilledButton.icon(
+              key: const ValueKey('log-cache'),
+              onPressed: () => unawaited(_openLogForm()),
+              icon: const Icon(PhosphorIconsFill.pencilSimple, size: 18),
+              label: const Text('Log cache'),
+            ),
+          ),
+          if (_ownLogs.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              key: const ValueKey('my-logs'),
+              tooltip: 'My logs',
+              onPressed: () => unawaited(_openMyLogs()),
+              icon: const Icon(
+                PhosphorIconsFill.clockCounterClockwise,
+                size: 20,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _loadOwnLogs() async {
+    final loader = widget.loader;
+    final page = _page;
+    if (loader is! CacheLogger || page == null) return;
+    final logger = loader as CacheLogger;
+    try {
+      final logs = await allMyLogs(logger, page);
+      if (!mounted) return;
+      setState(() => _ownLogs = logs);
+    } on Object {
+      // The history button is optional. A failed read leaves it out.
+    }
+  }
+
+  Future<void> _openMyLogs() async {
+    final loader = widget.loader;
+    final page = _page;
+    if (loader is! CacheLogger || page == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => MyLogsScreen(
+          cache: widget.cache,
+          details: page,
+          logger: loader as CacheLogger,
+          onChanged: _onLogsChanged,
+          onState: widget.onLogState,
+          onSessionExpired: widget.onSessionExpired,
+          openUrl: widget.openUrl,
         ),
       ),
     );
+    if (!mounted) return;
+    unawaited(_loadOwnLogs());
+  }
+
+  void _onLogsChanged() {
+    // A delete can land after the card is gone.
+    if (!mounted) return;
+    unawaited(_loadPage(refresh: true));
   }
 
   /// The page's sections, each after the first opened by a hairline.

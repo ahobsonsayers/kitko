@@ -3226,4 +3226,29 @@ void main() {
     expect(pin.userDidNotFind, isTrue);
     await unmount(tester);
   });
+
+  testWidgets('deleting my only find clears the pin', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    final popup = tester.widget<PinPopup>(find.byType(PinPopup));
+    popup.onLogged!(2);
+    await tester.pump();
+    popup.onLogState!(false, false);
+    await tester.pump();
+
+    final pin = tester.widget<CachePin>(
+      find.descendant(
+        of: find.byKey(const ValueKey('pin-selected-GC9XKQ1')),
+        matching: find.byType(CachePin),
+      ),
+    );
+    expect(pin.userFound, isFalse);
+    expect(pin.userDidNotFind, isFalse);
+    await unmount(tester);
+  });
 }

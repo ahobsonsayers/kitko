@@ -18,6 +18,7 @@ import 'package:geocache/log/log_editor.dart';
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/log_faces.dart';
 import 'package:geocache/map/cache_details_view.dart';
+import 'package:geocache/log/my_logs_screen.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1873,6 +1874,77 @@ void main() {
     expect(find.byKey(const ValueKey('details-loading')), findsNothing);
   });
 
+  testWidgets('the history button opens my logs when I have one', (
+    tester,
+  ) async {
+    final loader = _CardLogger(
+      page: _page,
+      myLogs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'TestCacher',
+          date: '05/03/2026',
+          text: 'TFTC',
+          code: 'GL1',
+        ),
+      ],
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('my-logs')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('my-logs')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('My logs'), findsOneWidget);
+    expect(find.byKey(const ValueKey('my-log-GL1')), findsOneWidget);
+  });
+
+  testWidgets('a delete that lands after the card is gone does not throw', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final loader = _CardLogger(
+      page: _page,
+      myLogs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'TestCacher',
+          date: '05/03/2026',
+          text: 'TFTC',
+          code: 'GL1',
+        ),
+      ],
+    )..deleteGate = gate;
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await tester.tap(find.byKey(const ValueKey('my-logs')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pump();
+
+    Navigator.of(tester.element(find.byType(MyLogsScreen))).pop();
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no own log means no history button', (tester) async {
+    await pumpCard(tester, loader: _CardLogger(page: _page));
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('my-logs')), findsNothing);
+  });
+
   testWidgets('the card offers Log cache when the loader can post', (
     tester,
   ) async {
@@ -1929,7 +2001,12 @@ void main() {
 }
 
 class _CardLogger extends FakeDetailsLoader implements CacheLogger {
-  _CardLogger({super.page});
+  _CardLogger({super.page, this.myLogs = const []});
+
+  List<CacheLog> myLogs;
+
+  /// Holds a delete open so a test can dispose the card before it lands.
+  Completer<void>? deleteGate;
 
   @override
   Future<LogFormInfo> loadLogForm(String geocode) async =>
@@ -1947,6 +2024,22 @@ class _CardLogger extends FakeDetailsLoader implements CacheLogger {
 
   @override
   Future<String> createLog(LogDraft draft) async => 'GL1';
+
+  @override
+  Future<List<CacheLog>> fetchMyLogs(
+    CacheDetails details, {
+    int logPage = 1,
+  }) async => myLogs;
+
+  @override
+  Future<void> updateLog(String code, LogDraft draft) async {}
+
+  @override
+  Future<void> deleteLog(String code) async {
+    final gate = deleteGate;
+    if (gate != null) await gate.future;
+    myLogs = myLogs.where((log) => log.code != code).toList();
+  }
 
   @override
   Future<String> uploadLogPhoto(

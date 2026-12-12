@@ -25,6 +25,7 @@ class PinPopup extends StatefulWidget {
     this.onSessionExpired,
     this.openUrl,
     this.onLogged,
+    this.onLogState,
   });
 
   final Cache cache;
@@ -43,6 +44,9 @@ class PinPopup extends StatefulWidget {
 
   /// Called with the type id after the log form posts.
   final ValueChanged<int>? onLogged;
+
+  /// Called with my remaining found and DNF state after an edit or a delete.
+  final void Function(bool found, bool dnf)? onLogState;
 
   @override
   State<PinPopup> createState() => _PinPopupState();
@@ -409,6 +413,7 @@ class _PinPopupState extends State<PinPopup>
                       onSessionExpired: widget.onSessionExpired ?? () {},
                       openUrl: widget.openUrl ?? _openExternal,
                       onLogged: widget.onLogged,
+                      onLogState: widget.onLogState,
                     ),
                   ],
                 ],
