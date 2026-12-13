@@ -50,28 +50,55 @@ class LogFace extends StatelessWidget {
   }
 }
 
-/// The newest logs as a row of faces: oldest on the left.
+/// The newest logs as a row of faces: newest on the left, ending in a cue
+/// that says whether older logs follow.
 class LogFaces extends StatelessWidget {
-  const LogFaces({super.key, required this.logs, this.max = 10});
+  const LogFaces({super.key, required this.logs, this.max = 10, this.total});
 
   /// Newest first, as the logbook returns them.
   final List<CacheLog> logs;
   final int max;
 
+  /// The site's log total, when the page reports it.
+  final int? total;
+
   @override
   Widget build(BuildContext context) {
-    final shown = logs.take(max).toList().reversed.toList();
+    final theme = Theme.of(context);
+    final shown = logs.take(max).toList();
+    final older = logs.length > max || (total ?? 0) > max;
+    final cue = Text(
+      older ? '…' : 'oldest',
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    final children = <Widget>[];
+    for (final (index, log) in shown.indexed) {
+      final face = LogFace(
+        key: ValueKey('face-$index'),
+        kind: logKindOf(log.type),
+        size: 22,
+      );
+      // The cue rides with the last face so a narrow strip wraps them together.
+      children.add(
+        index == shown.length - 1
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  face,
+                  const SizedBox(width: 4),
+                  older ? ExcludeSemantics(child: cue) : cue,
+                ],
+              )
+            : face,
+      );
+    }
     return Wrap(
       spacing: 4,
       runSpacing: 4,
-      children: [
-        for (final (index, log) in shown.indexed)
-          LogFace(
-            key: ValueKey('face-$index'),
-            kind: logKindOf(log.type),
-            size: 22,
-          ),
-      ],
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: children,
     );
   }
 }

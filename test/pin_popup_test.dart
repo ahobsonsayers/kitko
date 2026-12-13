@@ -1452,6 +1452,24 @@ void main() {
     );
   });
 
+  testWidgets('older logs end the strip on the last face line', (tester) async {
+    // Eight logs loaded, but the site counts 143, so older logs exist.
+    final loader = FakeDetailsLoader(page: _page, logs: _mixLogs(8, 0));
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('logs')));
+
+    final last = tester.getRect(find.byKey(const ValueKey('face-7')));
+    final cue = tester.getRect(find.text('…'));
+
+    expect(find.text('oldest'), findsNothing);
+    expect(
+      cue.center.dy,
+      closeTo(last.center.dy, 1),
+      reason: 'the cue rides after the last face, not on a run of its own',
+    );
+  });
+
   testWidgets('the next page of logs loads under the first', (tester) async {
     final loader = FakeDetailsLoader(page: _page, logs: _makeLogs(30));
     await pumpCard(tester, loader: loader);

@@ -563,7 +563,9 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
                         width: 84,
                         child: Text('Recent logs', style: label),
                       ),
-                      Expanded(child: LogFaces(logs: shown)),
+                      Expanded(
+                        child: LogFaces(logs: shown, total: page.logCount),
+                      ),
                     ],
                   ),
           ),
