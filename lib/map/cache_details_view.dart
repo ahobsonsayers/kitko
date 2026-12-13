@@ -297,7 +297,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
   /// The page's sections, each after the first opened by a hairline.
   List<Widget> _sections(CacheDetails page) {
     final sections = <Widget>[
-      _Facts(details: page),
+      _Facts(details: page, favoritePoints: widget.cache.favoritePoints),
       _Description(details: page, pageUrl: _pageUrl, openUrl: widget.openUrl),
       if (page.hint != null) _hint(page.hint!),
       if (page.attributes.isNotEmpty) _Attributes(attributes: page.attributes),
@@ -679,9 +679,12 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
 }
 
 class _Facts extends StatelessWidget {
-  const _Facts({required this.details});
+  const _Facts({required this.details, this.favoritePoints});
 
   final CacheDetails details;
+
+  /// The search result's count, used when the page no longer carries one.
+  final int? favoritePoints;
 
   @override
   Widget build(BuildContext context) {
@@ -693,12 +696,12 @@ class _Facts extends StatelessWidget {
           label: 'Size',
           value: details.size!,
         ),
-      if (details.favoritePoints != null)
+      if ((details.favoritePoints ?? favoritePoints) != null)
         _Fact(
           key: const ValueKey('fact-Favourites'),
           icon: PhosphorIconsFill.heart,
           label: 'Favourites',
-          value: '${details.favoritePoints}',
+          value: '${details.favoritePoints ?? favoritePoints}',
         ),
       if (details.difficulty != null)
         _Fact(

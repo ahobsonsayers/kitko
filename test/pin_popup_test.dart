@@ -34,6 +34,16 @@ const _cache = Cache(
   lon: -2.58791,
 );
 
+const _countedCache = Cache(
+  geocode: 'GC9XKQ1',
+  name: 'Riverside Walk',
+  typeId: 2,
+  typeName: 'Traditional Cache',
+  lat: 51.45451,
+  lon: -2.58791,
+  favoritePoints: 12,
+);
+
 const _foundCache = Cache(
   geocode: 'GC9XKQ1',
   name: 'Riverside Walk',
@@ -956,6 +966,36 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('the page favourite count wins over the search result', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, cache: _countedCache, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Favourites'), findsOneWidget);
+    expect(find.text('42'), findsOneWidget);
+    expect(find.text('12'), findsNothing);
+  });
+
+  testWidgets('favourites fall back to the search result', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        difficulty: 2,
+        terrain: 3.5,
+        size: 'Small',
+        owner: 'MapFan',
+        placedDate: '05/03/2019',
+      ),
+    );
+    await pumpCard(tester, cache: _countedCache, loader: loader);
+    await expand(tester);
+
+    expect(find.text('Favourites'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+  });
 
   testWidgets('a found cache says so under the title', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
