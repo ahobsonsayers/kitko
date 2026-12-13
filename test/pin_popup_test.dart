@@ -997,6 +997,58 @@ void main() {
     expect(find.text('12'), findsOneWidget);
   });
 
+  testWidgets('a missing fact keeps its column', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        difficulty: 2,
+        terrain: 3.5,
+        placedDate: '05/03/2019',
+      ),
+    );
+    await pumpCard(tester, cache: _countedCache, loader: loader);
+    await expand(tester);
+
+    Rect fact(String label) =>
+        tester.getRect(find.byKey(ValueKey('fact-$label')));
+
+    expect(find.byKey(const ValueKey('fact-Size')), findsNothing);
+    expect(find.byKey(const ValueKey('fact-Owner')), findsNothing);
+    expect(fact('Favourites').left, fact('Terrain').left);
+    expect(fact('Placed').left, fact('Terrain').left);
+    expect(fact('Difficulty').left, lessThan(fact('Favourites').left));
+  });
+
+  testWidgets('a pair with both facts missing leaves no row', (tester) async {
+    final loader = FakeDetailsLoader(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    expect(find.byKey(const ValueKey('fact-row-owner')), findsOneWidget);
+
+    final sparse = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GCSPARSE',
+        difficulty: 2,
+        terrain: 3.5,
+        size: 'Small',
+      ),
+    );
+    // A new code rebuilds the card instead of reusing the first page.
+    const sparseCache = Cache(
+      geocode: 'GCSPARSE',
+      name: 'Sparse Walk',
+      typeId: 2,
+      typeName: 'Traditional Cache',
+      lat: 51.45451,
+      lon: -2.58791,
+    );
+    await pumpCard(tester, cache: sparseCache, loader: sparse);
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('fact-row-owner')), findsNothing);
+    expect(find.byKey(const ValueKey('fact-row-difficulty')), findsOneWidget);
+  });
+
   testWidgets('a found cache says so under the title', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, cache: _foundCache, loader: loader);

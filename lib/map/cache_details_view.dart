@@ -688,70 +688,75 @@ class _Facts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final facts = <Widget>[
-      if (details.size != null)
-        _Fact(
-          key: const ValueKey('fact-Size'),
-          icon: PhosphorIconsFill.cube,
-          label: 'Size',
-          value: details.size!,
-        ),
-      if ((details.favoritePoints ?? favoritePoints) != null)
-        _Fact(
-          key: const ValueKey('fact-Favourites'),
-          icon: PhosphorIconsFill.heart,
-          label: 'Favourites',
-          value: '${details.favoritePoints ?? favoritePoints}',
-        ),
-      if (details.difficulty != null)
-        _Fact(
-          key: const ValueKey('fact-Difficulty'),
-          icon: PhosphorIconsFill.gauge,
-          label: 'Difficulty',
-          value: details.difficulty!.toStringAsFixed(1),
-        ),
-      if (details.terrain != null)
-        _Fact(
-          key: const ValueKey('fact-Terrain'),
-          icon: PhosphorIconsFill.mountains,
-          label: 'Terrain',
-          value: details.terrain!.toStringAsFixed(1),
-        ),
-      if (details.owner != null)
-        _Fact(
-          key: const ValueKey('fact-Owner'),
-          icon: PhosphorIconsFill.user,
-          label: 'Owner',
-          value: details.owner!,
-        ),
-      if (details.placedDate != null)
-        _Fact(
-          key: const ValueKey('fact-Placed'),
-          icon: PhosphorIconsFill.calendarBlank,
-          label: 'Placed',
-          value: details.placedDate!,
-        ),
+    Widget? fact(String key, IconData icon, String label, String? value) =>
+        value == null
+        ? null
+        : _Fact(key: ValueKey(key), icon: icon, label: label, value: value);
+
+    final size = fact(
+      'fact-Size',
+      PhosphorIconsFill.cube,
+      'Size',
+      details.size,
+    );
+    final favourites = fact(
+      'fact-Favourites',
+      PhosphorIconsFill.heart,
+      'Favourites',
+      (details.favoritePoints ?? favoritePoints)?.toString(),
+    );
+    final difficulty = fact(
+      'fact-Difficulty',
+      PhosphorIconsFill.gauge,
+      'Difficulty',
+      details.difficulty?.toStringAsFixed(1),
+    );
+    final terrain = fact(
+      'fact-Terrain',
+      PhosphorIconsFill.mountains,
+      'Terrain',
+      details.terrain?.toStringAsFixed(1),
+    );
+    final owner = fact(
+      'fact-Owner',
+      PhosphorIconsFill.user,
+      'Owner',
+      details.owner,
+    );
+    final placed = fact(
+      'fact-Placed',
+      PhosphorIconsFill.calendarBlank,
+      'Placed',
+      details.placedDate,
+    );
+
+    // Each fact keeps its cell, so an absent one never moves its partner.
+    final rows = <({String key, List<Widget?> cells})>[
+      (key: 'fact-row-size', cells: [size, favourites]),
+      (key: 'fact-row-difficulty', cells: [difficulty, terrain]),
+      (key: 'fact-row-owner', cells: [owner, placed]),
     ];
-    if (facts.isEmpty) return const SizedBox.shrink();
+    final shown = [
+      for (final row in rows)
+        if (row.cells.any((cell) => cell != null)) row,
+    ];
+    if (shown.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Column(
         children: [
-          for (var index = 0; index < facts.length; index += 2)
+          for (final (index, row) in shown.indexed)
             Padding(
               padding: EdgeInsets.only(
-                bottom: index + 2 < facts.length ? 12 : 0,
+                bottom: index + 1 < shown.length ? 12 : 0,
               ),
               child: Row(
+                key: ValueKey(row.key),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: facts[index]),
+                  Expanded(child: row.cells[0] ?? const SizedBox.shrink()),
                   const SizedBox(width: 16),
-                  Expanded(
-                    child: index + 1 < facts.length
-                        ? facts[index + 1]
-                        : const SizedBox.shrink(),
-                  ),
+                  Expanded(child: row.cells[1] ?? const SizedBox.shrink()),
                 ],
               ),
             ),
