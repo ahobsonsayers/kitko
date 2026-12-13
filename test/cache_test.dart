@@ -154,6 +154,37 @@ void main() {
     expect(cache.hasCoordinates, isFalse);
   });
 
+  test('the search result carries its favourite points', () {
+    final cache = Cache.fromJson({
+      'code': 'GCFAV',
+      'name': 'Favourite',
+      'geocacheType': 2,
+      'favoritePoints': 12,
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+    });
+    expect(cache.favoritePoints, 12);
+
+    final none = Cache.fromJson({
+      'code': 'GCFAV2',
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+    });
+    expect(none.favoritePoints, isNull);
+  });
+
+  test('copyWith keeps the favourite points', () {
+    const cache = Cache(
+      geocode: 'GCFAV',
+      name: 'Favourite',
+      typeId: 2,
+      typeName: 'Traditional Cache',
+      lat: 51,
+      lon: -2,
+      favoritePoints: 7,
+    );
+
+    expect(cache.copyWith(userFound: true).favoritePoints, 7);
+  });
+
   test('a non-finite geocacheType falls back to "Cache"', () {
     final cache = Cache.fromJson({
       'code': 'GCTEST3',

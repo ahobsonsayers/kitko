@@ -14,6 +14,7 @@ class Cache {
     this.userFound = false,
     this.userDidNotFind = false,
     this.hasCoordinates = true,
+    this.favoritePoints,
   });
 
   /// A row whose cache page could not be read: shown in a list, never on the
@@ -47,6 +48,9 @@ class Cache {
   /// Whether [lat] and [lon] point at a real cache.
   final bool hasCoordinates;
 
+  /// The site's favourite-point count, when the search result carries it.
+  final int? favoritePoints;
+
   /// Throws [FormatException] when the coordinates are missing, not numeric
   /// or not finite: callers skip such entries rather than pin at lat/lon 0.
   factory Cache.fromJson(Map<String, dynamic> json) {
@@ -65,6 +69,7 @@ class Cache {
     final rawCode = json['code'];
     final rawFound = json['userFound'];
     final rawDidNotFind = json['userDidNotFind'];
+    final rawFavorites = json['favoritePoints'];
     return Cache(
       geocode: rawCode is String ? rawCode : '',
       name: rawName is String ? rawName : '',
@@ -74,6 +79,9 @@ class Cache {
       lon: rawLon.toDouble(),
       userFound: rawFound is bool && rawFound,
       userDidNotFind: rawDidNotFind is bool && rawDidNotFind,
+      favoritePoints: rawFavorites is num && rawFavorites.isFinite
+          ? rawFavorites.toInt()
+          : null,
     );
   }
 
@@ -88,6 +96,7 @@ class Cache {
     userFound: userFound ?? this.userFound,
     userDidNotFind: userDidNotFind ?? this.userDidNotFind,
     hasCoordinates: hasCoordinates,
+    favoritePoints: favoritePoints,
   );
 
   /// The cache with the state of my own logs, after an edit or a delete.
