@@ -14,6 +14,7 @@ class LoadingPill extends StatelessWidget {
   final String pillKey;
 
   static const double _height = 30;
+  static const double _spinner = 14;
 
   @override
   Widget build(BuildContext context) {
@@ -32,12 +33,15 @@ class LoadingPill extends StatelessWidget {
         child: SizedBox(
           height: _height,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            // A lone spinner pads to the height, so the pill is a circle.
+            padding: EdgeInsets.symmetric(
+              horizontal: label == null ? (_height - _spinner) / 2 : 10,
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const SizedBox.square(
-                  dimension: 14,
+                  dimension: _spinner,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 if (label != null) ...[

@@ -63,6 +63,9 @@ void main() {
     );
     expect(find.byType(Text), findsNothing);
     expect(find.bySemanticsLabel('Finding your location'), findsOneWidget);
+
+    final size = tester.getSize(find.byKey(const ValueKey('locating-pill')));
+    expect(size.width, size.height, reason: 'a lone spinner sits in a circle');
     handle.dispose();
   });
 }
