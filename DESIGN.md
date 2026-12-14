@@ -190,6 +190,8 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 
 **The sp Rule.** Type is sized in sp so the system font-scale setting works. Nothing may be laid out with fixed line boxes that clip at 1.3× text size.
 
+**The One Date Rule.** Every date the app shows reads `05/03/2026` on a day-first device and `03/05/2026` on a US one: two-digit day, two-digit month, four-digit year, in the device's own order. The site's own text is read with that same order; text that names no date is shown as it came.
+
 ## Layout
 
 The map fills the screen edge to edge under the system bars; it scrolls when the user pans, it does not resize. Chrome stacks in the corners: search field and compass at the top, loading pill and `©` credit bottom-left, locate button bottom-right with the locating pill just above it, rate-limit banner above the credit. The pin card is a `DraggableScrollableSheet` that opens at 20% of the screen height, can be dragged to 92%, and is capped below the system bars.
@@ -252,8 +254,9 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 - **My logs:** once the site says the user has a log on this cache, a square
   tonal history button joins Log cache on its right, with the Phosphor Fill
   `clockCounterClockwise` icon. It opens a full-screen
-  `My logs` list: one row per own log with the type's icon and name, the site's
-  raw date, one line of text, and Edit and Delete. Delete asks once. Edit opens
+  `My logs` list: one row per own log with the type's icon and name, the date
+  in the device's own date order (`05/03/2026`), one line of text, and Edit and
+  Delete. Delete asks once. Edit opens
   the log form filled with that log and labelled `Save changes`; photos are
   hidden and kept as they are, and a log whose date cannot be read offers Delete
   only.
@@ -327,7 +330,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 **The status face.** A white circle with a Phosphor Fill smiley (Trail Green, found) or sad face (Signal Red, Did Not Find), sized to half the glyph it sits on, clamped 11–14 dp, or to an explicit size where it stands alone (the log faces strip uses 22 dp, a log row's face 16 dp), with a black12 hairline and a 2 blur shadow. It is the only way status appears on the map or in a list. Inside the card it drops the shadow, and a log that is neither a find nor a DNF swaps the glyph — notepad for a note, wrench for maintenance, speech bubble for anything else — all in Quiet Ink, so colour stays the answer and shape carries the kind.
 
-**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading", or the `© OSM` credit alone. Bottom-left, credit first. The credit's touch target is 48 dp tall behind its 30 dp pill. The acquiring pill is the same 30 dp pill, labelled "Locating", 8 dp above the locate button and right-aligned with it. The bottom-left pill keeps "Loading".
+**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading", or the `© OSM` credit alone. Bottom-left, credit first. The credit's touch target is 48 dp tall behind its 30 dp pill. The acquiring pill is the same surface at 30 dp square, a circle, with the spinner alone and no label; it sits 8 dp above the locate button, centred on it. The bottom-left pill keeps "Loading".
 
 **The app mark.** The teardrop silhouette itself, drawn at 112 dp in the scheme primary, is the welcome screen's hero. No stock glyph stands in for the app.
 
