@@ -231,6 +231,78 @@ void main() {
     expect(find.text('Clifton'), findsOneWidget);
   });
 
+  testWidgets('a Basic account is told the cache is Premium only', (
+    tester,
+  ) async {
+    const lockedPage = '''
+<html><body>
+  <div class="illustration lock-icon"></div>
+  <h1 class="heading-3">Members Only</h1>
+  <span class="span__gccode">GC9XKQ2</span>
+</body></html>
+''';
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path.contains('serverparameters')) {
+          return Response(
+            jsonEncode({
+              'user:info': {
+                'isLoggedIn': true,
+                'username': 'Basic Cacher',
+                'userType': 'Basic',
+              },
+            }),
+            200,
+          );
+        }
+        return Response.bytes(utf8.encode(lockedPage), 200);
+      },
+    );
+
+    await searchFor(tester, 'GC9XKQ2');
+
+    expect(find.text('Members Only'), findsOneWidget);
+    expect(find.text('Premium only'), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.lock), findsOneWidget);
+  });
+
+  testWidgets('a Premium account sees the crown on a Premium cache', (
+    tester,
+  ) async {
+    const page = '''
+<html><body>
+  <p class="Warning NoBottomSpacing">This cache is for Premium members only.</p>
+  <h1 class="heading-3">Members Only</h1>
+  <span class="CoordInfoCode">GC9XKQ2</span>
+  <span id="uxLatLon">N 51° 27.000 W 002° 35.400</span>
+</body></html>
+''';
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path.contains('serverparameters')) {
+          return Response(
+            jsonEncode({
+              'user:info': {
+                'isLoggedIn': true,
+                'username': 'Premium Cacher',
+                'userType': 'Premium',
+              },
+            }),
+            200,
+          );
+        }
+        return Response.bytes(utf8.encode(page), 200);
+      },
+    );
+
+    await searchFor(tester, 'GC9XKQ2');
+
+    expect(find.byIcon(PhosphorIconsFill.crown), findsOneWidget);
+    expect(find.text('Premium'), findsOneWidget);
+  });
+
   testWidgets('a result row carries the DNF face', (tester) async {
     await pump(
       tester,

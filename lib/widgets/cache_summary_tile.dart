@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import '../api/cache.dart';
 import '../format/date.dart';
@@ -18,6 +19,7 @@ class CacheSummaryTile extends StatelessWidget {
     this.distanceMeters,
     this.logDate,
     this.showStatus = false,
+    this.isPremium,
   });
 
   final Cache cache;
@@ -26,6 +28,11 @@ class CacheSummaryTile extends StatelessWidget {
 
   /// The raw log date from My Logs, shown in the device's own date order.
   final String? logDate;
+
+  /// Whether the account is Premium. Null until the profile read lands, and
+  /// unknown in lists that never read it; only a Basic account is told the
+  /// cache is Premium only.
+  final bool? isPremium;
 
   /// Whether the leading glyph carries the logged-status face. Off in account
   /// lists: every row there has the same status.
@@ -55,10 +62,41 @@ class CacheSummaryTile extends StatelessWidget {
         ],
       );
     }
-    final facts = Text(
-      '${cache.typeName} · ${cache.geocode}',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+    final facts = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            '${cache.typeName} · ${cache.geocode}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (cache.premiumOnly) ...[
+          const SizedBox(width: 6),
+          Text(
+            '·',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Icon(
+            isPremium == false
+                ? PhosphorIconsFill.lock
+                : PhosphorIconsFill.crown,
+            size: 14,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            isPremium == false ? 'Premium only' : 'Premium',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
     );
     Widget subtitle;
     var threeLine = false;

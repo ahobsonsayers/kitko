@@ -15,6 +15,17 @@ void main() {
     lon: -2.59,
   );
 
+  const premiumCache = Cache(
+    geocode: 'GC9XKQ2',
+    name: 'Members Only',
+    typeId: 2,
+    typeName: 'Traditional Cache',
+    lat: 0,
+    lon: 0,
+    hasCoordinates: false,
+    premiumOnly: true,
+  );
+
   const dnfCache = Cache(
     geocode: 'GC5678',
     name: 'A cache you missed',
@@ -41,6 +52,38 @@ void main() {
     expect(find.text('A cache by the bridge'), findsOneWidget);
     expect(find.text('Traditional Cache · GC1234'), findsOneWidget);
     expect(find.text('1.5 km'), findsOneWidget);
+  });
+
+  testWidgets('a premium row marks the cache as Premium', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(cache: premiumCache, onTap: () {}),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(PhosphorIconsFill.crown), findsOneWidget);
+    expect(find.text('Premium'), findsOneWidget);
+  });
+
+  testWidgets('a Basic account is told the cache is Premium only', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(
+            cache: premiumCache,
+            isPremium: false,
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(PhosphorIconsFill.lock), findsOneWidget);
+    expect(find.text('Premium only'), findsOneWidget);
   });
 
   testWidgets('omits the distance when it is unknown', (tester) async {

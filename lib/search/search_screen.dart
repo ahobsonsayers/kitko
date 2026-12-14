@@ -65,6 +65,9 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _codeNoticePending = false;
   bool _searched = false;
 
+  /// The account tier names the Premium mark on a row; null until it lands.
+  bool? _isPremium;
+
   /// The term the results describe, not what the field holds now: typing
   /// afterwards must not change a line about the last search.
   String _lastQuery = '';
@@ -76,6 +79,18 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _controller.addListener(_onTextChanged);
+    unawaited(_loadProfile());
+  }
+
+  /// Names the Premium mark on a row. A failed read leaves it unknown and
+  /// must not delay the search.
+  Future<void> _loadProfile() async {
+    try {
+      final profile = await widget.client.profile();
+      if (mounted) setState(() => _isPremium = profile.isPremium);
+    } on Object {
+      // The row falls back to the crown; the search itself reports failures.
+    }
   }
 
   @override
@@ -351,6 +366,7 @@ class _SearchScreenState extends State<SearchScreen> {
               cache: cache,
               distanceMeters: widget.mapReference.distanceTo(cache),
               showStatus: true,
+              isPremium: _isPremium,
               onTap: () => widget.onShowOnMap(cache),
             ),
         ],
