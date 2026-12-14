@@ -66,6 +66,43 @@ void main() {
     return (focus: focus, reference: reference);
   }
 
+  const premium = Cache(
+    geocode: 'GC9XKQ2',
+    name: 'Members Only',
+    typeId: 2,
+    typeName: 'Traditional Cache',
+    lat: 0,
+    lon: 0,
+    hasCoordinates: false,
+    premiumOnly: true,
+  );
+
+  test('distanceTo is null for a cache with no coordinates', () {
+    final reference = MapReference()..centre = (lat: 51.45, lon: -2.59);
+
+    expect(reference.distanceTo(premium), isNull);
+  });
+
+  testWidgets('a cache without coordinates opens its card, without a pin', (
+    tester,
+  ) async {
+    final map = await pumpMap(tester);
+
+    map.focus.show(premium);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(PinPopup), findsOneWidget);
+    expect(find.text('Members Only'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-selected-GC9XKQ2')), findsNothing);
+    final flutterMap = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(
+      flutterMap.mapController!.camera.center.latitude,
+      closeTo(51.45, 0.01),
+    );
+    expect(find.textContaining(' km'), findsNothing);
+  });
+
   testWidgets('an outside request centres the map and opens the card', (
     tester,
   ) async {

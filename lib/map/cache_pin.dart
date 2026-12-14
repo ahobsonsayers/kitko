@@ -135,6 +135,22 @@ class StatusFace extends StatelessWidget {
   }
 }
 
+/// The white corner badge that names a Premium-only cache without saying the
+/// viewer is shut out. It shares [StatusFace]'s shape and sizing.
+class PremiumMark extends StatelessWidget {
+  const PremiumMark({super.key, required this.glyphSize});
+
+  final double glyphSize;
+
+  @override
+  Widget build(BuildContext context) => StatusFace(
+    found: false,
+    icon: PhosphorIconsFill.crown,
+    color: Theme.of(context).colorScheme.onSurfaceVariant,
+    glyphSize: glyphSize,
+  );
+}
+
 /// The app's mark: the pin silhouette, drawn large from the same shape.
 class PinMark extends StatelessWidget {
   const PinMark({super.key});
@@ -281,6 +297,7 @@ class CachePin extends StatelessWidget {
     this.selected = false,
     this.userFound = false,
     this.userDidNotFind = false,
+    this.premiumOnly = false,
   });
 
   /// The circle's diameter, and the glyph's home.
@@ -312,6 +329,7 @@ class CachePin extends StatelessWidget {
   final bool selected;
   final bool userFound;
   final bool userDidNotFind;
+  final bool premiumOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -339,6 +357,14 @@ class CachePin extends StatelessWidget {
               top: 0,
               child: ExcludeSemantics(
                 child: StatusFace(found: userFound, glyphSize: _circleSize),
+              ),
+            )
+          else if (premiumOnly)
+            Positioned(
+              right: 0,
+              top: 0,
+              child: ExcludeSemantics(
+                child: PremiumMark(glyphSize: _circleSize),
               ),
             ),
         ],

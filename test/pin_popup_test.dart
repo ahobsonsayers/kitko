@@ -64,6 +64,17 @@ const _dnfCache = Cache(
   userDidNotFind: true,
 );
 
+const _premiumCache = Cache(
+  geocode: 'GC9XKQ2',
+  name: 'Members Only',
+  typeId: 2,
+  typeName: 'Traditional Cache',
+  lat: 0,
+  lon: 0,
+  hasCoordinates: false,
+  premiumOnly: true,
+);
+
 const _page = CacheDetails(
   geocode: 'GC9XKQ1',
   difficulty: 2,
@@ -1799,19 +1810,20 @@ void main() {
     expect(find.byIcon(PhosphorIconsFill.chatsCircle), findsOneWidget);
   });
 
-  testWidgets('a premium only cache shows a notice, not a Retry', (
+  testWidgets('a premium only cache shows a locked skeleton, not a Retry', (
     tester,
   ) async {
-    final loader = FakeDetailsLoader(page: _page)
-      ..pageError = PremiumOnlyException();
-    await pumpCard(tester, loader: loader);
+    final loader = _CardLogger()..pageError = PremiumOnlyException();
+    await pumpCard(tester, cache: _premiumCache, loader: loader);
     await expand(tester);
 
-    expect(find.text('Details are for Premium members only'), findsOneWidget);
     expect(find.byKey(const ValueKey('premium-notice')), findsOneWidget);
+    expect(find.byKey(const ValueKey('locked-skeleton')), findsOneWidget);
+    expect(find.text('Premium members only'), findsOneWidget);
     expect(find.text('Retry'), findsNothing);
-    expect(find.text(_cache.name), findsOneWidget);
-    expect(find.text('GC9XKQ1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('log-cache')), findsOneWidget);
+    expect(find.text('Coordinates'), findsNothing);
+    expect(find.text('GC9XKQ2'), findsOneWidget);
   });
 
   testWidgets('tapping a description picture opens the viewer', (tester) async {

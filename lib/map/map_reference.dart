@@ -11,8 +11,10 @@ class MapReference {
   ({double lat, double lon})? user;
 
   /// The distance from the user (or the camera when there is no fix) to
-  /// [cache], or null when neither point is known.
+  /// [cache], or null when neither point is known or the cache has no
+  /// position (a Premium cache on a basic account).
   double? distanceTo(Cache cache) {
+    if (!cache.hasCoordinates) return null;
     final origin = user ?? centre;
     if (origin == null) return null;
     return Geolocator.distanceBetween(

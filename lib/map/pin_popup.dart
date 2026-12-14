@@ -29,7 +29,9 @@ class PinPopup extends StatefulWidget {
   });
 
   final Cache cache;
-  final double distanceMeters;
+
+  /// Meters from the user to the cache; null when the cache has no position.
+  final double? distanceMeters;
   final VoidCallback onClose;
 
   /// The fetches the expanded card needs. Without one the card still shows the
@@ -108,7 +110,9 @@ class _PinPopupState extends State<PinPopup>
     super.dispose();
   }
 
-  String get _distanceText => formatDistance(widget.distanceMeters);
+  String get _distanceText => widget.distanceMeters == null
+      ? ''
+      : formatDistance(widget.distanceMeters!);
 
   static Future<bool> _openExternal(Uri url) =>
       launchUrl(url, mode: LaunchMode.externalApplication);
@@ -392,13 +396,15 @@ class _PinPopupState extends State<PinPopup>
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              _distanceText,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                            if (_distanceText.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                _distanceText,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ],

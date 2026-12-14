@@ -193,19 +193,20 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
             copyMessage: 'Code copied',
           ),
         ),
-        _DetailRow(
-          key: const ValueKey('coordinates-row'),
-          label: 'Coordinates',
-          child: _ValueActions(
-            id: 'coordinates',
-            label: coordinates,
-            openTooltip: 'Open in a map app',
-            onOpen: () => unawaited(_openCoordinates()),
-            copyText: coordinates,
-            copyTooltip: 'Copy coordinates',
-            copyMessage: 'Coordinates copied',
+        if (widget.cache.hasCoordinates)
+          _DetailRow(
+            key: const ValueKey('coordinates-row'),
+            label: 'Coordinates',
+            child: _ValueActions(
+              id: 'coordinates',
+              label: coordinates,
+              openTooltip: 'Open in a map app',
+              onOpen: () => unawaited(_openCoordinates()),
+              copyText: coordinates,
+              copyTooltip: 'Copy coordinates',
+              copyMessage: 'Coordinates copied',
+            ),
           ),
-        ),
         if (widget.loader != null) ...[
           const Divider(height: 24),
           if (_loadingPage)
@@ -216,7 +217,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
               message: _pageError!,
               onRetry: () => _loadPage(refresh: true),
             ),
-          if (_locked) const _PremiumNotice(),
+          if (_locked) const _LockedDetails(),
           if (page != null) ..._sections(page),
         ],
         const SizedBox(height: 24),
@@ -1198,24 +1199,62 @@ class _Marker extends StatelessWidget {
   }
 }
 
-class _PremiumNotice extends StatelessWidget {
-  const _PremiumNotice();
+/// The card's details when the site refuses them: the shape of what is
+/// missing, faded, with a lock and its reason laid over it. It is not a
+/// loading state and cannot finish.
+class _LockedDetails extends StatelessWidget {
+  const _LockedDetails();
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
+    return SizedBox(
       key: const ValueKey('premium-notice'),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Row(
+      width: double.infinity,
+      child: Stack(
+        key: const ValueKey('locked-skeleton'),
+        alignment: Alignment.center,
         children: [
-          Icon(
-            PhosphorIconsFill.lock,
-            size: 18,
-            color: theme.colorScheme.onSurfaceVariant,
+          const Opacity(opacity: 0.4, child: _DetailSkeleton()),
+          // A soft band across the middle of the skeleton, so the lock and its
+          // words never sit on a bar. It fades in and out, leaving the rest of
+          // the shape visible.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      theme.colorScheme.surface.withValues(alpha: 0),
+                      theme.colorScheme.surface,
+                      theme.colorScheme.surface,
+                      theme.colorScheme.surface.withValues(alpha: 0),
+                    ],
+                    stops: const [0.36, 0.44, 0.56, 0.64],
+                  ),
+                ),
+              ),
+            ),
           ),
-          const SizedBox(width: 8),
-          const Expanded(child: Text('Details are for Premium members only')),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                PhosphorIconsFill.lock,
+                size: 24,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Premium members only',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

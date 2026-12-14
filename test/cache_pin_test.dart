@@ -159,6 +159,31 @@ void main() {
     );
   });
 
+  testWidgets('a premium pin shows the crown badge', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(child: CachePin(typeId: 2, premiumOnly: true)),
+      ),
+    );
+
+    expect(find.byIcon(PhosphorIconsFill.crown), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.lock), findsNothing);
+    expect(tester.getSize(find.byType(PremiumMark)), const Size(14, 14));
+  });
+
+  testWidgets('a logged premium pin keeps its status face', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(
+          child: CachePin(typeId: 2, premiumOnly: true, userFound: true),
+        ),
+      ),
+    );
+
+    expect(find.byIcon(PhosphorIconsFill.smiley), findsOneWidget);
+    expect(find.byIcon(PhosphorIconsFill.crown), findsNothing);
+  });
+
   test('the face badge scales with the glyph, 11 to 14dp', () {
     expect(StatusFace.sizeFor(18), 11);
     expect(StatusFace.sizeFor(24), 12);

@@ -172,7 +172,7 @@ class _MapScreenState extends State<MapScreen>
   static const _centreSlack = 24.0;
 
   /// The tapped cache and its distance from the user: the card shows this.
-  ({Cache cache, double meters})? _selected;
+  ({Cache cache, double? meters})? _selected;
 
   /// A failed search: retryable on its own.
   String? _searchError;
@@ -561,7 +561,7 @@ class _MapScreenState extends State<MapScreen>
       // The site answers with the nearest caches first: a capped answer has
       // no pins near the box's edge, so it covers only the view it was asked
       // for.
-      final covered = answer.total > caches.length ? view : box;
+      final covered = answer.capped ? view : box;
       _cache.store(covered, caches, DateTime.now());
       final visible = _visibleBox(_mapController.camera);
       setState(() {
@@ -1033,7 +1033,7 @@ class _MapScreenState extends State<MapScreen>
       for (final c in _caches)
         if (c.geocode != selected?.geocode) _markerFor(c, selected: false),
     ];
-    _selectedMarker = selected == null
+    _selectedMarker = selected == null || !selected.hasCoordinates
         ? null
         : _markerFor(selected, selected: true);
   }
@@ -1045,9 +1045,12 @@ class _MapScreenState extends State<MapScreen>
     } else if (c.userDidNotFind) {
       status = 'did not find';
     }
-    final label = status == null
-        ? '${c.name}, ${c.typeName}'
-        : '${c.name}, ${c.typeName}, $status';
+    final label = [
+      c.name,
+      c.typeName,
+      if (c.premiumOnly) 'premium',
+      ?status,
+    ].join(', ');
     return _CacheMarker(
       cache: c,
       point: LatLng(c.lat, c.lon),
@@ -1081,6 +1084,7 @@ class _MapScreenState extends State<MapScreen>
               selected: selected,
               userFound: c.userFound,
               userDidNotFind: c.userDidNotFind,
+              premiumOnly: c.premiumOnly,
             ),
           ),
         ),
@@ -1132,19 +1136,22 @@ class _MapScreenState extends State<MapScreen>
 
   void _openPopup(Cache cache) {
     // Without a position fix the camera centre is where the user is
-    // looking: the distance is measured from there.
+    // looking: the distance is measured from there. A cache with no
+    // coordinates has no distance at all.
     final origin =
         _center ??
         (
           lat: _mapController.camera.center.latitude,
           lon: _mapController.camera.center.longitude,
         );
-    final meters = Geolocator.distanceBetween(
-      origin.lat,
-      origin.lon,
-      cache.lat,
-      cache.lon,
-    );
+    final meters = cache.hasCoordinates
+        ? Geolocator.distanceBetween(
+            origin.lat,
+            origin.lon,
+            cache.lat,
+            cache.lon,
+          )
+        : null;
     setState(() {
       _selected = (cache: cache, meters: meters);
       _rebuildMarkers();
@@ -1206,6 +1213,12 @@ class _MapScreenState extends State<MapScreen>
         final shown = onMap != null && rank(onMap) >= rank(cache)
             ? onMap
             : cache;
+        if (!shown.hasCoordinates) {
+          // A Premium cache on a basic account has no position: there is no
+          // pin to add and nothing to fly to, so the card is the whole answer.
+          _openPopup(shown);
+          return;
+        }
         if (index < 0) {
           _caches = [..._caches, cache];
         } else if (rank(cache) > rank(_caches[index])) {
