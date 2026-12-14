@@ -25,6 +25,22 @@ void main() {
     );
   });
 
+  test('a month word parses in either order', () {
+    expect(parseLogVisited('5 Mar 2026', dayFirst: true), DateTime(2026, 3, 5));
+    expect(
+      parseLogVisited('5 March 2026', dayFirst: true),
+      DateTime(2026, 3, 5),
+    );
+    expect(
+      parseLogVisited('Mar 5, 2026', dayFirst: false),
+      DateTime(2026, 3, 5),
+    );
+  });
+
+  test('a month word too short to name a month is null', () {
+    expect(parseLogVisited('5 Ma 2026', dayFirst: true), isNull);
+  });
+
   test('nonsense is null', () {
     expect(parseLogVisited('not a date', dayFirst: true), isNull);
     expect(parseLogVisited('', dayFirst: true), isNull);
