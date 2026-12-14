@@ -366,6 +366,47 @@ void main() {
     expect(page.caches.map((c) => c.geocode), ['GCOK1']);
   });
 
+  test('a premium row with no position is kept out of the map', () async {
+    final client = await clientWith(
+      body: jsonEncode({
+        'total': 2,
+        'results': [
+          {
+            'code': 'GC9XKQ2',
+            'name': 'Members Only',
+            'geocacheType': 2,
+            'premiumOnly': true,
+          },
+          {
+            'code': 'GCOK1',
+            'name': 'OK Cache',
+            'geocacheType': 3,
+            'postedCoordinates': {'latitude': 51.5, 'longitude': -2.6},
+          },
+        ],
+      }),
+    );
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.caches.map((c) => c.geocode), ['GCOK1']);
+    expect(page.capped, isFalse);
+  });
+
+  test('a total beyond the rows sent marks the answer capped', () async {
+    final client = await clientWith(
+      body: jsonEncode({
+        'total': 500,
+        'results': [
+          {
+            'code': 'GCOK1',
+            'postedCoordinates': {'latitude': 51.5, 'longitude': -2.6},
+          },
+        ],
+      }),
+    );
+    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(page.capped, isTrue);
+  });
+
   /// A client whose probe talks to [handler] instead of the live site.
   GeocachingClient probeClient(
     Future<Response> Function(Request) handler, {

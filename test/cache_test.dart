@@ -23,6 +23,8 @@ void main() {
     expect(results[1].geocode, 'GC8MQR7J');
     expect(results[1].typeName, 'Unknown (Mystery)');
     expect(results[1].typeId, 8);
+    expect(results.first.premiumOnly, isFalse);
+    expect(results[1].premiumOnly, isTrue);
   });
 
   test('type ids use the site waypoint types', () {

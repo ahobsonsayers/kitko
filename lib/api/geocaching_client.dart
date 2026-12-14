@@ -76,17 +76,23 @@ class SearchPage {
     required this.caches,
     required this.total,
     this.logDates = const {},
+    this.capped = false,
   });
 
   final List<Cache> caches;
   final int total;
 
+  /// Whether the site left caches out of this answer: true when [total]
+  /// exceeds the rows it sent.
+  final bool capped;
+
   /// Raw My Logs date text keyed by GC code.
   final Map<String, String> logDates;
 }
 
-/// A GC code that cannot be turned into a cache (missing, premium, or an
-/// unreadable page).
+/// A GC code that cannot be turned into a cache (missing or an unreadable
+/// page). A Premium lock page is not a failure: it yields a cache with no
+/// coordinates.
 class CacheLookupException implements Exception {
   CacheLookupException(this.message);
 
@@ -151,10 +157,15 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   String? _token;
 
+  /// The account's profile, read once per session; the search row and the
+  /// account hub must not read it twice.
+  UserProfile? _cachedProfile;
+
   /// Forgets everything the current session earned: the token and every page
   /// parsed with it. A new sign-in must not read the previous user's pages.
   void resetSession() {
     _token = null;
+    _cachedProfile = null;
     _detailsCache.clear();
     _logsCache.clear();
     _galleryCache.clear();
@@ -215,7 +226,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// [lat],[lon] are the centre of the viewport and [box] its bounds: a map
   /// search answers with the caches inside that rectangle only, which keeps
   /// both the response and the number of pins on the map small. The answer is
-  /// the nearest [take] caches, so [SearchPage.total] tells whether caches
+  /// the nearest [take] caches, so [SearchPage.capped] tells whether caches
   /// inside the box were left out.
   Future<SearchPage> searchViewport({
     required double lat,
@@ -265,7 +276,12 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       final date = _foundDates[cache.geocode];
       if (date != null) dates[cache.geocode] = date;
     }
-    return SearchPage(caches: page.caches, total: page.total, logDates: dates);
+    return SearchPage(
+      caches: page.caches,
+      total: page.total,
+      logDates: dates,
+      capped: page.capped,
+    );
   }
 
   Future<void> _fillFoundDates(SearchPage page) async {
@@ -641,6 +657,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// still a 200, so `isLoggedIn` decides whether the session is alive.
   @override
   Future<UserProfile> profile() async {
+    final cached = _cachedProfile;
+    if (cached != null) return cached;
     final response = await _client
         .get(
           Uri.parse('$_base/play/serverparameters/params'),
@@ -669,7 +687,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     }
     final avatar = user['avatarUrl'];
     final reference = user['referenceCode'];
-    return UserProfile(
+    return _cachedProfile = UserProfile(
       username: username,
       avatarUrl: _normalizeAvatar(avatar is String ? avatar : null),
       referenceCode: reference is String && reference.isNotEmpty
@@ -1072,25 +1090,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
     final html = utf8.decode(response.bodyBytes, allowMalformed: true);
     final document = html_parser.parse(html);
-    if (document.querySelector('.lock-icon') != null) {
-      throw CacheLookupException('Cache $code is for Premium members only');
-    }
     final name =
         document.querySelector('#ctl00_ContentBody_CacheName')?.text.trim() ??
         document.querySelector('h1.heading-3')?.text.trim();
-    final coordinates = document.querySelector('#uxLatLon')?.text.trim();
-    if (name == null ||
-        name.isEmpty ||
-        coordinates == null ||
-        coordinates.isEmpty) {
-      throw CacheLookupException('Could not read cache $code');
-    }
-    final ({double lat, double lon}) point;
-    try {
-      point = parseGcCoordinate(coordinates);
-    } on FormatException {
-      throw CacheLookupException('Could not read the coordinates of $code');
-    }
     // Live pages write the icon as xlink:href, which package:html keys by
     // AttributeName; read the values instead of a string key.
     final typeHrefs = <String?>[
@@ -1098,17 +1100,54 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         ...use.attributes.values,
     ];
     final typeId = _typeIdFromIcon(typeHrefs);
-    final pageCode = document.querySelector('.CoordInfoCode')?.text.trim();
+    final typeName = Cache.types[typeId]?.name ?? 'Cache';
+    final pageCode =
+        document.querySelector('.CoordInfoCode')?.text.trim() ??
+        document.querySelector('.span__gccode')?.text.trim();
+    final geocode = pageCode == null || pageCode.isEmpty ? code : pageCode;
+
+    // A basic account gets the lock page: the site still states the cache's
+    // name, code and type, and withholds the coordinates and details.
+    if (document.querySelector('.lock-icon') != null) {
+      return Cache(
+        geocode: geocode,
+        name: name == null || name.isEmpty ? geocode : name,
+        typeId: typeId,
+        typeName: typeName,
+        lat: 0,
+        lon: 0,
+        hasCoordinates: false,
+        premiumOnly: true,
+      );
+    }
+
+    final coordinates = document.querySelector('#uxLatLon')?.text.trim();
+    if (name == null ||
+        name.isEmpty ||
+        coordinates == null ||
+        coordinates.isEmpty) {
+      throw CacheLookupException('Could not read cache $code');
+    }
+    // The site warns on the page of any cache only Premium members may open.
+    final premiumOnly =
+        document.querySelector('p.Warning.NoBottomSpacing') != null;
+    final ({double lat, double lon}) point;
+    try {
+      point = parseGcCoordinate(coordinates);
+    } on FormatException {
+      throw CacheLookupException('Could not read the coordinates of $code');
+    }
     final logType = _ownLogType(document);
     final cache = Cache(
-      geocode: pageCode == null || pageCode.isEmpty ? code : pageCode,
+      geocode: geocode,
       name: name,
       typeId: typeId,
-      typeName: Cache.types[typeId]?.name ?? 'Cache',
+      typeName: typeName,
       lat: point.lat,
       lon: point.lon,
       userFound: logType == 2 || logType == 10 || logType == 11,
       userDidNotFind: logType == 3,
+      premiumOnly: premiumOnly,
     );
     // The card would fetch this same page again: keep what it needs now.
     try {
@@ -1398,9 +1437,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   /// Skips anything unusable: non-map payloads, elements without code or
-  /// without parseable coordinates ([Cache.fromJson] rejects those), and
-  /// repeated codes. A broken element or drifted shape must never crash —
-  /// worst case it returns fewer or no pins.
+  /// without a position ([Cache.fromJson] rejects those, and a Premium cache
+  /// on a basic account has none), and repeated codes. A broken element or
+  /// drifted shape must never crash — worst case it returns fewer or no pins.
   SearchPage _parsePage(String body) {
     final Object? json;
     try {
@@ -1431,7 +1470,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final total = rawTotal is num && rawTotal.isFinite
         ? rawTotal.toInt()
         : caches.length;
-    return SearchPage(caches: caches, total: total);
+    return SearchPage(
+      caches: caches,
+      total: total,
+      capped: total > results.length,
+    );
   }
 }
 

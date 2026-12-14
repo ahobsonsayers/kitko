@@ -1,7 +1,6 @@
 /// A geocache as returned by the geocaching.com search API.
 ///
-/// Field values come from the site's search API; premium cache-attribute
-/// information is intentionally not modeled. The user's own log status is
+/// Field values come from the site's search API. The user's own log status is
 /// kept so the map and the account lists agree.
 class Cache {
   const Cache({
@@ -15,6 +14,7 @@ class Cache {
     this.userDidNotFind = false,
     this.hasCoordinates = true,
     this.favoritePoints,
+    this.premiumOnly = false,
   });
 
   /// A row whose cache page could not be read: shown in a list, never on the
@@ -51,39 +51,45 @@ class Cache {
   /// The site's favourite-point count, when the search result carries it.
   final int? favoritePoints;
 
+  /// Whether the cache is for Premium members only. The site withholds its
+  /// coordinates and details from a basic account, so such a cache can exist
+  /// without a map position.
+  final bool premiumOnly;
+
   /// Throws [FormatException] when the coordinates are missing, not numeric
   /// or not finite: callers skip such entries rather than pin at lat/lon 0.
   factory Cache.fromJson(Map<String, dynamic> json) {
     final coords = json['postedCoordinates'];
     final rawLat = coords is Map<String, dynamic> ? coords['latitude'] : null;
     final rawLon = coords is Map<String, dynamic> ? coords['longitude'] : null;
-    if (rawLat is! num ||
-        rawLon is! num ||
-        !rawLat.isFinite ||
-        !rawLon.isFinite) {
+    final lat = rawLat is num && rawLat.isFinite ? rawLat.toDouble() : null;
+    final lon = rawLon is num && rawLon.isFinite ? rawLon.toDouble() : null;
+    if (lat == null || lon == null) {
       throw const FormatException('missing or invalid postedCoordinates');
     }
-    final rawType = json['geocacheType'];
-    final typeId = rawType is num && rawType.isFinite ? rawType.toInt() : null;
+    final premiumOnly = json['premiumOnly'] == true;
+    final typeId = _typeId(json['geocacheType']);
     final rawName = json['name'];
     final rawCode = json['code'];
-    final rawFound = json['userFound'];
-    final rawDidNotFind = json['userDidNotFind'];
-    final rawFavorites = json['favoritePoints'];
     return Cache(
       geocode: rawCode is String ? rawCode : '',
       name: rawName is String ? rawName : '',
       typeId: typeId,
       typeName: types[typeId]?.name ?? 'Cache',
-      lat: rawLat.toDouble(),
-      lon: rawLon.toDouble(),
-      userFound: rawFound is bool && rawFound,
-      userDidNotFind: rawDidNotFind is bool && rawDidNotFind,
-      favoritePoints: rawFavorites is num && rawFavorites.isFinite
-          ? rawFavorites.toInt()
-          : null,
+      lat: lat,
+      lon: lon,
+      userFound: json['userFound'] == true,
+      userDidNotFind: json['userDidNotFind'] == true,
+      premiumOnly: premiumOnly,
+      favoritePoints: _favoritePoints(json['favoritePoints']),
     );
   }
+
+  static int? _typeId(Object? raw) =>
+      raw is num && raw.isFinite ? raw.toInt() : null;
+
+  static int? _favoritePoints(Object? raw) =>
+      raw is num && raw.isFinite ? raw.toInt() : null;
 
   /// The cache with its logged state changed and everything else kept.
   Cache copyWith({bool? userFound, bool? userDidNotFind}) => Cache(
@@ -97,6 +103,7 @@ class Cache {
     userDidNotFind: userDidNotFind ?? this.userDidNotFind,
     hasCoordinates: hasCoordinates,
     favoritePoints: favoritePoints,
+    premiumOnly: premiumOnly,
   );
 
   /// The cache with the state of my own logs, after an edit or a delete.

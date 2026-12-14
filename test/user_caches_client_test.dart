@@ -130,6 +130,31 @@ void main() {
     expect(profile.isPremium, isTrue);
   });
 
+  test('profile is read once per session', () async {
+    final client = clientWith((_) async => Response(profileRaw, 200));
+
+    await client.profile();
+    await client.profile();
+
+    expect(
+      requests.where((r) => r.url.path.contains('serverparameters')).length,
+      1,
+    );
+  });
+
+  test('resetSession makes the next profile read fresh', () async {
+    final client = clientWith((_) async => Response(profileRaw, 200));
+
+    await client.profile();
+    client.resetSession();
+    await client.profile();
+
+    expect(
+      requests.where((r) => r.url.path.contains('serverparameters')).length,
+      2,
+    );
+  });
+
   test('an anonymous profile response means the session expired', () async {
     const anonymous = '''
 var serverParameters = {
@@ -235,25 +260,41 @@ var serverParameters = {
     );
   });
 
-  test('lookupCode reports a premium-only page', () async {
+  test('lookupCode marks an unlocked Premium cache', () async {
+    const page = '''
+<html><body>
+  <p class="Warning NoBottomSpacing">This cache is for Premium members only.</p>
+  <span id="ctl00_ContentBody_CacheName">Members Only</span>
+  <span class="CoordInfoCode">GC9XKQ2</span>
+  <span id="uxLatLon">N 51° 27.000 W 002° 35.400</span>
+  <svg><use xlink:href="/app/ui-icons/sprites/cache-types.svg#icon-2"/></svg>
+</body></html>
+''';
+    final client = clientWith((_) async => pageResponse(page));
+
+    final cache = await client.lookupCode('GC9XKQ2');
+    expect(cache.premiumOnly, isTrue);
+    expect(cache.hasCoordinates, isTrue);
+    expect(cache.name, 'Members Only');
+  });
+
+  test('lookupCode returns a premium-only page without coordinates', () async {
     const premium = '''
 <html><body>
   <div class="illustration lock-icon"></div>
-  <h1 class="heading-3">Premium Cache</h1>
+  <h1 class="heading-3">Members Only</h1>
+  <span class="span__gccode">GC9XKQ2</span>
+  <svg><use xlink:href="/app/ui-icons/sprites/cache-types.svg#icon-2"/></svg>
 </body></html>
 ''';
     final client = clientWith((_) async => pageResponse(premium));
 
-    expect(
-      client.lookupCode('GCXXXX'),
-      throwsA(
-        isA<CacheLookupException>().having(
-          (error) => error.message,
-          'message',
-          contains('Premium'),
-        ),
-      ),
-    );
+    final cache = await client.lookupCode('GC9XKQ2');
+    expect(cache.premiumOnly, isTrue);
+    expect(cache.name, 'Members Only');
+    expect(cache.geocode, 'GC9XKQ2');
+    expect(cache.typeId, 2);
+    expect(cache.hasCoordinates, isFalse);
   });
 
   Response dnfPage(String code, String name, {int? logType}) => pageResponse('''
