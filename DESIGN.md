@@ -330,6 +330,8 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 **The status face.** A white circle with a Phosphor Fill smiley (Trail Green, found) or sad face (Signal Red, Did Not Find), sized to half the glyph it sits on, clamped 11–14 dp, or to an explicit size where it stands alone (the log faces strip uses 22 dp, a log row's face 16 dp), with a black12 hairline and a 2 blur shadow. It is the only way status appears on the map or in a list. Inside the card it drops the shadow, and a log that is neither a find nor a DNF swaps the glyph — notepad for a note, wrench for maintenance, speech bubble for anything else — all in Quiet Ink, so colour stays the answer and shape carries the kind.
 
+**The access mark.** A Premium-only cache is named in a list row by a 14 dp Quiet Ink mark after `Type · Code`: a crown and `Premium` for a Premium account, a lock and `Premium only` for a Basic one. Its pin carries the crown at the top-right when no logged status owns that corner. The card always keeps the lock, because there the details really are shut, with `Premium members only` on the faded skeleton. The crown says the cache is premium, not that you cannot open it. It never promises a position a basic account does not have.
+
 **The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading", or the `© OSM` credit alone. Bottom-left, credit first. The credit's touch target is 48 dp tall behind its 30 dp pill. The acquiring pill is the same surface at 30 dp square, a circle, with the spinner alone and no label; it sits 8 dp above the locate button, centred on it. The bottom-left pill keeps "Loading".
 
 **The app mark.** The teardrop silhouette itself, drawn at 112 dp in the scheme primary, is the welcome screen's hero. No stock glyph stands in for the app.
@@ -349,6 +351,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 ### Do:
 
 - **Do** keep the map's own palette for cache data: fill = type, ring = selection, face = status, blue dot = you.
+- **Do** mark a Premium-only cache with the crown for a Premium account and the lock with `Premium only` for a Basic one, and never guess a position the site withheld.
 - **Do** keep touch targets at 48 dp or more, with at least 8 dp of separation between map controls.
 - **Do** size type through `textTheme` roles in sp, and check the layout at 1.3× system font scale.
 - **Do** use Map Surface (`surface`) for anything floating over the map, so the raster shows through the gaps and not through the components.
