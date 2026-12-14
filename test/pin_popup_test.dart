@@ -1663,6 +1663,34 @@ void main() {
     expect(comment.top, lessThan(meta.top));
   });
 
+  testWidgets('a day-first device writes the card dates its own way', (
+    tester,
+  ) async {
+    tester.binding.platformDispatcher.localeTestValue = const Locale(
+      'en',
+      'GB',
+    );
+    addTearDown(tester.binding.platformDispatcher.clearLocaleTestValue);
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(geocode: 'GC9XKQ1', placedDate: '11/20/2019'),
+      logs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'TestCacher',
+          date: '11/20/2026',
+          text: 'TFTC',
+        ),
+      ],
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('20/11/2019'), findsOneWidget);
+
+    await scrollTo(tester, find.byKey(const ValueKey('log-0')));
+    expect(find.text('TestCacher · 20/11/2026'), findsOneWidget);
+  });
+
   testWidgets('every log row carries its own face', (tester) async {
     final loader = FakeDetailsLoader(page: _page, logs: _mixLogs(1, 1));
     await pumpCard(tester, loader: loader);

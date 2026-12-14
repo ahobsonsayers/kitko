@@ -55,7 +55,7 @@ void main() {
     expect(find.text('1.5 km'), findsNothing);
   });
 
-  testWidgets('shows the raw log date under the facts', (tester) async {
+  testWidgets('shows the log date under the facts', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -69,6 +69,30 @@ void main() {
     );
 
     expect(find.text('Logged 11/20/2026'), findsOneWidget);
+  });
+
+  testWidgets('a day-first device writes the log date its own way', (
+    tester,
+  ) async {
+    tester.binding.platformDispatcher.localeTestValue = const Locale(
+      'en',
+      'GB',
+    );
+    addTearDown(tester.binding.platformDispatcher.clearLocaleTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(
+            cache: cache,
+            logDate: '11/20/2026',
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Logged 20/11/2026'), findsOneWidget);
   });
 
   testWidgets('reports a tap', (tester) async {

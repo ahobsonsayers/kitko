@@ -11,9 +11,10 @@ import 'package:geocache/api/error_message.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/api/log_models.dart';
 import 'package:geocache/api/user_profile.dart';
+import 'package:geocache/format/date.dart';
+import 'package:geocache/log/log_date.dart';
 import 'package:geocache/log/log_draft_store.dart';
 import 'package:geocache/log/log_edit_target.dart';
-import 'package:geocache/log/log_date.dart';
 import 'package:geocache/log/log_editor.dart';
 import 'package:geocache/log/log_photo_grid.dart';
 import 'package:geocache/log/log_photo_picker.dart';
@@ -80,21 +81,6 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     height: 18,
     child: CircularProgressIndicator(strokeWidth: 2),
   );
-
-  static const _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
 
   LogFormInfo? _info;
   bool _loading = true;
@@ -218,10 +204,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   }
 
   String get _dateLabel {
-    final now = DateTime.now();
-    final day = '${_date.day} ${_months[_date.month - 1]}';
-    if (_date.year != now.year) return '$day ${_date.year}';
-    return _isToday(_date) ? 'Today · $day' : day;
+    final date = formatDate(_date);
+    return _isToday(_date) ? 'Today · $date' : date;
   }
 
   Future<void> _loadForm() async {
@@ -668,9 +652,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   /// Whether the site's own log already carries the whole edit, not just the
   /// text: a date-only or favourite-only change must not count as saved.
   bool _matchesEdit(CacheLog log, int typeId) {
-    final country =
-        WidgetsBinding.instance.platformDispatcher.locale.countryCode;
-    final date = parseLogVisited(log.date, dayFirst: country != 'US');
+    final date = parseLogVisited(log.date, dayFirst: deviceDayFirst);
     return LogType.fromName(log.type)?.id == typeId &&
         plainLogText(log.text) == plainLogText(logHtmlFrom(_editor)) &&
         date != null &&

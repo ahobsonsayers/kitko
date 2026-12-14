@@ -89,6 +89,22 @@ void main() {
     expect(find.textContaining('TFTC'), findsOneWidget);
   });
 
+  testWidgets('a day-first device writes the date its own way', (tester) async {
+    tester.binding.platformDispatcher.localeTestValue = const Locale(
+      'en',
+      'GB',
+    );
+    addTearDown(tester.binding.platformDispatcher.clearLocaleTestValue);
+    logger.myLogs = [log(date: '11/20/2026')];
+    await open(tester);
+
+    expect(find.text('20/11/2026'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Found it on 20/11/2026'), findsOneWidget);
+  });
+
   testWidgets('delete asks once and removes the row', (tester) async {
     await open(tester);
 
@@ -186,7 +202,7 @@ void main() {
     expect(find.byKey(const ValueKey('my-log-GL26')), findsOneWidget);
   });
 
-  testWidgets('a US device reads the date month first and posts noon', (
+  testWidgets('a US device writes the editor date its own way and posts noon', (
     tester,
   ) async {
     tester.binding.platformDispatcher.localeTestValue = const Locale(
@@ -194,16 +210,16 @@ void main() {
       'US',
     );
     addTearDown(tester.binding.platformDispatcher.clearLocaleTestValue);
-    logger.myLogs = [log(date: '05/03/2026')];
+    logger.myLogs = [log(date: 'Nov 5, 2026')];
     await open(tester);
 
     await tester.tap(find.byKey(const ValueKey('edit-GL1')));
     await tester.pumpAndSettle();
-    expect(find.text('3 May'), findsOneWidget);
+    expect(find.text('11/05/2026'), findsOneWidget);
 
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
-    expect(logger.lastUpdateDraft!.date, DateTime(2026, 5, 3, 12));
+    expect(logger.lastUpdateDraft!.date, DateTime(2026, 11, 5, 12));
   });
 
   testWidgets('an empty list says so', (tester) async {

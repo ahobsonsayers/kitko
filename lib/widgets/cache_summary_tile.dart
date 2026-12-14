@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/cache.dart';
+import '../format/date.dart';
 import '../format/distance.dart';
 import '../map/cache_pin.dart';
 
@@ -23,8 +24,7 @@ class CacheSummaryTile extends StatelessWidget {
   final VoidCallback? onTap;
   final double? distanceMeters;
 
-  /// The raw log date from My Logs, shown unchanged because the site's locale
-  /// is the one the user already reads.
+  /// The raw log date from My Logs, shown in the device's own date order.
   final String? logDate;
 
   /// Whether the leading glyph carries the logged-status face. Off in account
@@ -72,7 +72,7 @@ class CacheSummaryTile extends StatelessWidget {
         children: [
           facts,
           Text(
-            'Logged $date',
+            'Logged ${formatSiteDate(date)}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(

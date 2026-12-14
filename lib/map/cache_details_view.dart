@@ -15,6 +15,7 @@ import 'package:geocache/log/log_cache_screen.dart';
 import 'package:geocache/log/my_logs_fetch.dart';
 import 'package:geocache/log/my_logs_screen.dart';
 import 'package:geocache/format/coordinates.dart';
+import 'package:geocache/format/date.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
@@ -729,7 +730,7 @@ class _Facts extends StatelessWidget {
       'fact-Placed',
       PhosphorIconsFill.calendarBlank,
       'Placed',
-      details.placedDate,
+      details.placedDate == null ? null : formatSiteDate(details.placedDate!),
     );
 
     // Each fact keeps its cell, so an absent one never moves its partner.
@@ -1487,7 +1488,7 @@ class _LogTile extends StatelessWidget {
                     ],
                   ),
                 Text(
-                  '${log.author} · ${log.date}',
+                  '${log.author} · ${formatSiteDate(log.date)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

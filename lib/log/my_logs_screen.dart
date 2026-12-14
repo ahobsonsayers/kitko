@@ -7,6 +7,7 @@ import 'package:geocache/api/cache_logger.dart';
 import 'package:geocache/api/error_message.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/api/log_models.dart';
+import 'package:geocache/format/date.dart';
 import 'package:geocache/log/log_cache_screen.dart';
 import 'package:geocache/log/log_date.dart';
 import 'package:geocache/log/log_edit_target.dart';
@@ -113,7 +114,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete this log?'),
-        content: Text('${log.type} on ${log.date}'),
+        content: Text('${log.type} on ${formatSiteDate(log.date)}'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -205,13 +206,8 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
     setState(() => _error = message);
   }
 
-  DateTime? _dateOf(CacheLog log) {
-    // The device's locale, not the app's: the app supports only `en`, whose
-    // resolved locale has no country and would always read day first.
-    final country =
-        WidgetsBinding.instance.platformDispatcher.locale.countryCode;
-    return parseLogVisited(log.date, dayFirst: country != 'US');
-  }
+  DateTime? _dateOf(CacheLog log) =>
+      parseLogVisited(log.date, dayFirst: deviceDayFirst);
 
   @override
   Widget build(BuildContext context) {
@@ -282,7 +278,10 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(log.type, style: theme.textTheme.titleSmall),
-                Text(log.date, style: theme.textTheme.bodySmall),
+                Text(
+                  formatSiteDate(log.date),
+                  style: theme.textTheme.bodySmall,
+                ),
                 if (date == null)
                   Text(
                     "This log's date cannot be read, edit it on the site",
