@@ -43,23 +43,37 @@ void main() {
     controller.dispose();
   });
 
-  Widget host(GlobalKey<LogEditorState> key) => MaterialApp(
-    localizationsDelegates: const [
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-      FlutterQuillLocalizations.delegate,
-    ],
-    supportedLocales: const [Locale('en')],
-    home: Scaffold(
-      body: LogEditor(key: key, controller: controller),
-    ),
-  );
+  Widget host(GlobalKey<LogEditorState> key, {String? placeholder}) =>
+      MaterialApp(
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          FlutterQuillLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('en')],
+        home: Scaffold(
+          body: LogEditor(
+            key: key,
+            controller: controller,
+            placeholder: placeholder ?? 'Tell your story',
+          ),
+        ),
+      );
 
   testWidgets('the editor shows its placeholder', (tester) async {
     await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
 
     expect(find.text('Tell your story'), findsOneWidget);
+  });
+
+  testWidgets('a passed placeholder replaces the default', (tester) async {
+    await tester.pumpWidget(
+      host(GlobalKey<LogEditorState>(), placeholder: 'A hint'),
+    );
+
+    expect(find.text('A hint'), findsOneWidget);
+    expect(find.text('Tell your story'), findsNothing);
   });
 
   testWidgets('the toolbar carries the seven controls', (tester) async {

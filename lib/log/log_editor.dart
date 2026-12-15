@@ -47,11 +47,15 @@ class LogEditor extends StatefulWidget {
     required this.controller,
     this.enabled = true,
     this.onChanged,
+    this.placeholder = 'Tell your story',
   });
 
   final QuillController controller;
   final bool enabled;
   final VoidCallback? onChanged;
+
+  /// The quiet line an empty editor shows.
+  final String placeholder;
 
   @override
   LogEditorState createState() => LogEditorState();
@@ -150,7 +154,7 @@ class LogEditorState extends State<LogEditor> {
                         alignment: Alignment.topLeft,
                         child: IgnorePointer(
                           child: Text(
-                            'Tell your story',
+                            widget.placeholder,
                             style: theme.textTheme.bodyLarge?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
