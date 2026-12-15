@@ -29,7 +29,8 @@ class LogType {
     3: LogType(3, "Didn't find it", PhosphorIconsFill.smileySad),
     4: LogType(4, 'Write note', PhosphorIconsFill.notepad),
     5: LogType(5, 'Archive', PhosphorIconsFill.archive, confirms: true),
-    7: LogType(7, 'Needs archived', PhosphorIconsFill.flag, confirms: true),
+    7: LogType(7, 'Reviewer attention', PhosphorIconsFill.flag, confirms: true),
+
     9: LogType(9, 'Will attend', PhosphorIconsFill.calendarCheck),
     10: LogType(10, 'Attended', PhosphorIconsFill.usersThree, isFind: true),
     11: LogType(
@@ -50,7 +51,7 @@ class LogType {
     25: LogType(25, 'Retract listing', PhosphorIconsFill.arrowCounterClockwise),
     45: LogType(
       45,
-      'Needs maintenance',
+      'Report a problem',
       PhosphorIconsFill.wrench,
       confirms: true,
     ),
@@ -68,11 +69,35 @@ class LogType {
   /// comparison normalises both sides before it matches.
   static LogType? fromName(String name) {
     final wanted = _normalised(name);
+    final renamed = _renamed[wanted];
+    if (renamed != null) return all[renamed];
     for (final type in all.values) {
       if (_normalised(type.label) == wanted) return type;
     }
     return null;
   }
+
+  /// Older names the site still carries in existing logs.
+  static const _renamed = {
+    'needs maintenance': 45,
+    'owner attention requested': 45,
+    'needs archived': 7,
+    'reviewer attention requested': 7,
+  };
+
+  /// The grid's tiles: 7 folds into 45, so one tile carries both problems.
+  static List<LogType> tiles(List<LogType> types) {
+    final hasReport = types.any((type) => type.id == 45);
+    return [
+      for (final type in types)
+        if (!(hasReport && type.id == 7)) type,
+    ];
+  }
+
+  /// Logs only the cache owner can post, shown under their own label.
+  static const ownerOnly = {5, 12, 22, 23, 24, 25, 46};
+
+  static bool isOwnerOnly(int id) => ownerOnly.contains(id);
 
   static String _normalised(String name) =>
       name.trim().replaceAll('\u2019', "'").toLowerCase();

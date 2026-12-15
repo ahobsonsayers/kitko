@@ -18,6 +18,7 @@ import 'package:geocache/log/log_edit_target.dart';
 import 'package:geocache/log/log_editor.dart';
 import 'package:geocache/log/log_photo_grid.dart';
 import 'package:geocache/log/log_photo_picker.dart';
+import 'package:geocache/log/log_problem.dart';
 import 'package:geocache/log/log_trackables.dart';
 import 'package:geocache/log/log_type.dart';
 import 'package:geocache/log/log_type_grid.dart';
@@ -87,6 +88,10 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   String? _infoError;
   int? _typeId;
   int? _defaultTypeId;
+
+  /// The problem reason picked from the sheet, or null when none was.
+  String? _problem;
+  bool _picking = false;
   DateTime _date = DateTime.now();
   late final QuillController _editor;
   final _editorKey = GlobalKey<LogEditorState>();
@@ -252,14 +257,90 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     return types.any((type) => type.id == 2) ? 2 : types.first.id;
   }
 
-  void _selectType(int id) {
+  void _selectType(int tapped) {
     if (_locked) return;
+    // The grid folds type 7 behind the 45 tile, so a tap keeps the picked type.
+    final id =
+        tapped == 45 &&
+            (_typeId == 7 || LogProblem.byCode(_problem)?.typeId == 7)
+        ? 7
+        : tapped;
+    final leavingProblems = id != 45 && id != 7;
     setState(() {
       _typeId = id;
       _textError = null;
       if (LogType.of(id)?.isFind != true) _favorite = false;
+      if (leavingProblems) {
+        _problem = null;
+        if (isProblemSentence(_editor.document.toPlainText())) {
+          _setEditorText('');
+        }
+      }
     });
     _saveDraftSoon();
+    if (tapped == 45 && !_isEdit) unawaited(_openProblems());
+  }
+
+  Future<void> _openProblems() async {
+    final code = await LogProblemSheet.show(context, selected: _problem);
+    if (code == null || !mounted) return;
+    final problem = LogProblem.byCode(code);
+    if (problem == null) return;
+    await _applyProblem(problem);
+  }
+
+  /// Applies a picked reason: the type it posts, its sentence, and the row.
+  Future<void> _applyProblem(LogProblem problem) async {
+    if (_locked || _picking) return;
+    if (problem.code == _problem) return;
+    final text = _editor.document.toPlainText().trim();
+    final writes = problem.sentence.isNotEmpty;
+    if (writes && text.isNotEmpty && !isProblemSentence(text)) {
+      _picking = true;
+      final replace = await _confirmReplace();
+      _picking = false;
+      if (replace != true || !mounted) return;
+    }
+    setState(() {
+      _problem = problem.code;
+      _typeId = problem.typeId;
+      _textError = null;
+      if (writes) {
+        _setEditorText(problem.sentence);
+      } else if (isProblemSentence(text)) {
+        _setEditorText('');
+      }
+    });
+    _saveDraftSoon();
+  }
+
+  Future<bool?> _confirmReplace() => showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('This reason will replace your text. Continue?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Continue'),
+        ),
+      ],
+    ),
+  );
+
+  /// The one place the editor's whole document is rewritten.
+  void _setEditorText(String text) {
+    final insert = text.isEmpty ? '\n' : '$text\n';
+    _editor.document = Document.fromJson([
+      {'insert': insert},
+    ]);
+    _editor.updateSelection(
+      TextSelection.collapsed(offset: insert.length - 1),
+      ChangeSource.local,
+    );
   }
 
   Future<void> _loadExtras() async {
@@ -309,11 +390,14 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   Future<void> _restoreDraft(List<LogType> types) async {
     final saved = await _draftStore.read(widget.cache.geocode);
     if (saved == null || !mounted) return;
-    if (saved.typeId != null && types.any((type) => type.id == saved.typeId)) {
-      _typeId = saved.typeId;
-    }
+    final typeRestored =
+        saved.typeId != null && types.any((type) => type.id == saved.typeId);
+    if (typeRestored) _typeId = saved.typeId;
     _date = saved.date;
     _favorite = saved.favorite;
+    _problem = typeRestored && (saved.typeId == 45 || saved.typeId == 7)
+        ? LogProblem.byCode(saved.problem)?.code
+        : null;
     _actions
       ..clear()
       ..addAll(saved.trackables);
@@ -347,6 +431,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         deltaJson: jsonEncode(_editor.document.toDelta().toJson()),
         favorite: _favorite,
         trackables: Map.of(_actions),
+        problem: _problem,
       ),
     );
   }
@@ -686,16 +771,22 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   }
 
   Future<bool?> _confirm(LogType type) {
-    final archive = type.id == 5;
+    final (title, content) = switch (type.id) {
+      5 => ('Archive this cache?', 'Other cachers will no longer see it.'),
+      7 => (
+        'Ask for this cache to be reviewed?',
+        'A volunteer reviewer will check this cache.',
+      ),
+      _ => (
+        'Report a problem?',
+        'This tells the cache owner that the cache needs attention.',
+      ),
+    };
     return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(archive ? 'Archive this cache?' : 'Report a problem?'),
-        content: Text(
-          archive
-              ? 'Other cachers will no longer see it.'
-              : 'This tells the cache owner that the cache needs attention.',
-        ),
+        title: Text(title),
+        content: Text(content),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -907,6 +998,19 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     final style = theme.textTheme.labelLarge?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final tiles = LogType.tiles(types);
+    final mainTypes = [
+      for (final type in tiles)
+        if (!LogType.isOwnerOnly(type.id)) type,
+    ];
+    final ownerTypes = [
+      for (final type in tiles)
+        if (LogType.isOwnerOnly(type.id)) type,
+    ];
+    final selected = _typeId == 7 && tiles.any((type) => type.id == 45)
+        ? 45
+        : _typeId;
+    final problem = LogProblem.byCode(_problem);
     return _centred(
       ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -918,11 +1022,28 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           Text('What happened?', style: style),
           const SizedBox(height: 8),
           LogTypeGrid(
-            types: types,
-            selected: _typeId,
+            types: mainTypes,
+            selected: selected,
             onSelected: _selectType,
             enabled: !_locked,
           ),
+          if (ownerTypes.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Text('As the owner', style: style),
+                const SizedBox(width: 8),
+                const Expanded(child: Divider(height: 1)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LogTypeGrid(
+              types: ownerTypes,
+              selected: selected,
+              onSelected: _selectType,
+              enabled: !_locked,
+            ),
+          ],
           const SizedBox(height: 24),
           ListTile(
             key: const ValueKey('log-date'),
@@ -938,11 +1059,16 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           const SizedBox(height: 24),
           Text('Log', style: style),
           const SizedBox(height: 8),
+          if (problem != null) ...[
+            _problemRow(problem),
+            const SizedBox(height: 8),
+          ],
           LogEditor(
             key: _editorKey,
             controller: _editor,
             enabled: !_locked,
             onChanged: _onChanged,
+            placeholder: problemHintForType(_typeId) ?? 'Tell your story',
           ),
           if (_textError != null)
             Padding(
@@ -1010,6 +1136,65 @@ class _LogCacheScreenState extends State<LogCacheScreen>
             ],
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _problemRow(LogProblem problem) {
+    final theme = Theme.of(context);
+    final warn = problem.archive;
+    final ink = warn
+        ? theme.colorScheme.onErrorContainer
+        : theme.colorScheme.onSurfaceVariant;
+    return Material(
+      color: warn
+          ? theme.colorScheme.errorContainer
+          : theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
+          color: warn
+              ? theme.colorScheme.errorContainer
+              : theme.colorScheme.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Semantics(
+        button: true,
+        label: '${problem.label}. Change',
+        onTap: _locked ? null : () => unawaited(_openProblems()),
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: _locked ? null : () => unawaited(_openProblems()),
+          child: SizedBox(
+            height: 48,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                children: [
+                  Icon(problem.icon, size: 15, color: ink),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      problem.label,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: ink,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'Change',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: warn ? ink : theme.colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

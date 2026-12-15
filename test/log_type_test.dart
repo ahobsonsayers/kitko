@@ -52,6 +52,32 @@ void main() {
     expect(LogType.fromName('Something new'), isNull);
   });
 
+  test("the site's new attention names find their types", () {
+    expect(LogType.fromName('Owner attention requested')?.id, 45);
+    expect(LogType.fromName('Reviewer attention requested')?.id, 7);
+  });
+
+  test('the problem tile reads as the job', () {
+    expect(LogType.of(45)!.label, 'Report a problem');
+  });
+
+  test('type 7 folds into the report tile when 45 is offered', () {
+    final withReport = LogType.tiles(LogType.selectable([2, 3, 45, 7]));
+    expect(withReport.map((t) => t.id), [2, 3, 45]);
+
+    final alone = LogType.tiles(LogType.selectable([2, 3, 7]));
+    expect(alone.map((t) => t.id), [2, 3, 7]);
+  });
+
+  test('owner-only types are marked', () {
+    for (final id in [5, 12, 22, 23, 24, 25, 46]) {
+      expect(LogType.isOwnerOnly(id), isTrue, reason: 'id $id');
+    }
+    for (final id in [2, 3, 4, 7, 45, 18, 74]) {
+      expect(LogType.isOwnerOnly(id), isFalse, reason: 'id $id');
+    }
+  });
+
   test('the site title-cases names the table spells in sentence case', () {
     expect(LogType.fromName('Needs Maintenance')?.id, 45);
     expect(LogType.fromName('Owner Maintenance')?.id, 46);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -124,6 +125,34 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.pumpAndSettle();
+  }
+
+  Finder tile(String label) =>
+      find.descendant(of: find.byType(LogTypeGrid), matching: find.text(label));
+
+  void setText(WidgetTester tester, String text) {
+    final editor = tester.widget<LogEditor>(find.byType(LogEditor));
+    editor.controller.document = Document.fromJson([
+      {'insert': '$text\n'},
+    ]);
+  }
+
+  String editorText(WidgetTester tester) => tester
+      .widget<LogEditor>(find.byType(LogEditor))
+      .controller
+      .document
+      .toPlainText()
+      .trim();
+
+  Future<void> openProblems(WidgetTester tester) async {
+    await tester.tap(tile('Report a problem'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pickProblem(WidgetTester tester, String label) async {
+    await openProblems(tester);
+    await tester.tap(find.text(label).last);
     await tester.pumpAndSettle();
   }
 
@@ -410,11 +439,13 @@ void main() {
     expect(find.byType(LogCacheScreen), findsNothing);
   });
 
-  testWidgets('Needs maintenance asks before posting', (tester) async {
+  testWidgets('a problem log asks before posting', (tester) async {
     logger.form = const LogFormInfo(logTypes: [45]);
     await open(tester);
-    await tester.tap(find.text('Needs maintenance'));
-    await tester.pump();
+    await tester.tap(tile('Report a problem'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Other'));
+    await tester.pumpAndSettle();
     type(tester, 'Logbook is full');
     await tester.pump();
 
@@ -795,7 +826,7 @@ void main() {
 
   testWidgets('a type change alone asks to discard', (tester) async {
     await open(tester);
-    await tester.tap(find.text('Needs maintenance'));
+    await tester.tap(tile("Didn't find it"));
     await tester.pump();
 
     await tester.tap(find.byIcon(Icons.close));
@@ -1245,6 +1276,290 @@ void main() {
     expect(store.clears, greaterThanOrEqualTo(1));
     expect(store.saved, isEmpty);
     expect(result, 2);
+  });
+
+  testWidgets('the report tile opens the reason sheet', (tester) async {
+    await open(tester);
+    await openProblems(tester);
+
+    expect(find.text('Pick a reason.'), findsOneWidget);
+    for (final label in [
+      'Logbook is full',
+      'Logbook is wet',
+      'Container is damaged',
+      'Cache might be missing',
+      'Other',
+      'Should be archived',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+  });
+
+  testWidgets('a preset reason writes the sentence and the row names it', (
+    tester,
+  ) async {
+    await open(tester);
+    await pickProblem(tester, 'Logbook is wet');
+
+    expect(
+      editorText(tester),
+      'This geocacher reported that the logbook is wet.',
+    );
+    expect(find.text('Change'), findsOneWidget);
+
+    await tester.tap(find.text('Post log'));
+    await tester.pumpAndSettle();
+    expect(find.text('Report a problem?'), findsOneWidget);
+    await tester.tap(find.text('Post'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.typeId, 45);
+    expect(result, 45);
+  });
+
+  testWidgets('archive posts type 7 and asks about a reviewer', (tester) async {
+    await open(tester);
+    await pickProblem(tester, 'Should be archived');
+    type(tester, 'Abandoned since 2021');
+    await tester.pump();
+
+    expect(find.text('Should be archived'), findsOneWidget);
+
+    await tester.tap(find.text('Post log'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ask for this cache to be reviewed?'), findsOneWidget);
+    await tester.tap(find.text('Post'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.typeId, 7);
+  });
+
+  testWidgets('other keeps the text somebody wrote', (tester) async {
+    await open(tester);
+    type(tester, 'Under the bench');
+    await tester.pump();
+
+    await pickProblem(tester, 'Other');
+
+    expect(editorText(tester), 'Under the bench');
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('a preset over a typed text asks, and Cancel changes nothing', (
+    tester,
+  ) async {
+    await open(tester);
+    type(tester, 'Under the bench');
+    await tester.pump();
+
+    await openProblems(tester);
+    await tester.tap(find.text('Logbook is full'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('This reason will replace your text. Continue?'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(editorText(tester), 'Under the bench');
+    expect(find.text('Change'), findsNothing);
+
+    await openProblems(tester);
+    await tester.tap(find.text('Logbook is full'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(
+      editorText(tester),
+      'This geocacher reported that the logbook is full.',
+    );
+  });
+
+  testWidgets('other clears one of our sentences without asking', (
+    tester,
+  ) async {
+    await open(tester);
+    await pickProblem(tester, 'Logbook is wet');
+    await pickProblem(tester, 'Other');
+
+    expect(editorText(tester), isEmpty);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Other'), findsOneWidget);
+  });
+
+  testWidgets('picking the same reason twice changes nothing', (tester) async {
+    await open(tester);
+    await pickProblem(tester, 'Logbook is wet');
+    setText(
+      tester,
+      'This geocacher reported that the logbook is wet. Also wet.',
+    );
+    await tester.pump();
+
+    await openProblems(tester);
+    await tester.tap(find.text('Logbook is wet').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      editorText(tester),
+      'This geocacher reported that the logbook is wet. Also wet.',
+    );
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('leaving the problem types clears our sentence', (tester) async {
+    await open(tester);
+    await pickProblem(tester, 'Logbook is wet');
+
+    await tester.tap(tile('Found it'));
+    await tester.pumpAndSettle();
+
+    expect(editorText(tester), isEmpty);
+    expect(find.text('Change'), findsNothing);
+  });
+
+  testWidgets('leaving the problem types keeps a typed text', (tester) async {
+    await open(tester);
+    type(tester, 'Under the bench');
+    await tester.pump();
+    await pickProblem(tester, 'Other');
+
+    await tester.tap(tile('Found it'));
+    await tester.pumpAndSettle();
+
+    expect(editorText(tester), 'Under the bench');
+  });
+
+  testWidgets('the sheet is not offered on an edit', (tester) async {
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'L1',
+        typeId: 45,
+        date: DateTime(2026, 12, 1, 12),
+        html: '<p>Wet</p>',
+        favorite: false,
+      ),
+    );
+
+    await tester.tap(tile('Report a problem'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pick a reason.'), findsNothing);
+  });
+
+  testWidgets('the empty box shows the owner hint, then the reviewer hint', (
+    tester,
+  ) async {
+    await open(tester);
+    await openProblems(tester);
+    await tester.tap(find.text('Other'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Let the cache owner know'), findsOneWidget);
+
+    await pickProblem(tester, 'Should be archived');
+    expect(find.textContaining('volunteer reviewer'), findsOneWidget);
+    expect(find.textContaining('Let the cache owner know'), findsNothing);
+  });
+
+  testWidgets('tapping the folded tile keeps the archive type', (tester) async {
+    await open(tester);
+    await pickProblem(tester, 'Should be archived');
+
+    await tester.tap(tile('Report a problem'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    type(tester, 'Abandoned since 2021');
+    await tester.pump();
+
+    await tester.tap(find.text('Post log'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Post'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.typeId, 7);
+  });
+
+  testWidgets('a restored reason needs a type the site still offers', (
+    tester,
+  ) async {
+    logger.form = const LogFormInfo(logTypes: [2, 3]);
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 45,
+      date: DateTime(2026, 12, 1, 12),
+      deltaJson: jsonEncode([
+        {'insert': 'This geocacher reported that the logbook is wet.\n'},
+      ]),
+      problem: 'logWet',
+    );
+    await open(tester);
+
+    expect(find.text('Change'), findsNothing);
+  });
+
+  testWidgets('the reason row is a button a screen reader can press', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await open(tester);
+    await pickProblem(tester, 'Logbook is wet');
+
+    final node = tester.getSemantics(
+      find.bySemanticsLabel('Logbook is wet. Change'),
+    );
+    expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    semantics.dispose();
+  });
+
+  testWidgets('the sheet marks the reason already picked', (tester) async {
+    await open(tester);
+    await pickProblem(tester, 'Logbook is wet');
+    await openProblems(tester);
+
+    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+  });
+
+  testWidgets('Change reopens the sheet', (tester) async {
+    await open(tester);
+    await pickProblem(tester, 'Logbook is wet');
+
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pick a reason.'), findsOneWidget);
+  });
+
+  testWidgets('a restored draft keeps the reason row', (tester) async {
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 45,
+      date: DateTime(2026, 12, 1, 12),
+      deltaJson: jsonEncode([
+        {'insert': 'This geocacher reported that the logbook is wet.\n'},
+      ]),
+      problem: 'logWet',
+    );
+    await open(tester);
+
+    expect(find.text('Logbook is wet'), findsOneWidget);
+  });
+
+  testWidgets('the owner types sit under their own label', (tester) async {
+    logger.form = const LogFormInfo(logTypes: [2, 3, 4, 45, 46, 5]);
+    await open(tester);
+
+    expect(find.text('As the owner'), findsOneWidget);
+    expect(find.text('Owner maintenance'), findsOneWidget);
+  });
+
+  testWidgets('a normal cache has no owner label', (tester) async {
+    await open(tester);
+
+    expect(find.text('As the owner'), findsNothing);
   });
 
   testWidgets('a wide screen keeps the form at a readable width', (
