@@ -14,6 +14,7 @@ class SavedLogDraft {
     required this.deltaJson,
     this.favorite = false,
     this.trackables = const {},
+    this.problem,
   });
 
   final int? typeId;
@@ -21,6 +22,9 @@ class SavedLogDraft {
   final String deltaJson;
   final bool favorite;
   final Map<String, TrackableActionKind> trackables;
+
+  /// The problem reason picked in the form, or null when none was.
+  final String? problem;
 }
 
 abstract interface class LogDraftStore {
@@ -52,12 +56,14 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
           if (kind != null) trackables['${entry.key}'] = kind;
         }
       }
+      final problem = decoded['problem'];
       return SavedLogDraft(
         typeId: typeId is num ? typeId.toInt() : null,
         date: date,
         deltaJson: delta,
         favorite: decoded['favorite'] == true,
         trackables: trackables,
+        problem: problem is String ? problem : null,
       );
     } on Object {
       return null;
@@ -78,6 +84,7 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
           for (final entry in draft.trackables.entries)
             entry.key: entry.value.name,
         },
+        if (draft.problem != null) 'problem': draft.problem,
       }),
     );
   }

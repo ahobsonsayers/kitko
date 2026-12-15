@@ -18,6 +18,7 @@ void main() {
     ]),
     favorite: true,
     trackables: const {'TB1': TrackableActionKind.visit},
+    problem: 'logWet',
   );
 
   test('a draft round-trips', () async {
@@ -30,6 +31,34 @@ void main() {
     expect(read.deltaJson, draft().deltaJson);
     expect(read.favorite, isTrue);
     expect(read.trackables, const {'TB1': TrackableActionKind.visit});
+    expect(read.problem, 'logWet');
+  });
+
+  test('a draft without a problem reads null', () async {
+    await store.write(
+      'GC1',
+      SavedLogDraft(
+        typeId: 2,
+        date: DateTime(2026, 11, 1, 12),
+        deltaJson: jsonEncode([
+          {'insert': 'TFTC\n'},
+        ]),
+      ),
+    );
+
+    expect((await store.read('GC1'))!.problem, isNull);
+  });
+
+  test('a problem that is not a string reads null', () async {
+    SharedPreferences.setMockInitialValues({
+      'logDraft.GC1': jsonEncode({
+        'date': DateTime(2026, 1, 1).toIso8601String(),
+        'delta': '[]',
+        'problem': 45,
+      }),
+    });
+
+    expect((await store.read('GC1'))!.problem, isNull);
   });
 
   test('a malformed value reads as null', () async {
