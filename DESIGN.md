@@ -289,11 +289,26 @@ needs the keyboard and a pinned action, and the map must not sit under it.
   smiley and Did Not Find the red sad face; every other icon is Quiet Ink. In
   dark mode those two faces are lifted toward white, because the trail green
   falls to 2.4:1 on the dark container. Above 1.3x text the grid becomes one column.
+- **The problem tile:** type 45 is the one tile for a problem and reads
+  `Report a problem`; the site's other problem type, 7, folds into it, so one
+  tile carries both. Tapping it opens the reason sheet: five reasons, then
+  `Should be archived`, which posts the reviewer log. Four reasons write the
+  site's own sentence into the log; `Other` and `Should be archived` write
+  nothing and leave the box to the cacher. An empty box carries the site's
+  guidance for the type.
+- **The reason row:** once a reason is picked, a 48 dp row above the box names it,
+  with `Change` at its end. The archive reason wears `errorContainer` and
+  `onErrorContainer`; nothing else on the form does. A pick that would overwrite
+  text the cacher typed asks first; a sentence a reason wrote is replaced or
+  cleared silently.
+- **As the owner:** owner-only types sit in their own grid under a hairline
+  `As the owner` label, after the main tiles, in the site's order.
 - **Date:** a 56 dp row, Material date picker, 2000 to today. A past day is
   noon; today keeps the current time.
 - **Log text:** a formatting row (bold, italic, underline, strikethrough, two
   lists, link) over an outlined 12 dp editor at least 180 dp tall, Body style,
-  with the app's own Quiet Ink placeholder `Tell your story`. The editor grows;
+  with the app's own Quiet Ink placeholder `Tell your story`, replaced by the
+  site's guidance when the selected type reports a problem. The editor grows;
   the page scrolls.
 - **Favourite:** one switch row, only for a find on a Premium or Charter account
   with points left. Quiet Ink heart, the balance in the helper.
