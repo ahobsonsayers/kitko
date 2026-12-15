@@ -36,6 +36,8 @@ void main() {
     expect(logKindOf('Write note'), LogKind.note);
     expect(logKindOf('Needs Maintenance'), LogKind.maintenance);
     expect(logKindOf('Owner Maintenance'), LogKind.maintenance);
+    expect(logKindOf('Owner attention requested'), LogKind.maintenance);
+    expect(logKindOf('Reviewer attention requested'), LogKind.maintenance);
     expect(logKindOf('Temporarily Disable Listing'), LogKind.other);
     expect(logKindOf('Archive'), LogKind.other);
   });

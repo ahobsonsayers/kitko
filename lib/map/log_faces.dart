@@ -10,7 +10,12 @@ enum LogKind { found, dnf, note, maintenance, other }
 const _foundTypes = {'found it', 'attended', 'webcam photo taken'};
 const _dnfTypes = {"didn't find it"};
 const _noteTypes = {'write note'};
-const _maintenanceTypes = {'needs maintenance', 'owner maintenance'};
+const _maintenanceTypes = {
+  'needs maintenance',
+  'owner maintenance',
+  'owner attention requested',
+  'reviewer attention requested',
+};
 
 LogKind logKindOf(String type) {
   final normalised = type.trim().replaceAll('\u2019', "'").toLowerCase();
