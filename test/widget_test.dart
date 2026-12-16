@@ -11,6 +11,7 @@ import 'package:geocache/main.dart';
 import 'package:geocache/main.dart' as app;
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/map_screen.dart';
+import 'package:geocache/theme/scroll_feel.dart';
 import 'package:geocache/theme/theme_store.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
@@ -57,6 +58,10 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(seconds: 1));
 
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).scrollBehavior,
+      isA<AppScrollBehavior>(),
+    );
     expect(find.byKey(const ValueKey('pin-GCZ1APP')), findsOneWidget);
   });
 

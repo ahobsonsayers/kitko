@@ -13,6 +13,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
+import '../theme/scroll_feel.dart';
 import 'cache_pin.dart';
 import 'loading_pill.dart';
 import 'locate_button.dart';
@@ -812,7 +813,11 @@ class _MapScreenState extends State<MapScreen>
     final speed = velocity.distance;
     _flinging = true;
     _flingDirection = velocity / speed;
-    _flingSim = ClampingScrollSimulation(position: 0, velocity: speed);
+    _flingSim = ClampingScrollSimulation(
+      position: 0,
+      velocity: speed,
+      friction: kFlingFriction,
+    );
     _flingX = 0;
     _flingTicker?.dispose();
     _flingTicker = createTicker(_onFlingTick)..start();

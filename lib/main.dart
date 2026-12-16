@@ -9,6 +9,7 @@ import 'package:geocache/auth/welcome_screen.dart';
 import 'package:geocache/home_shell.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/map_view_store.dart';
+import 'package:geocache/theme/scroll_feel.dart';
 import 'package:geocache/theme/theme_store.dart';
 import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
 
@@ -133,6 +134,8 @@ class _GeocacheAppState extends State<GeocacheApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'geocache',
+      // One fling curve for the map, the card and every list.
+      scrollBehavior: const AppScrollBehavior(),
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,

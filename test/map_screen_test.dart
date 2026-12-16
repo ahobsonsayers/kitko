@@ -1640,6 +1640,36 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('a map fling glides further than Flutter stock', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final map = controllerOf(tester);
+    final watched = map.camera.screenOffsetToLatLng(const Offset(400, 300));
+
+    // 48 px per 16 ms is a 3000 px/s flick: stock travels ~1309 px, the
+    // app curve ~1764 px.
+    final gesture = await tester.startGesture(const Offset(400, 300));
+    for (var i = 1; i <= 5; i++) {
+      await gesture.moveBy(
+        const Offset(-48, 0),
+        timeStamp: Duration(milliseconds: 16 * i),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up(timeStamp: const Duration(milliseconds: 96));
+    final atLift = map.camera.latLngToScreenOffset(watched);
+    for (var i = 0; i < 200; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final atRest = map.camera.latLngToScreenOffset(watched);
+
+    expect((atRest.dx - atLift.dx).abs(), greaterThan(1500));
+    await unmount(tester);
+  });
+
   testWidgets('the map can be disposed during a glide', (tester) async {
     await pumpScreen(
       tester,
