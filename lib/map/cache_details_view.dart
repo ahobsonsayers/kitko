@@ -924,14 +924,32 @@ class _Description extends StatelessWidget {
   }
 }
 
-class _Attributes extends StatelessWidget {
+class _Attributes extends StatefulWidget {
   const _Attributes({required this.attributes});
 
   final List<CacheAttribute> attributes;
 
   @override
+  State<_Attributes> createState() => _AttributesState();
+}
+
+class _AttributesState extends State<_Attributes> {
+  // A cache can carry twenty attributes, which buries the logs. The site's
+  // order is arbitrary, so a cut here hides nothing the order promised.
+  static const _limit = 8;
+  bool _all = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final attributes = widget.attributes;
+    final shown = _all ? attributes : attributes.take(_limit);
+    // A 12% wash of the attribute's own side, over the card surface.
+    Color shade(CacheAttribute attribute) => Color.alphaBlend(
+      (attribute.negative ? theme.colorScheme.error : theme.colorScheme.primary)
+          .withValues(alpha: 0.12),
+      theme.colorScheme.surface,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -953,7 +971,7 @@ class _Attributes extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final attribute in attributes)
+              for (final attribute in shown)
                 Container(
                   key: ValueKey('attribute-${attribute.label}'),
                   constraints: BoxConstraints(
@@ -964,7 +982,7 @@ class _Attributes extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest,
+                    color: shade(attribute),
                     borderRadius: const BorderRadius.all(Radius.circular(12)),
                   ),
                   child: Row(
@@ -996,6 +1014,16 @@ class _Attributes extends StatelessWidget {
             ],
           ),
         ),
+        if (!_all && attributes.length > _limit)
+          // TextButton pads its label to 12 dp. Chips start at 16.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TextButton(
+              key: const ValueKey('attributes-all'),
+              onPressed: () => setState(() => _all = true),
+              child: Text('Show all ${attributes.length}'),
+            ),
+          ),
       ],
     );
   }

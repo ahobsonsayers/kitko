@@ -1287,6 +1287,59 @@ void main() {
     );
   });
 
+  testWidgets('a not-variant chip is shaded against a yes chip', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        attributes: [
+          CacheAttribute(label: 'Dogs allowed'),
+          CacheAttribute(label: 'Not wheelchair accessible', negative: true),
+        ],
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    Color shade(String label) {
+      final box = tester.widget<Container>(
+        find.byKey(ValueKey('attribute-$label')),
+      );
+      return (box.decoration! as BoxDecoration).color!;
+    }
+
+    expect(shade('Dogs allowed'), isNot(shade('Not wheelchair accessible')));
+  });
+
+  testWidgets('a long attribute list shows eight chips and the rest on ask', (
+    tester,
+  ) async {
+    final labels = [for (var i = 1; i <= 12; i++) 'Attribute $i'];
+    final loader = FakeDetailsLoader(
+      page: CacheDetails(
+        geocode: 'GC9XKQ1',
+        attributes: [for (final label in labels) CacheAttribute(label: label)],
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.byKey(ValueKey('attribute-${labels[7]}')), findsOneWidget);
+    expect(find.byKey(ValueKey('attribute-${labels[8]}')), findsNothing);
+    expect(find.text('Show all 12'), findsOneWidget);
+    // The button's label sits on the chips' left edge, not the button's.
+    expect(
+      tester.getTopLeft(find.text('Show all 12')).dx,
+      tester.getTopLeft(find.byKey(ValueKey('attribute-${labels[0]}'))).dx,
+    );
+
+    await tapVisible(tester, find.byKey(const ValueKey('attributes-all')));
+
+    expect(find.byKey(ValueKey('attribute-${labels[11]}')), findsOneWidget);
+    expect(find.text('Show all 12'), findsNothing);
+  });
+
   testWidgets('section headers carry their Phosphor icons', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, loader: loader);
