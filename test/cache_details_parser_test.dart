@@ -60,6 +60,17 @@ void main() {
     ]);
   });
 
+  test('an attribute says which side of the toggle it is on', () {
+    final details = parse('''
+      <h1 id="ctl00_ContentBody_CacheName">C</h1>
+      <img src="/images/attributes/dogs-yes.png" alt="Dogs allowed">
+      <img src="/images/attributes/wheelchair-no.png"
+           alt="Not wheelchair accessible">
+    ''');
+
+    expect(details.attributes.map((a) => a.negative), [false, true]);
+  });
+
   test('a size alt that names itself renders as one word', () {
     final details = parse(
       '<h1 id="ctl00_ContentBody_CacheName">C</h1>'

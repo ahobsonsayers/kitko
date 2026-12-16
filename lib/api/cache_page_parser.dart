@@ -126,6 +126,9 @@ String? _placedDate(Document document) {
 String _innerHtml(Document document, String id) =>
     document.querySelector('#$id')?.innerHtml.trim() ?? '';
 
+/// The site serves each attribute as `name-yes.png` or `name-no.png`.
+final _negativeIcon = RegExp(r'-no\.[a-z]+$');
+
 List<CacheAttribute> _attributes(Document document, Uri pageUrl) {
   final attributes = <CacheAttribute>[];
   final seen = <String>{};
@@ -137,13 +140,12 @@ List<CacheAttribute> _attributes(Document document, Uri pageUrl) {
     // The site repeats "blank" spacers and can repeat a label; a duplicate
     // would collide on the chip's key.
     if (label.toLowerCase() == 'blank' || !seen.add(label)) continue;
-    final src = icon.attributes['src'];
+    final src = icon.attributes['src'] ?? '';
     attributes.add(
       CacheAttribute(
         label: label,
-        iconUrl: src == null || src.isEmpty
-            ? null
-            : pageUrl.resolve(src).toString(),
+        iconUrl: src.isEmpty ? null : pageUrl.resolve(src).toString(),
+        negative: _negativeIcon.hasMatch(src),
       ),
     );
   }

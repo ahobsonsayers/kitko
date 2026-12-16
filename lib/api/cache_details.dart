@@ -55,10 +55,18 @@ class CacheDetails {
 }
 
 class CacheAttribute {
-  const CacheAttribute({required this.label, this.iconUrl});
+  const CacheAttribute({
+    required this.label,
+    this.iconUrl,
+    this.negative = false,
+  });
 
   final String label;
   final String? iconUrl;
+
+  /// The site's "not" variant of the attribute, e.g. "Not wheelchair
+  /// accessible", which it serves as the same icon with a `-no` suffix.
+  final bool negative;
 }
 
 class CacheWaypoint {
