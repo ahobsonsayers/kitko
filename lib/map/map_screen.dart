@@ -1084,12 +1084,17 @@ class _MapScreenState extends State<MapScreen>
           // tip still points at the coordinate.
           child: Align(
             alignment: Alignment.bottomCenter,
-            child: CachePin(
-              typeId: c.typeId,
-              selected: selected,
-              userFound: c.userFound,
-              userDidNotFind: c.userDidNotFind,
-              premiumOnly: c.premiumOnly,
+            // Cached pixels: a camera move repositions the pin, it does not
+            // repaint its shadow and glyph.
+            child: RepaintBoundary(
+              key: ValueKey('pin-raster-${c.geocode}'),
+              child: CachePin(
+                typeId: c.typeId,
+                selected: selected,
+                userFound: c.userFound,
+                userDidNotFind: c.userDidNotFind,
+                premiumOnly: c.premiumOnly,
+              ),
             ),
           ),
         ),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -169,6 +170,24 @@ void main() {
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
     expect(find.byKey(const ValueKey('pin-GC8MQR7J')), findsOneWidget);
     expect(find.byKey(const ValueKey('pin-GC7T4PZ')), findsOneWidget);
+  });
+
+  testWidgets('a pin keeps its pixels while the map moves', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final pin = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('pin-raster-GC9XKQ1')),
+    );
+    expect(pin.debugNeedsPaint, isFalse);
+
+    await tester.drag(find.byType(FlutterMap), const Offset(-60, 0));
+    await tester.pump();
+
+    expect(pin.debugNeedsPaint, isFalse);
+    await unmount(tester);
   });
 
   testWidgets('each pin carries the glyph of its cache type', (tester) async {
