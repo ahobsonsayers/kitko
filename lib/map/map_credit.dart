@@ -28,8 +28,6 @@ class MapCredit extends StatelessWidget {
 
   final VoidCallback onTap;
 
-  static const double _height = 30;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -38,40 +36,17 @@ class MapCredit extends StatelessWidget {
       label: 'Map data credits',
       container: true,
       excludeSemantics: true,
-      // The drawn pill is 30 dp; the touch target is 48 dp tall.
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const StadiumBorder(),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Material(
-                  key: const ValueKey('map-credit'),
-                  color: theme.colorScheme.surface,
-                  elevation: 3,
-                  borderRadius: BorderRadius.circular(_height / 2),
-                  clipBehavior: Clip.antiAlias,
-                  child: SizedBox(
-                    height: _height,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: Center(
-                        widthFactor: 1,
-                        heightFactor: 1,
-                        child: Text(
-                          '© OSM',
-                          style: theme.textTheme.labelMedium,
-                          maxLines: 1,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox.square(
+            key: const ValueKey('map-credit'),
+            dimension: 48,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text('©', style: theme.textTheme.labelMedium, maxLines: 1),
             ),
           ),
         ),
