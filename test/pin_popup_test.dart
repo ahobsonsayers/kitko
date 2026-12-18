@@ -311,6 +311,14 @@ void main() {
   bool isExpanded() => extents.isNotEmpty && extents.last > 0.5;
   bool isOpen() => find.text(_cache.name).evaluate().isNotEmpty;
 
+  Future<void> selectText(WidgetTester tester, Finder text) async {
+    final rect = tester.getRect(text);
+    // Press the first glyphs: the rich text spans the full width and its
+    // centre can be blank.
+    await tester.longPressAt(rect.topLeft + const Offset(12, 8));
+    await tester.pumpAndSettle();
+  }
+
   CacheDetails longDescription() => CacheDetails(
     geocode: _page.geocode,
     descriptionHtml: [
@@ -318,6 +326,15 @@ void main() {
         '<p>Paragraph $i says enough to wrap on a phone.</p>',
     ].join(),
   );
+
+  bool menuShown(WidgetTester tester) {
+    final copy = find.text('Copy');
+    if (copy.evaluate().isEmpty) return false;
+    final ignore = tester.widget<IgnorePointer>(
+      find.ancestor(of: copy, matching: find.byType(IgnorePointer)).first,
+    );
+    return !ignore.ignoring;
+  }
 
   testWidgets('a slow swipe to the top of the screen expands the card', (
     tester,
@@ -1260,6 +1277,19 @@ void main() {
     );
   });
 
+  testWidgets('the description can be selected', (tester) async {
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+
+    await selectText(
+      tester,
+      find.textContaining('three stages', findRichText: true),
+    );
+
+    expect(menuShown(tester), isTrue);
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+  });
+
   testWidgets('consecutive description paragraphs keep a gap', (tester) async {
     final loader = FakeDetailsLoader(
       page: CacheDetails(
@@ -1295,6 +1325,69 @@ void main() {
     await tester.pump();
 
     expect(paragraph.debugNeedsPaint, isFalse);
+  });
+
+  testWidgets('the selection menu goes behind the bottom edge with the text', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: longDescription());
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    // Bring a paragraph near the bottom into view and select it.
+    await tester.ensureVisible(
+      find.textContaining('Paragraph 19', findRichText: true),
+    );
+    await tester.pumpAndSettle();
+    await selectText(
+      tester,
+      find.textContaining('Paragraph 19', findRichText: true),
+    );
+    expect(menuShown(tester), isTrue);
+
+    final card = tester.getRect(find.byType(CustomScrollView));
+    final shown = tester.getRect(find.text('Copy'));
+    expect(shown.top, greaterThan(card.top));
+    expect(shown.bottom, lessThan(card.bottom));
+
+    // Drag the content down: the paragraph and its menu go below the card
+    // instead of being pinned above the bottom edge.
+    await tester.dragFrom(const Offset(30, 300), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Copy')).top, greaterThan(card.bottom));
+
+    // Scrolling down again brings the menu back with the paragraph.
+    await tester.ensureVisible(
+      find.textContaining('Paragraph 19', findRichText: true),
+    );
+    await tester.pumpAndSettle();
+    final back = tester.getRect(find.text('Copy'));
+    expect(back.top, greaterThan(card.top));
+    expect(back.bottom, lessThan(card.bottom));
+  });
+
+  testWidgets('the selection menu goes behind the header with the text', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: longDescription());
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await selectText(
+      tester,
+      find.textContaining('Paragraph 0', findRichText: true),
+    );
+    expect(menuShown(tester), isTrue);
+
+    final card = tester.getRect(find.byType(CustomScrollView));
+    await tester.dragFrom(const Offset(30, 800), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Copy')).top, lessThan(card.top));
+
+    await tester.dragFrom(const Offset(30, 800), const Offset(0, 500));
+    await tester.pumpAndSettle();
+    final back = tester.getRect(find.text('Copy'));
+    expect(back.top, greaterThan(card.top));
+    expect(back.bottom, lessThan(card.bottom));
   });
 
   testWidgets('a card section keeps its pixels while the card scrolls', (
@@ -1816,6 +1909,30 @@ void main() {
     await tester.pump();
 
     expect(row.debugNeedsPaint, isFalse);
+  });
+
+  testWidgets('a log comment can be selected', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: _page,
+      logs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'anytar',
+          date: '11/14/2026',
+          text: 'Found <b>only</b> a magnet',
+        ),
+      ],
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('log-0')));
+
+    await selectText(
+      tester,
+      find.textContaining('Found only', findRichText: true),
+    );
+
+    expect(menuShown(tester), isTrue);
   });
 
   testWidgets('a day-first device writes the card dates its own way', (

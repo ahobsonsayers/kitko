@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:selectable/selectable.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/cache.dart';
@@ -299,6 +300,10 @@ class _PinPopupState extends State<PinPopup>
   Widget _buildSheet(BuildContext context, ScrollController scrollController) {
     final theme = Theme.of(context);
     final typeStyle = pinStyleFor(widget.cache.typeId);
+    final headerExtent = _headerHeight(
+      context,
+      MediaQuery.sizeOf(context).width,
+    );
     return Material(
       elevation: 8,
       color: theme.colorScheme.surface,
@@ -312,10 +317,7 @@ class _PinPopupState extends State<PinPopup>
             SliverPersistentHeader(
               pinned: true,
               delegate: _PinnedHeader(
-                extent: _headerHeight(
-                  context,
-                  MediaQuery.sizeOf(context).width,
-                ),
+                extent: headerExtent,
                 child: Column(
                   children: [
                     const _DragHandle(),
@@ -348,81 +350,86 @@ class _PinPopupState extends State<PinPopup>
               ),
             ),
             SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          key: const ValueKey('peek-type-row'),
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                CacheGlyph(
-                                  style: typeStyle,
-                                  size: 18,
-                                  color: typeStyle.color,
-                                ),
-                                if (widget.cache.userFound ||
-                                    widget.cache.userDidNotFind)
-                                  Positioned(
-                                    right: -2,
-                                    top: -2,
-                                    child: StatusFace(
-                                      found: widget.cache.userFound,
-                                      glyphSize: 18,
-                                      semanticLabel: widget.cache.userFound
-                                          ? 'Found'
-                                          : 'Did not find',
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
+              child: Selectable(
+                useExperimentalPopupMenu: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            key: const ValueKey('peek-type-row'),
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
                                 children: [
-                                  Flexible(child: Text(widget.cache.typeName)),
-                                  CacheHelpButton(
-                                    key: const ValueKey('type-help'),
-                                    title: 'Cache type',
-                                    body: widget.cache.typeDescription,
+                                  CacheGlyph(
+                                    style: typeStyle,
+                                    size: 18,
+                                    color: typeStyle.color,
                                   ),
+                                  if (widget.cache.userFound ||
+                                      widget.cache.userDidNotFind)
+                                    Positioned(
+                                      right: -2,
+                                      top: -2,
+                                      child: StatusFace(
+                                        found: widget.cache.userFound,
+                                        glyphSize: 18,
+                                        semanticLabel: widget.cache.userFound
+                                            ? 'Found'
+                                            : 'Did not find',
+                                      ),
+                                    ),
                                 ],
                               ),
-                            ),
-                            if (_distanceText.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              Text(
-                                _distanceText,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(widget.cache.typeName),
+                                    ),
+                                    CacheHelpButton(
+                                      key: const ValueKey('type-help'),
+                                      title: 'Cache type',
+                                      body: widget.cache.typeDescription,
+                                    ),
+                                  ],
                                 ),
                               ),
+                              if (_distanceText.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Text(
+                                  _distanceText,
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ],
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (_detailsStarted) ...[
-                    const Divider(height: 24),
-                    CacheDetailsView(
-                      key: ValueKey('details-${widget.cache.geocode}'),
-                      cache: widget.cache,
-                      loader: widget.loader,
-                      onSessionExpired: widget.onSessionExpired ?? () {},
-                      openUrl: widget.openUrl ?? _openExternal,
-                      onLogged: widget.onLogged,
-                      onLogState: widget.onLogState,
-                    ),
+                    if (_detailsStarted) ...[
+                      const Divider(height: 24),
+                      CacheDetailsView(
+                        key: ValueKey('details-${widget.cache.geocode}'),
+                        cache: widget.cache,
+                        loader: widget.loader,
+                        onSessionExpired: widget.onSessionExpired ?? () {},
+                        openUrl: widget.openUrl ?? _openExternal,
+                        onLogged: widget.onLogged,
+                        onLogState: widget.onLogState,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ],
