@@ -559,24 +559,26 @@ class _MapScreenState extends State<MapScreen>
       );
       if (!mounted) return;
       final caches = answer.caches;
-      // The site answers with the nearest caches first: a capped answer has
-      // no pins near the box's edge, so it covers only the view it was asked
-      // for.
-      final covered = answer.capped ? view : box;
-      _cache.store(covered, caches, DateTime.now());
-      final visible = _visibleBox(_mapController.camera);
+      // The site answers with the nearest caches first: a capped answer holds
+      // only the pins near its origin, not the whole box.
+      if (answer.capped) {
+        _cache.storeCapped(
+          view: view,
+          box: box,
+          origin: origin,
+          caches: caches,
+          now: DateTime.now(),
+        );
+      } else {
+        _cache.store(box, caches, DateTime.now());
+      }
       setState(() {
         _searching = false;
         _awaitingFirstPins = false;
         _autoRetryUsed = false;
-        // An answer for a view the user has left keeps the pins already
-        // there: they are at least where the user is not looking.
-        if (visible != null && covered.contains(visible)) {
-          _caches = caches;
-          _rebuildMarkers();
-        }
       });
-      // The view may have moved on while this answer was in flight.
+      // Show the answer if it covers the view, and catch up if the user has
+      // moved on while it was in flight.
       _onSettled();
     } on SessionExpiredException {
       if (!mounted) return;

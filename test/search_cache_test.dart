@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/map/search_cache.dart';
+import 'package:latlong2/latlong.dart';
 
 void main() {
   const view = SearchBox(
@@ -98,5 +99,59 @@ void main() {
     }
     expect(cache.lookup(square(0), at), isNull);
     expect(cache.lookup(square(8), at), same(pins));
+  });
+
+  const origin = LatLng(51.45, -2.55);
+  const cappedPins = [
+    Cache(
+      geocode: 'GC3',
+      name: 'Three',
+      typeId: 2,
+      typeName: 'Traditional Cache',
+      lat: 51.451,
+      lon: -2.55,
+    ),
+  ];
+
+  void storeCapped(SearchCache cache) => cache.storeCapped(
+    view: view,
+    box: view.expanded(3),
+    origin: origin,
+    caches: cappedPins,
+    now: at,
+  );
+
+  test('a capped answer covers the view it was asked for', () {
+    final cache = SearchCache();
+    storeCapped(cache);
+    expect(
+      cache.lookup(view, at.add(const Duration(minutes: 5))),
+      same(cappedPins),
+    );
+  });
+
+  test('a capped answer covers a view within the pins reach', () {
+    final cache = SearchCache();
+    storeCapped(cache);
+    const near = SearchBox(
+      maxLat: 51.4505,
+      minLon: -2.5505,
+      minLat: 51.4495,
+      maxLon: -2.5495,
+    );
+    expect(cache.lookup(near, at), same(cappedPins));
+  });
+
+  test('a capped answer misses a far view inside its box', () {
+    final cache = SearchCache();
+    storeCapped(cache);
+    // Inside the 3x box, but far from the origin the pins were nearest to.
+    const far = SearchBox(
+      maxLat: 51.55,
+      minLon: -2.6,
+      minLat: 51.5,
+      maxLon: -2.5,
+    );
+    expect(cache.lookup(far, at), isNull);
   });
 }
