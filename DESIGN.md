@@ -120,7 +120,7 @@ The mood is warm and playful at the human moments — welcome, sign-in, the lice
 - Map-first; UI floats over it in small, precise pieces.
 - Material 3 baseline untouched in-app; custom craft concentrated in the map layer.
 - Colour is data: cache type, logged status, error. Never mood.
-- One 30 dp pill vocabulary for everything that floats (loading, credit).
+- One 30 dp pill vocabulary for floating pills (loading, locating). The map's `©` credit is a bare glyph with no surface.
 - Touch first: 48 dp targets even where the drawn shape is 34 dp.
 
 ## Colors
@@ -198,7 +198,7 @@ The map fills the screen edge to edge under the system bars; it scrolls when the
 
 Screens outside the map follow Material: 16 dp page gutters (8 dp on the search field's top edge), 8 dp between related rows, 16 dp inside cards, list rows at the Material default 72 dp three-line height when a log date is present. The app is built for compact width (phone); nothing has been designed for expanded width, so a tablet gets the phone layout with more map.
 
-**Density:** generous in lists, tight over the map. Floating pieces are 30 dp (pills) or 48 dp (round controls); nothing over the map is larger than it needs to be, because it covers data.
+**Density:** generous in lists, tight over the map. Floating pieces are 30 dp (pills) or 48 dp (round controls); the `©` credit is a bare glyph on a 48 dp touch target. Nothing over the map is larger than it needs to be, because it covers data.
 
 ## Elevation & Depth
 
@@ -207,7 +207,7 @@ A hybrid, split by surface layer. Inside the app, depth is tonal Material 3: sur
 ### Shadow Vocabulary
 
 - **Sheet** (`Material elevation: 8`): the cache card, the only large raised surface in the app.
-- **Overlay** (`Material elevation: 3`): loading pill, `©` credit, rate-limit banner, locate button, compass.
+- **Overlay** (`Material elevation: 3`): loading pill, rate-limit banner, locate button, compass. The map's `©` credit is a bare 48 dp Label with no surface or elevation.
 - **Pin** (`canvas.drawShadow(_, Colors.black, 3, false)`): the teardrop silhouette on the map.
 - **Badge** (`BoxShadow(black26, blur 2)`): the white status face and cluster bubble, so they lift off a busy raster.
 
@@ -347,7 +347,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 **The access mark.** A Premium-only cache is named in a list row by a 14 dp Quiet Ink mark after `Type · Code`: a crown and `Premium` for a Premium account, a lock and `Premium only` for a Basic one. Its pin carries the crown at the top-right when no logged status owns that corner. The card always keeps the lock, because there the details really are shut, with `Premium members only` on the faded skeleton. The crown says the cache is premium, not that you cannot open it. It never promises a position a basic account does not have.
 
-**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading", or the `© OSM` credit alone. Bottom-left, credit first. The credit's touch target is 48 dp tall behind its 30 dp pill. The acquiring pill is the same surface at 30 dp square, a circle, with the spinner alone and no label; it sits 8 dp above the locate button, centred on it. The bottom-left pill keeps "Loading".
+**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare Label glyph with no surface behind it, on a 48 dp touch target; the loader sits to its right. The acquiring pill is the same surface at 30 dp square, a circle, with the spinner alone and no label; it sits 8 dp above the locate button, centred on it. The bottom-left pill keeps "Loading".
 
 **The app mark.** The teardrop silhouette itself, drawn at 112 dp in the scheme primary, is the welcome screen's hero. No stock glyph stands in for the app.
 
@@ -371,7 +371,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 - **Do** size type through `textTheme` roles in sp, and check the layout at 1.3× system font scale.
 - **Do** use Map Surface (`surface`) for anything floating over the map, so the raster shows through the gaps and not through the components.
 - **Do** honour system insets on the sheet and the bottom bar; the card's collapsed stop must stay above the navigation bar.
-- **Do** keep OSM attribution visible: the `©` pill stays, and the About page keeps the ODbL and copyright links.
+- **Do** keep OSM attribution visible: the bare `©` credit stays, and the About page keeps the ODbL and copyright links.
 - **Do** say plainly that the app is unofficial and not affiliated with Groundspeak wherever identity is claimed.
 
 ### Don't:
