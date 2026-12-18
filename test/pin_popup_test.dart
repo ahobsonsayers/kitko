@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -309,6 +310,14 @@ void main() {
   // because the body's rows are built even when scrolled out of view.
   bool isExpanded() => extents.isNotEmpty && extents.last > 0.5;
   bool isOpen() => find.text(_cache.name).evaluate().isNotEmpty;
+
+  CacheDetails longDescription() => CacheDetails(
+    geocode: _page.geocode,
+    descriptionHtml: [
+      for (var i = 0; i < 20; i++)
+        '<p>Paragraph $i says enough to wrap on a phone.</p>',
+    ].join(),
+  );
 
   testWidgets('a slow swipe to the top of the screen expands the card', (
     tester,
@@ -1251,6 +1260,60 @@ void main() {
     );
   });
 
+  testWidgets('consecutive description paragraphs keep a gap', (tester) async {
+    final loader = FakeDetailsLoader(
+      page: CacheDetails(
+        geocode: _page.geocode,
+        descriptionHtml: '<p>First paragraph.</p><p>Second paragraph.</p>',
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    final first = tester.getRect(
+      find.textContaining('First paragraph', findRichText: true),
+    );
+    final second = tester.getRect(
+      find.textContaining('Second paragraph', findRichText: true),
+    );
+
+    expect(second.top - first.bottom, greaterThan(8));
+  });
+
+  testWidgets('each description paragraph caches its own pixels', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: longDescription());
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    final paragraph = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('description-block-1')),
+    );
+    expect(paragraph.debugNeedsPaint, isFalse);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
+    await tester.pump();
+
+    expect(paragraph.debugNeedsPaint, isFalse);
+  });
+
+  testWidgets('a card section keeps its pixels while the card scrolls', (
+    tester,
+  ) async {
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('description')));
+    final section = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('section-description')),
+    );
+    expect(section.debugNeedsPaint, isFalse);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
+    await tester.pump();
+
+    expect(section.debugNeedsPaint, isFalse);
+  });
+
   testWidgets('a cache without a description says so', (tester) async {
     final loader = FakeDetailsLoader(
       page: const CacheDetails(geocode: 'GC9XKQ1'),
@@ -1725,6 +1788,34 @@ void main() {
 
     expect(type.top, lessThan(comment.top));
     expect(comment.top, lessThan(meta.top));
+  });
+
+  testWidgets('a log row keeps its pixels while the card scrolls', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: _page,
+      logs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'anytar',
+          date: '11/14/2026',
+          text: 'Found only a magnet',
+        ),
+      ],
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    await scrollTo(tester, find.byKey(const ValueKey('log-0')));
+    final row = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(const ValueKey('log-raster-0')),
+    );
+    expect(row.debugNeedsPaint, isFalse);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
+    await tester.pump();
+
+    expect(row.debugNeedsPaint, isFalse);
   });
 
   testWidgets('a day-first device writes the card dates its own way', (

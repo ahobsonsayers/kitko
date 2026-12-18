@@ -297,24 +297,42 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
   }
 
   /// The page's sections, each after the first opened by a hairline.
+  ///
+  /// Each block caches its pixels, so a slow scroll composites it instead of
+  /// repainting its text on every frame.
   List<Widget> _sections(CacheDetails page) {
-    final sections = <Widget>[
-      _Facts(details: page, favoritePoints: widget.cache.favoritePoints),
-      _Description(details: page, pageUrl: _pageUrl, openUrl: widget.openUrl),
-      if (page.hint != null) _hint(page.hint!),
-      if (page.attributes.isNotEmpty) _Attributes(attributes: page.attributes),
+    final blocks = <(String, Widget)>[
+      (
+        'facts',
+        _Facts(details: page, favoritePoints: widget.cache.favoritePoints),
+      ),
+      (
+        'description',
+        _Description(details: page, pageUrl: _pageUrl, openUrl: widget.openUrl),
+      ),
+      if (page.hint != null) ('hint', _hint(page.hint!)),
+      if (page.attributes.isNotEmpty)
+        ('attributes', _Attributes(attributes: page.attributes)),
       if (page.waypoints.isNotEmpty)
-        _Waypoints(waypoints: page.waypoints, openUrl: widget.openUrl),
+        (
+          'waypoints',
+          _Waypoints(waypoints: page.waypoints, openUrl: widget.openUrl),
+        ),
       if (page.trackables.isNotEmpty)
-        _Trackables(trackables: page.trackables, openUrl: widget.openUrl),
-      if (_hasPhotos) _photosSection(),
-      _logsSection(),
+        (
+          'trackables',
+          _Trackables(trackables: page.trackables, openUrl: widget.openUrl),
+        ),
+      if (_hasPhotos) ('photos', _photosSection()),
     ];
     return [
-      for (final (index, section) in sections.indexed) ...[
+      for (final (index, (id, block)) in blocks.indexed) ...[
         if (index > 0) const _SectionDivider(),
-        section,
+        RepaintBoundary(key: ValueKey('section-$id'), child: block),
       ],
+      const _SectionDivider(),
+      // The logbook caches each row instead, so its raster stays row-sized.
+      _logsSection(),
     ];
   }
 
@@ -585,12 +603,15 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
         if (shown.isNotEmpty) ...[
           const _ListRule(key: ValueKey('logs-rule-start')),
           for (final (index, log) in shown.indexed)
-            _LogTile(
-              key: ValueKey('log-$index'),
-              index: index,
-              log: log,
-              pageUrl: _pageUrl,
-              openUrl: widget.openUrl,
+            RepaintBoundary(
+              key: ValueKey('log-raster-$index'),
+              child: _LogTile(
+                key: ValueKey('log-$index'),
+                index: index,
+                log: log,
+                pageUrl: _pageUrl,
+                openUrl: widget.openUrl,
+              ),
             ),
           const _ListRule(key: ValueKey('logs-rule-end')),
         ],
@@ -887,6 +908,7 @@ class _Description extends StatelessWidget {
       baseUrl: pageUrl,
       renderMode: RenderMode.column,
       textStyle: style,
+      factoryBuilder: _CachedHtmlFactory.new,
       onTapUrl: (url) {
         final uri = Uri.tryParse(url);
         if (uri != null) unawaited(openUrl(uri));
@@ -922,6 +944,37 @@ class _Description extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Wraps each top-level HTML block in a RepaintBoundary so a scroll reuses
+/// its pixels, while the blocks keep their own margins between them.
+class _CachedHtmlFactory extends WidgetFactory {
+  @override
+  Widget buildBodyWidget(BuildContext context, Widget child) {
+    final body = super.buildBodyWidget(context, child);
+    if (body is! Column) return _block(0, body);
+
+    final children = <Widget>[];
+    var block = 0;
+    for (final child in body.children) {
+      if (child is WidgetPlaceholder) {
+        children.add(child);
+      } else {
+        children.add(_block(block++, child));
+      }
+    }
+    return Column(
+      crossAxisAlignment: body.crossAxisAlignment,
+      mainAxisSize: body.mainAxisSize,
+      textDirection: body.textDirection,
+      verticalDirection: body.verticalDirection,
+      textBaseline: body.textBaseline,
+      children: children,
+    );
+  }
+
+  Widget _block(int index, Widget child) =>
+      RepaintBoundary(key: ValueKey('description-block-$index'), child: child);
 }
 
 class _Attributes extends StatefulWidget {
