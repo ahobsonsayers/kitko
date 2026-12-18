@@ -68,6 +68,17 @@ class SearchBox {
       minLat <= other.minLat &&
       maxLon >= other.maxLon &&
       minLon <= other.minLon;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SearchBox &&
+      maxLat == other.maxLat &&
+      minLon == other.minLon &&
+      minLat == other.minLat &&
+      maxLon == other.maxLon;
+
+  @override
+  int get hashCode => Object.hash(maxLat, minLon, minLat, maxLon);
 }
 
 /// One answer from the site's search: the caches and how many exist in total.
