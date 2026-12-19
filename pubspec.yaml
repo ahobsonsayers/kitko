@@ -36,6 +36,7 @@ dependencies:
   image_picker: ^1.2.4
   flutter_quill_delta_from_html: ^1.5.3
   selectable: ^0.6.8
+  flutter_device_compass: ^2.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
