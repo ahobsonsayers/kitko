@@ -120,7 +120,7 @@ The mood is warm and playful at the human moments — welcome, sign-in, the lice
 - Map-first; UI floats over it in small, precise pieces.
 - Material 3 baseline untouched in-app; custom craft concentrated in the map layer.
 - Colour is data: cache type, logged status, error. Never mood.
-- One 30 dp pill vocabulary for floating pills (loading, locating). The map's `©` credit is a bare glyph with no surface.
+- One 30 dp pill vocabulary for the cache loading pill. The map's `©` credit is a bare glyph with no surface.
 - Touch first: 48 dp targets even where the drawn shape is 34 dp.
 
 ## Colors
@@ -158,7 +158,8 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 - **Quiet Ink**: secondary facts — distance lines, log dates, section headers, premium notices.
 - **Error Container** on **Error Ink**: the rate-limit banner and the Did Not Find chip text. Error colour is reserved for site refusal and cache state, never for decoration.
 - **Found Ink** (#1B5E20): the text on the green-tinted "You found this" marker, darker than Trail Green so it passes 4.5:1 on its own tint.
-- **User Location Blue** (#1E88E5): the accuracy dot, and nothing else.
+- **User Location Blue** (#1E88E5): the current-fix dot and its direction cone, and nothing else.
+- **User Location Grey** (#9E9E9E): the dot at a known position without a fresh fix, and nothing else.
 
 ### Named Rules
 
@@ -194,7 +195,7 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 
 ## Layout
 
-The map fills the screen edge to edge under the system bars; it scrolls when the user pans, it does not resize. Chrome stacks in the corners: search field and compass at the top, loading pill and `©` credit bottom-left, locate button bottom-right with the locating pill just above it, rate-limit banner above the credit. The pin card is a `DraggableScrollableSheet` that opens at 20% of the screen height, can be dragged to 92%, and is capped below the system bars.
+The map fills the screen edge to edge under the system bars; it scrolls when the user pans, it does not resize. Chrome stacks in the corners: search field and compass at the top, loading pill and `©` credit bottom-left, locate button bottom-right, rate-limit banner above the credit. The pin card is a `DraggableScrollableSheet` that opens at 20% of the screen height, can be dragged to 92%, and is capped below the system bars.
 
 Screens outside the map follow Material: 16 dp page gutters (8 dp on the search field's top edge), 8 dp between related rows, 16 dp inside cards, list rows at the Material default 72 dp three-line height when a log date is present. The app is built for compact width (phone); nothing has been designed for expanded width, so a tablet gets the phone layout with more map.
 
@@ -347,7 +348,9 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 **The access mark.** A Premium-only cache is named in a list row by a 14 dp Quiet Ink mark after `Type · Code`: a crown and `Premium` for a Premium account, a lock and `Premium only` for a Basic one. Its pin carries the crown at the top-right when no logged status owns that corner. The card always keeps the lock, because there the details really are shut, with `Premium members only` on the faded skeleton. The crown says the cache is premium, not that you cannot open it. It never promises a position a basic account does not have.
 
-**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text — carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare Label glyph with no surface behind it, on a 48 dp touch target; the loader sits to its right. The acquiring pill is the same surface at 30 dp square, a circle, with the spinner alone and no label; it sits 8 dp above the locate button, centred on it. The bottom-left pill keeps "Loading".
+**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text, carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare Label glyph with no surface behind it, on a 48 dp touch target; the loader sits to its right. There is no location spinner; the dot carries lock state.
+
+**The user dot and cone.** A 16 dp dot with a 2.5 dp white border and a black26 shadow. It is User Location Blue after a fix newer than 10 seconds, and User Location Grey at a known position without a fresh fix. No known position means no dot. A direction cone is a 46 dp radius, 56 degree wedge behind the dot, fading from 34 to 4 percent blue alpha. It appears only with a blue dot and a reliable compass heading, turns with heading and map rotation, and hides quietly when the compass is absent or unreliable. No calibration prompt.
 
 **The app mark.** The teardrop silhouette itself, drawn at 112 dp in the scheme primary, is the welcome screen's hero. No stock glyph stands in for the app.
 
@@ -365,7 +368,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 ### Do:
 
-- **Do** keep the map's own palette for cache data: fill = type, ring = selection, face = status, blue dot = you.
+- **Do** keep the map's own palette for cache data: fill = type, ring = selection, face = status, blue dot = current you, grey dot = last known you, cone = facing.
 - **Do** mark a Premium-only cache with the crown for a Premium account and the lock with `Premium only` for a Basic one, and never guess a position the site withheld.
 - **Do** keep touch targets at 48 dp or more, with at least 8 dp of separation between map controls.
 - **Do** size type through `textTheme` roles in sp, and check the layout at 1.3× system font scale.
