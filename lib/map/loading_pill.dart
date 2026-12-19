@@ -2,16 +2,7 @@ import 'package:flutter/material.dart';
 
 /// The map's only loader: a small pill that spins while pins are on the way.
 class LoadingPill extends StatelessWidget {
-  const LoadingPill({
-    super.key,
-    this.label = 'Loading',
-    this.semanticsLabel = 'Loading caches',
-    this.pillKey = 'loading-pill',
-  });
-
-  final String? label;
-  final String semanticsLabel;
-  final String pillKey;
+  const LoadingPill({super.key});
 
   static const double _height = 30;
   static const double _spinner = 14;
@@ -20,12 +11,12 @@ class LoadingPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Semantics(
-      label: semanticsLabel,
+      label: 'Loading caches',
       liveRegion: true,
       container: true,
       excludeSemantics: true,
       child: Material(
-        key: ValueKey(pillKey),
+        key: const ValueKey('loading-pill'),
         color: theme.colorScheme.surface,
         elevation: 3,
         borderRadius: BorderRadius.circular(_height / 2),
@@ -33,10 +24,7 @@ class LoadingPill extends StatelessWidget {
         child: SizedBox(
           height: _height,
           child: Padding(
-            // A lone spinner pads to the height, so the pill is a circle.
-            padding: EdgeInsets.symmetric(
-              horizontal: label == null ? (_height - _spinner) / 2 : 10,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -44,10 +32,8 @@ class LoadingPill extends StatelessWidget {
                   dimension: _spinner,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                if (label != null) ...[
-                  const SizedBox(width: 8),
-                  Text(label!, style: theme.textTheme.labelMedium),
-                ],
+                const SizedBox(width: 8),
+                Text('Loading', style: theme.textTheme.labelMedium),
               ],
             ),
           ),

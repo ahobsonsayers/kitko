@@ -15,6 +15,7 @@ import '../api/cache.dart';
 import '../api/geocaching_client.dart';
 import '../theme/scroll_feel.dart';
 import 'cache_pin.dart';
+import 'device_heading.dart';
 import 'loading_pill.dart';
 import 'locate_button.dart';
 import 'map_compass.dart';
@@ -71,6 +72,7 @@ class MapScreen extends StatefulWidget {
     this.viewStore,
     this.mapReference,
     this.focus,
+    this.headingStream,
   });
 
   final GeocachingClient client;
@@ -93,6 +95,9 @@ class MapScreen extends StatefulWidget {
   /// Asks this map to show a cache chosen in another tab.
   final MapFocusController? focus;
 
+  /// The device compass stream, or null to use the real sensor.
+  final HeadingStream? headingStream;
+
   Stream<PositionFix> devicePositions() async* {
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
@@ -106,6 +111,14 @@ class MapScreen extends StatefulWidget {
       );
     }
     try {
+      try {
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null) {
+          yield (lat: last.latitude, lon: last.longitude, at: last.timestamp);
+        }
+      } on Object {
+        // A missing cache must not stop live fixes.
+      }
       await for (final position in Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
           accuracy: LocationAccuracy.high,
@@ -159,11 +172,20 @@ class _MapScreenState extends State<MapScreen>
   ({double lat, double lon})? _userPosition;
 
   StreamSubscription<PositionFix>? _positionSub;
+  StreamSubscription<double?>? _headingSub;
+  final ValueNotifier<double?> _heading = ValueNotifier(null);
+  final ValueNotifier<double> _mapRotation = ValueNotifier(0);
   bool _acquiring = false;
+
+  /// A fresh fix is behind the dot.
+  bool _hasCurrentFix = false;
   bool _foreground = true;
 
-  /// The camera has a home: a stored view, or the first fresh fix.
+  /// The camera has a home from a stored view or a fresh fix.
   bool _cameraPlaced = false;
+
+  /// Whether new fixes should keep the camera on the user.
+  bool _followLocation = true;
 
   /// True when the dot sits close enough to the centre that a locate tap
   /// would not move the map.
@@ -212,14 +234,6 @@ class _MapScreenState extends State<MapScreen>
 
   /// Where the last flight was going: the camera reports its arrival.
   LatLng? _flyTarget;
-
-  /// Counts gestures that moved the camera, so a late fix can tell that the
-  /// user has taken the view over.
-  int _gestures = 0;
-
-  /// The gesture count when find-me was tapped while acquiring; a fix only
-  /// follows it when the user has not panned since.
-  int? _centreRequestGestures;
 
   /// A two-finger gesture is down: the camera is mid-move, not settled.
   bool _pinching = false;
@@ -339,6 +353,9 @@ class _MapScreenState extends State<MapScreen>
     WidgetsBinding.instance.removeObserver(this);
     widget.focus?.removeListener(_onFocusRequested);
     _positionSub?.cancel();
+    _headingSub?.cancel();
+    _heading.dispose();
+    _mapRotation.dispose();
     _rateLimitRetry?.cancel();
     _savedViewSearch?.cancel();
     _flingTicker?.dispose();
@@ -403,6 +420,7 @@ class _MapScreenState extends State<MapScreen>
   void _startStream() {
     if (_positionSub != null) return;
     _acquiring = true;
+    _hasCurrentFix = false;
     _positionSub = (widget.positionStream ?? widget.devicePositions)().listen(
       _onPosition,
       onError: _onStreamError,
@@ -415,6 +433,7 @@ class _MapScreenState extends State<MapScreen>
     _positionSub?.cancel();
     _positionSub = null;
     _acquiring = false;
+    _hasCurrentFix = false;
   }
 
   void _syncStream() {
@@ -424,38 +443,81 @@ class _MapScreenState extends State<MapScreen>
     } else if (!shouldRun && _positionSub != null) {
       setState(_stopStream);
     }
+    _syncHeading();
+  }
+
+  void _syncHeading() {
+    final shouldRun = widget.visible && _foreground && _hasCurrentFix;
+    if (shouldRun && _headingSub == null) {
+      _heading.value = null;
+      final sub = (widget.headingStream ?? deviceHeading)().listen(
+        (heading) => _heading.value = heading,
+        onError: (Object _) {
+          _heading.value = null;
+          _headingSub = null;
+        },
+        onDone: () {
+          _heading.value = null;
+          _headingSub = null;
+        },
+        cancelOnError: true,
+      );
+      _headingSub = sub;
+    } else if (!shouldRun && _headingSub != null) {
+      _headingSub?.cancel();
+      _headingSub = null;
+      _heading.value = null;
+    }
   }
 
   void _onPosition(PositionFix fix) {
     if (!mounted || _positionSub == null) return;
     final fresh =
         DateTime.now().difference(fix.at) < const Duration(seconds: 10);
-    final place = fresh && !_cameraPlaced;
-    if (place) _cameraPlaced = true;
+    if (fresh) _cameraPlaced = true;
     final point = (lat: fix.lat, lon: fix.lon);
     setState(() {
       _center = point;
       _userPosition = point;
       _locationError = null;
+      _hasCurrentFix = fresh;
       if (fresh) _acquiring = false;
     });
     widget.mapReference?.user = point;
-    if (place) {
-      _placeOnFirstFix(fix);
-      return;
-    }
+    if (_followLocation) _followFix(fix);
     _updateCentred(_mapController.camera);
-    if (fresh) _finishCentreRequest(fix);
+    _syncHeading();
   }
 
-  void _placeOnFirstFix(PositionFix fix) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _centreRequestGestures = null;
-      _mapController.move(LatLng(fix.lat, fix.lon), _zoom);
-      _onSettled();
-      _updateCentred(_mapController.camera);
-    });
+  /// Moves the camera with a fix while the user has not taken the map over.
+  void _followFix(PositionFix fix) {
+    if (!_followLocation) return;
+    final target = LatLng(fix.lat, fix.lon);
+    MapCamera? camera;
+    try {
+      camera = _mapController.camera;
+    } on Object {
+      camera = null;
+    }
+    if (camera == null || camera.size.width <= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _followLocation) _moveFollow(target);
+      });
+      return;
+    }
+    _moveFollow(target);
+  }
+
+  void _moveFollow(LatLng target) {
+    final camera = _mapController.camera;
+    if (camera.center == target) return;
+    if (_panning) {
+      _animated.stopAnimations();
+      _panning = false;
+      _flyTarget = null;
+    }
+    _mapController.move(target, camera.zoom);
+    _onSettled();
   }
 
   void _onStreamError(Object error) {
@@ -468,14 +530,22 @@ class _MapScreenState extends State<MapScreen>
     };
     final placed = _cameraPlaced;
     _positionSub = null;
-    setState(() => _acquiring = false);
+    setState(() {
+      _acquiring = false;
+      _hasCurrentFix = false;
+    });
+    _syncHeading();
     if (!placed) _reportLocationError(message);
   }
 
   void _onStreamDone() {
     if (!mounted) return;
     _positionSub = null;
-    setState(() => _acquiring = false);
+    setState(() {
+      _acquiring = false;
+      _hasCurrentFix = false;
+    });
+    _syncHeading();
   }
 
   /// A failed fix is only worth a card when the map has nowhere to sit.
@@ -675,7 +745,7 @@ class _MapScreenState extends State<MapScreen>
   /// ends, a flight this widget runs when it lands.
   void _onCameraMoved(MapCamera camera, bool hasGesture) {
     if (hasGesture) {
-      _gestures++;
+      _followLocation = false;
       _cameraChosen = true;
       // A gesture interrupts any flight: its own end settles the search.
       _panning = false;
@@ -707,6 +777,9 @@ class _MapScreenState extends State<MapScreen>
   /// flutter_map reports a fling at these points; a drag's move end comes
   /// just before its fling start, so the microtask separates the two.
   void _onMapEvent(MapEvent event) {
+    if (event is MapEventRotate) {
+      _mapRotation.value = event.camera.rotation;
+    }
     switch (event) {
       case MapEventFlingAnimationStart():
         _flinging = true;
@@ -786,7 +859,7 @@ class _MapScreenState extends State<MapScreen>
     final camera = _mapController.camera;
     final delta = _rotate(_panLast - event.localPosition, camera.rotationRad);
     _panLast = event.localPosition;
-    _gestures++;
+    _followLocation = false;
     _gestureMoved = true;
     _cameraChosen = true;
     _mapController.move(
@@ -932,7 +1005,7 @@ class _MapScreenState extends State<MapScreen>
     required bool zooms,
     required bool rotates,
   }) {
-    _gestures++;
+    _followLocation = false;
     _capturePinch(span, angle, centroid);
     _pinchStarted = true;
     _pinchZooms = zooms;
@@ -1236,30 +1309,22 @@ class _MapScreenState extends State<MapScreen>
         } else if (rank(cache) > rank(_caches[index])) {
           _caches = [..._caches]..[index] = cache;
         }
+        _followLocation = false;
         _flyTo(LatLng(shown.lat, shown.lon), _zoom);
         _openPopup(shown);
       case PlaceFocusRequest(:final lat, :final lon):
         _closePopup();
+        _followLocation = false;
         _flyTo(LatLng(lat, lon), 13.0);
     }
-  }
-
-  /// Follows the fix that lands after a find-me tap while acquiring, unless
-  /// the user moved the camera in the meantime.
-  void _finishCentreRequest(PositionFix fix) {
-    final requested = _centreRequestGestures;
-    if (requested == null) return;
-    _centreRequestGestures = null;
-    if (requested != _gestures) return;
-    _flyTo(LatLng(fix.lat, fix.lon), _zoom);
   }
 
   /// Centres on the last fix. The stream keeps it current; a stopped stream
   /// is restarted.
   void _locate() {
+    _followLocation = true;
     final known = _userPosition;
     if (known != null) _flyTo(LatLng(known.lat, known.lon), _zoom);
-    if (_acquiring || _positionSub == null) _centreRequestGestures = _gestures;
     if (_positionSub == null) _syncStream();
   }
 
@@ -1358,9 +1423,20 @@ class _MapScreenState extends State<MapScreen>
                     markers: [
                       Marker(
                         point: LatLng(_userPosition!.lat, _userPosition!.lon),
-                        width: 16,
-                        height: 16,
-                        child: const UserDot(),
+                        width: 96,
+                        height: 96,
+                        child: ValueListenableBuilder<double?>(
+                          valueListenable: _heading,
+                          builder: (context, heading, _) =>
+                              ValueListenableBuilder<double>(
+                                valueListenable: _mapRotation,
+                                builder: (context, rotation, _) => UserDot(
+                                  locked: _hasCurrentFix,
+                                  heading: heading,
+                                  mapRotation: rotation,
+                                ),
+                              ),
+                        ),
                       ),
                     ],
                   ),
@@ -1406,17 +1482,7 @@ class _MapScreenState extends State<MapScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (_acquiring) ...[
-                        const LoadingPill(
-                          label: null,
-                          semanticsLabel: 'Finding your location',
-                          pillKey: 'locating-pill',
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      LocateButton(onPressed: _locate),
-                    ],
+                    children: [LocateButton(onPressed: _locate)],
                   ),
                 ),
               ),

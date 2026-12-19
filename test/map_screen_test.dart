@@ -13,9 +13,11 @@ import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/map_credit.dart';
+import 'package:geocache/map/map_focus.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/map_view_store.dart';
 import 'package:geocache/map/pin_popup.dart';
+import 'package:geocache/map/user_dot.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:http/http.dart';
@@ -63,6 +65,8 @@ void main() {
     required VoidCallback onSessionExpired,
     MapView? initialView,
     MapViewStore? viewStore,
+    MapFocusController? focus,
+    Stream<double?> Function()? heading,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -76,6 +80,8 @@ void main() {
           tileProvider: NullTileProvider(),
           initialView: initialView,
           viewStore: viewStore,
+          focus: focus,
+          headingStream: heading,
         ),
       ),
     );
@@ -86,6 +92,9 @@ void main() {
 
   MapController controllerOf(WidgetTester tester) =>
       tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+
+  UserDot userDotOf(WidgetTester tester) =>
+      tester.widget<UserDot>(find.byType(UserDot));
 
   /// The markers the cluster layer would draw.
   List<Marker> clusterMarkersOf(WidgetTester tester) => tester
@@ -2480,30 +2489,29 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets(
-    'a fix that lands while backgrounded does not store the placeholder',
-    (tester) async {
-      final store = FakeViewStore();
-      final fix = StreamController<PositionFix>();
-      await pumpScreen(
-        tester,
-        client: await clientWith(fixtureRaw),
-        positions: () => fix.stream,
-        onSessionExpired: () {},
-        viewStore: store,
-      );
+  testWidgets('a fix while backgrounded stores the fix, not the placeholder', (
+    tester,
+  ) async {
+    final store = FakeViewStore();
+    final fix = StreamController<PositionFix>();
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      positions: () => fix.stream,
+      onSessionExpired: () {},
+      viewStore: store,
+    );
 
-      fix.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
-      // Let _load resume without a frame: the camera never leaves (0,0).
-      await Future<void>.microtask(() {});
-      expect(controllerOf(tester).camera.center, const LatLng(0, 0));
+    fix.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await Future<void>.microtask(() {});
+    expect(controllerOf(tester).camera.center, const LatLng(51.45, -2.59));
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
 
-      expect(store.saves, 0);
-      await unmount(tester);
-    },
-  );
+    expect(store.stored, (lat: 51.45, lon: -2.59));
+    await unmount(tester);
+  });
 
   testWidgets('the neutral placeholder is not saved as a stored view', (
     tester,
@@ -2580,7 +2588,38 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a cached fix paints the dot but does not place the camera', (
+  testWidgets('the device stream yields the last known fix first', (
+    tester,
+  ) async {
+    final cachedAt = DateTime.now().subtract(const Duration(minutes: 5));
+    final original = GeolocatorPlatform.instance;
+    GeolocatorPlatform.instance = FakeGeolocator(
+      lastPosition: fakePosition(51.45, -2.59, timestamp: cachedAt),
+      position: fakePosition(51.50, -2.65),
+    );
+    addTearDown(() => GeolocatorPlatform.instance = original);
+
+    final screen = MapScreen(
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      tileProvider: NullTileProvider(),
+    );
+    final fixes = (await tester.runAsync(
+      () => screen.devicePositions().take(2).toList(),
+    ))!;
+
+    expect(fixes, hasLength(2));
+    expect(fixes.first.lat, 51.45);
+    expect(fixes.first.lon, -2.59);
+    expect(fixes.first.at, cachedAt);
+    expect(
+      DateTime.now().difference(fixes.first.at),
+      greaterThan(const Duration(seconds: 10)),
+    );
+    expect(fixes.last.lat, 51.50);
+  });
+
+  testWidgets('a stale last known fix opens the map there with a grey dot', (
     tester,
   ) async {
     final positions = StreamController<PositionFix>();
@@ -2592,29 +2631,22 @@ void main() {
       positions: () => positions.stream,
     );
 
-    final start = controllerOf(tester).camera.center;
     positions.add((
       lat: 51.45,
       lon: -2.59,
       at: DateTime.now().subtract(const Duration(minutes: 5)),
     ));
     await tester.pump();
-
-    expect(find.byKey(const ValueKey('user-dot-layer')), findsOneWidget);
-    expect(controllerOf(tester).camera.center, start);
-
-    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
-    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
-    expect(controllerOf(tester).camera.center.latitude, closeTo(51.45, 0.0001));
-    expect(
-      controllerOf(tester).camera.center.longitude,
-      closeTo(-2.59, 0.0001),
-    );
+    final camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.45, 1e-4));
+    expect(camera.center.longitude, closeTo(-2.59, 1e-4));
+    expect(camera.zoom, 14);
+    expect(userDotOf(tester).locked, isFalse);
   });
 
-  testWidgets('a saved view holds while fixes move the dot', (tester) async {
+  testWidgets('a last known location replaces the stored view', (tester) async {
     final positions = StreamController<PositionFix>();
     addTearDown(positions.close);
     await pumpScreen(
@@ -2624,29 +2656,156 @@ void main() {
       positions: () => positions.stream,
       initialView: (lat: 48.86, lon: 2.35),
     );
-    const saved = LatLng(48.86, 2.35);
-    expect(controllerOf(tester).camera.center, saved);
+    expect(controllerOf(tester).camera.center, const LatLng(48.86, 2.35));
+
+    positions.add((
+      lat: 51.45,
+      lon: -2.59,
+      at: DateTime.now().subtract(const Duration(minutes: 5)),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.45, 1e-4));
+    expect(camera.center.longitude, closeTo(-2.59, 1e-4));
+    expect(userDotOf(tester).locked, isFalse);
+
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump();
+    expect(userDotOf(tester).locked, isTrue);
+  });
+
+  testWidgets('fresh fixes keep following until the user pans', (tester) async {
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+    );
 
     positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-
-    final layer = find.byKey(const ValueKey('user-dot-layer'));
-    expect(
-      tester.widget<MarkerLayer>(layer).markers.single.point,
-      const LatLng(51.45, -2.59),
-    );
-    expect(controllerOf(tester).camera.center, saved);
+    expect(controllerOf(tester).camera.center.latitude, closeTo(51.45, 1e-4));
 
     positions.add((lat: 51.46, lon: -2.60, at: DateTime.now()));
     await tester.pump();
     await tester.pump();
+    expect(controllerOf(tester).camera.center.latitude, closeTo(51.46, 1e-4));
 
-    expect(
-      tester.widget<MarkerLayer>(layer).markers.single.point,
-      const LatLng(51.46, -2.60),
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    await tester.pump();
+    final panned = controllerOf(tester).camera.center;
+    positions.add((lat: 51.50, lon: -2.65, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(controllerOf(tester).camera.center, panned);
+  });
+
+  testWidgets('the locate button resumes following', (tester) async {
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
     );
-    expect(controllerOf(tester).camera.center, saved);
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('map-locate')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    positions.add((lat: 51.50, lon: -2.65, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final camera = controllerOf(tester).camera;
+    expect(camera.center.latitude, closeTo(51.50, 1e-4));
+    expect(camera.center.longitude, closeTo(-2.65, 1e-4));
+  });
+
+  testWidgets('opening a search result stops following', (tester) async {
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    final focus = MapFocusController();
+    addTearDown(focus.dispose);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+      focus: focus,
+    );
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    focus.showPlace(lat: 48.86, lon: 2.35);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(controllerOf(tester).camera.center.latitude, closeTo(48.86, 1e-4));
+
+    positions.add((lat: 51.50, lon: -2.65, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(controllerOf(tester).camera.center.latitude, closeTo(48.86, 1e-4));
+  });
+
+  testWidgets('following close fixes sends one cache search', (tester) async {
+    final requests = <Request>[];
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+    );
+
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(searchRequests(requests), hasLength(1));
+
+    positions.add((lat: 51.4505, lon: -2.5905, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(searchRequests(requests), hasLength(1));
+  });
+
+  testWidgets('a pan before a stale fix prevents the jump', (tester) async {
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+    );
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    await tester.pump();
+    final panned = controllerOf(tester).camera.center;
+
+    positions.add((
+      lat: 51.45,
+      lon: -2.59,
+      at: DateTime.now().subtract(const Duration(minutes: 5)),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(controllerOf(tester).camera.center, panned);
   });
 
   testWidgets('the stream runs only while the map is visible', (tester) async {
@@ -2761,7 +2920,9 @@ void main() {
     expect(find.textContaining('Location permission denied'), findsOneWidget);
   });
 
-  testWidgets('the locating pill sits just above the button', (tester) async {
+  testWidgets('no location loading pill is shown while acquiring', (
+    tester,
+  ) async {
     final positions = StreamController<PositionFix>();
     addTearDown(positions.close);
     await pumpScreen(
@@ -2769,6 +2930,7 @@ void main() {
       client: await clientWith(fixtureRaw),
       onSessionExpired: () {},
       positions: () => positions.stream,
+      initialView: (lat: 51.45, lon: -2.59),
     );
 
     positions.add((
@@ -2777,15 +2939,13 @@ void main() {
       at: DateTime.now().subtract(const Duration(minutes: 5)),
     ));
     await tester.pump();
+    await tester.pump();
 
-    final pill = tester.getRect(find.byKey(const ValueKey('locating-pill')));
-    final button = tester.getRect(find.byKey(const ValueKey('map-locate')));
-    expect(pill.bottom + 8, closeTo(button.top, 0.5));
-    expect(pill.center.dx, closeTo(button.center.dx, 0.5));
-    expect(pill.height, lessThanOrEqualTo(32));
+    expect(find.byKey(const ValueKey('locating-pill')), findsNothing);
+    expect(userDotOf(tester).locked, isFalse);
   });
 
-  testWidgets('a return from background shows the pill even when centred', (
+  testWidgets('a return from background greys the dot and shows no pill', (
     tester,
   ) async {
     final positions = StreamController<PositionFix>.broadcast();
@@ -2801,24 +2961,26 @@ void main() {
     positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byKey(const ValueKey('map-locate')), findsNothing);
+    expect(userDotOf(tester).locked, isTrue);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
 
-    expect(find.byKey(const ValueKey('locating-pill')), findsOneWidget);
-    expect(find.byKey(const ValueKey('map-locate')), findsOneWidget);
+    expect(find.byKey(const ValueKey('locating-pill')), findsNothing);
+    expect(userDotOf(tester).locked, isFalse);
 
     positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
     await tester.pump();
+    await tester.pump();
 
-    expect(find.byKey(const ValueKey('locating-pill')), findsNothing);
-    expect(find.byKey(const ValueKey('map-locate')), findsNothing);
+    expect(userDotOf(tester).locked, isTrue);
   });
 
-  testWidgets('a stream error stops the locating pill', (tester) async {
+  testWidgets('a stream error greys the dot and leaves no pill', (
+    tester,
+  ) async {
     final positions = StreamController<PositionFix>();
     addTearDown(positions.close);
     await pumpScreen(
@@ -2826,15 +2988,13 @@ void main() {
       client: await clientWith(fixtureRaw),
       onSessionExpired: () {},
       positions: () => positions.stream,
+      initialView: (lat: 51.45, lon: -2.59),
     );
 
-    positions.add((
-      lat: 51.45,
-      lon: -2.59,
-      at: DateTime.now().subtract(const Duration(minutes: 5)),
-    ));
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
     await tester.pump();
-    expect(find.byKey(const ValueKey('locating-pill')), findsOneWidget);
+    await tester.pump();
+    expect(userDotOf(tester).locked, isTrue);
 
     positions.addError(
       LocationException(
@@ -2842,8 +3002,217 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.pump();
 
     expect(find.byKey(const ValueKey('locating-pill')), findsNothing);
+    expect(userDotOf(tester).locked, isFalse);
+  });
+
+  testWidgets('the cone shows with a fresh fix and a heading', (tester) async {
+    final positions = StreamController<PositionFix>();
+    final headings = StreamController<double?>.broadcast();
+    addTearDown(positions.close);
+    addTearDown(headings.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+      heading: () => headings.stream,
+    );
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump();
+    expect(userDotOf(tester).locked, isTrue);
+    expect(find.byKey(const ValueKey('user-heading-cone')), findsNothing);
+
+    headings.add(90);
+    await tester.pump();
+    await tester.pump();
+
+    expect(userDotOf(tester).heading, 90);
+    expect(find.byKey(const ValueKey('user-heading-cone')), findsOneWidget);
+  });
+
+  testWidgets('a grey dot hides the cone and a heading error clears it', (
+    tester,
+  ) async {
+    final positions = StreamController<PositionFix>();
+    final headings = StreamController<double?>.broadcast();
+    addTearDown(positions.close);
+    addTearDown(headings.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+      initialView: (lat: 51.45, lon: -2.59),
+      heading: () => headings.stream,
+    );
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump();
+    headings.add(90);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('user-heading-cone')), findsOneWidget);
+
+    headings.add(null);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('user-heading-cone')), findsNothing);
+
+    headings.add(90);
+    await tester.pump();
+    await tester.pump();
+    headings.addError(StateError('compass failed'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('user-heading-cone')), findsNothing);
+
+    positions.add((
+      lat: 51.45,
+      lon: -2.59,
+      at: DateTime.now().subtract(const Duration(minutes: 5)),
+    ));
+    await tester.pump();
+    await tester.pump();
+    expect(userDotOf(tester).locked, isFalse);
+    expect(find.byKey(const ValueKey('user-heading-cone')), findsNothing);
+  });
+
+  testWidgets('rotating the map moves the cone with it', (tester) async {
+    final positions = StreamController<PositionFix>();
+    final headings = StreamController<double?>.broadcast();
+    addTearDown(positions.close);
+    addTearDown(headings.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+      heading: () => headings.stream,
+    );
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump();
+    headings.add(90);
+    await tester.pump();
+    await tester.pump();
+
+    controllerOf(tester).rotate(30);
+    await tester.pump();
+    await tester.pump();
+
+    expect(userDotOf(tester).heading, 90);
+    expect(userDotOf(tester).mapRotation, closeTo(30, 1e-6));
+  });
+
+  testWidgets('a heading update does not rebuild the marker layer', (
+    tester,
+  ) async {
+    final positions = StreamController<PositionFix>();
+    final headings = StreamController<double?>.broadcast();
+    addTearDown(positions.close);
+    addTearDown(headings.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+      heading: () => headings.stream,
+    );
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump();
+    final before = tester.widget<MarkerLayer>(
+      find.byKey(const ValueKey('user-dot-layer')),
+    );
+
+    headings.add(120);
+    await tester.pump();
+    await tester.pump();
+
+    final after = tester.widget<MarkerLayer>(
+      find.byKey(const ValueKey('user-dot-layer')),
+    );
+    expect(identical(before, after), isTrue);
+    expect(userDotOf(tester).heading, 120);
+  });
+
+  testWidgets('the compass stops on pause and waits for a fresh fix', (
+    tester,
+  ) async {
+    var starts = 0;
+    var cancels = 0;
+    final positions = StreamController<PositionFix>.broadcast();
+    final headings = StreamController<double?>.broadcast(
+      onListen: () => starts++,
+      onCancel: () => cancels++,
+    );
+    addTearDown(positions.close);
+    addTearDown(headings.close);
+    Stream<PositionFix> positionFactory() => positions.stream;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: positionFactory,
+      heading: () => headings.stream,
+    );
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump();
+    expect(starts, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(cancels, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(starts, 1);
+
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump();
+    expect(starts, 2);
+  });
+
+  testWidgets('the compass stops while the map tab is hidden', (tester) async {
+    var starts = 0;
+    var cancels = 0;
+    final positions = StreamController<PositionFix>.broadcast();
+    final headings = StreamController<double?>.broadcast(
+      onListen: () => starts++,
+      onCancel: () => cancels++,
+    );
+    addTearDown(positions.close);
+    addTearDown(headings.close);
+    Stream<PositionFix> positionFactory() => positions.stream;
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: positionFactory,
+      visible: true,
+      heading: () => headings.stream,
+    );
+    positions.add((lat: 51.45, lon: -2.59, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump();
+    expect(starts, 1);
+    expect(cancels, 0);
+
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      positions: positionFactory,
+      visible: false,
+      heading: () => headings.stream,
+    );
+    expect(cancels, 1);
   });
 
   testWidgets('find-me while acquiring follows the fresh fix', (tester) async {
@@ -3028,9 +3397,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    await tester.pump();
     controllerOf(tester).move(const LatLng(51.40, -2.40), 10);
     await tester.pump(const Duration(milliseconds: 50));
     fixes.add((lat: 51.50, lon: -2.65, at: DateTime.now()));
+    await tester.pump();
     await tester.pump();
 
     await tester.tap(find.byKey(const ValueKey('map-locate')));
@@ -3155,6 +3527,7 @@ void main() {
     controllerOf(tester).move(const LatLng(51.448, -2.585), 14);
     await tester.pump(const Duration(milliseconds: 50));
     await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
     final before = controllerOf(tester).camera.center;
 

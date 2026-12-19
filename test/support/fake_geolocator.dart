@@ -8,6 +8,7 @@ class FakeGeolocator extends GeolocatorPlatform {
     this.permissionOnRequest,
     this.position,
     this.positionError,
+    this.lastPosition,
   });
 
   /// The permission [checkPermission] reports.
@@ -18,6 +19,9 @@ class FakeGeolocator extends GeolocatorPlatform {
 
   /// The position the lookup reports; without one it yields no fix.
   Position? position;
+
+  /// The cached position the last known lookup reports.
+  Position? lastPosition;
 
   /// What the position lookup throws instead of returning a position.
   Object? positionError;
@@ -38,6 +42,11 @@ class FakeGeolocator extends GeolocatorPlatform {
   }
 
   @override
+  Future<Position?> getLastKnownPosition({
+    bool forceLocationManager = false,
+  }) async => lastPosition;
+
+  @override
   Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
     if (positionError != null) return Stream.error(positionError!);
     if (position != null) return Stream.value(position!);
@@ -46,15 +55,16 @@ class FakeGeolocator extends GeolocatorPlatform {
 }
 
 /// A position at the given coordinates, for tests that need a fix.
-Position fakePosition(double lat, double lon) => Position(
-  latitude: lat,
-  longitude: lon,
-  timestamp: DateTime.now(),
-  accuracy: 1,
-  altitude: 0,
-  altitudeAccuracy: 0,
-  heading: 0,
-  headingAccuracy: 0,
-  speed: 0,
-  speedAccuracy: 0,
-);
+Position fakePosition(double lat, double lon, {DateTime? timestamp}) =>
+    Position(
+      latitude: lat,
+      longitude: lon,
+      timestamp: timestamp ?? DateTime.now(),
+      accuracy: 1,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
