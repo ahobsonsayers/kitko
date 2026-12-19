@@ -1449,16 +1449,19 @@ class _MapScreenState extends State<MapScreen>
               bottom: 0,
               child: SafeArea(
                 minimum: const EdgeInsets.only(left: 12, bottom: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Stack(
+                  clipBehavior: Clip.none,
                   children: [
                     MapCredit(onTap: () => showMapCredit(context)),
+                    // Sits inside the credit's touch box, so it absorbs its taps.
                     if ((_searching || _awaitingFirstPins) &&
                         _locationError == null &&
-                        _searchError == null) ...[
-                      const SizedBox(width: 8),
-                      const LoadingPill(),
-                    ],
+                        _searchError == null)
+                      Positioned(
+                        left: 28,
+                        top: 9,
+                        child: const AbsorbPointer(child: LoadingPill()),
+                      ),
                   ],
                 ),
               ),

@@ -14,7 +14,13 @@ void main() {
       ),
     );
 
-    expect(find.text('©'), findsOneWidget);
+    final glyph = find.text('©');
+    expect(glyph, findsOneWidget);
+    expect(
+      tester.widget<Text>(glyph).style,
+      Theme.of(tester.element(glyph)).textTheme.headlineSmall,
+      reason: 'the glyph uses the Headline Small role',
+    );
     expect(find.bySemanticsLabel('Map data credits'), findsOneWidget);
     expect(
       find.descendant(

@@ -3601,9 +3601,28 @@ void main() {
     await tester.pump();
 
     final credit = tester.getRect(find.byKey(const ValueKey('map-credit')));
+    final glyph = tester.getRect(find.text('©'));
     final pill = tester.getRect(find.byKey(const ValueKey('loading-pill')));
     expect(credit.left, 12);
-    expect(pill.left, greaterThan(credit.right));
+    expect(glyph.left, 12);
+    expect(
+      pill.center.dy,
+      closeTo(glyph.center.dy, 0.5),
+      reason: 'the © sits on the pill centre line',
+    );
+    expect(
+      pill.left - glyph.right,
+      inInclusiveRange(4, 10),
+      reason: 'the pill sits just right of the ©',
+    );
+
+    await tester.tapAt(Offset(pill.left + 2, pill.center.dy));
+    await tester.pump();
+    expect(
+      find.text('Map data'),
+      findsNothing,
+      reason: 'a tap on the pill must not fall through to the ©',
+    );
 
     answer.complete(Response(fixtureRaw, 200));
     await tester.pump();
