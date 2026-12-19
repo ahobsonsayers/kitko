@@ -183,7 +183,7 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 - **Title Small** (500, 14 sp, 20 line): section headers, log types, licence group names.
 - **Body** (400, 16 sp, 24 line): cache descriptions, About copy, field values.
 - **Body Small** (400, 12 sp, 16 line): distances, log dates, attribution, helper lines.
-- **Label** (500, 12 sp, 16 line, 0.5 sp tracking): chips, pills, "Type" and "Distance" labels, the `©` mark.
+- **Label** (500, 12 sp, 16 line, 0.5 sp tracking): chips, pills, "Type" and "Distance" labels.
 
 ### Named Rules
 
@@ -208,7 +208,7 @@ A hybrid, split by surface layer. Inside the app, depth is tonal Material 3: sur
 ### Shadow Vocabulary
 
 - **Sheet** (`Material elevation: 8`): the cache card, the only large raised surface in the app.
-- **Overlay** (`Material elevation: 3`): loading pill, rate-limit banner, locate button, compass. The map's `©` credit is a bare 48 dp Label with no surface or elevation.
+- **Overlay** (`Material elevation: 3`): loading pill, rate-limit banner, locate button, compass. The map's `©` credit is a bare 48 dp Headline Small with no surface or elevation.
 - **Pin** (`canvas.drawShadow(_, Colors.black, 3, false)`): the teardrop silhouette on the map.
 - **Badge** (`BoxShadow(black26, blur 2)`): the white status face and cluster bubble, so they lift off a busy raster.
 
@@ -348,7 +348,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 **The access mark.** A Premium-only cache is named in a list row by a 14 dp Quiet Ink mark after `Type · Code`: a crown and `Premium` for a Premium account, a lock and `Premium only` for a Basic one. Its pin carries the crown at the top-right when no logged status owns that corner. The card always keeps the lock, because there the details really are shut, with `Premium members only` on the faded skeleton. The crown says the cache is premium, not that you cannot open it. It never promises a position a basic account does not have.
 
-**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text, carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare Label glyph with no surface behind it, on a 48 dp touch target; the loader sits to its right. There is no location spinner; the dot carries lock state.
+**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text, carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare Headline Small glyph with no surface behind it, on a 48 dp touch target; it sits on the pill's centre line, 8 dp left of the pill. There is no location spinner; the dot carries lock state.
 
 **The user dot and cone.** A 16 dp dot with a 2.5 dp white border and a black26 shadow. It is User Location Blue after a fix newer than 10 seconds, and User Location Grey at a known position without a fresh fix. No known position means no dot. A direction cone is a 46 dp radius, 56 degree wedge behind the dot, fading from 34 to 4 percent blue alpha. It appears only with a blue dot and a reliable compass heading, turns with heading and map rotation, and hides quietly when the compass is absent or unreliable. No calibration prompt.
 
