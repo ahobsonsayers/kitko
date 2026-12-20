@@ -14,12 +14,12 @@ void main() {
       ),
     );
 
-    final glyph = find.text('©');
-    expect(glyph, findsOneWidget);
+    final mark = find.byIcon(Icons.copyright);
+    expect(mark, findsOneWidget);
     expect(
-      tester.widget<Text>(glyph).style,
-      Theme.of(tester.element(glyph)).textTheme.headlineSmall,
-      reason: 'the glyph uses the Headline Small role',
+      tester.widget<Icon>(mark).size,
+      20,
+      reason: 'the circular © mark is 20 dp',
     );
     expect(find.bySemanticsLabel('Map data credits'), findsOneWidget);
     expect(

@@ -3629,17 +3629,17 @@ void main() {
     await tester.pump();
 
     final credit = tester.getRect(find.byKey(const ValueKey('map-credit')));
-    final glyph = tester.getRect(find.text('©'));
+    final mark = tester.getRect(find.byIcon(Icons.copyright));
     final pill = tester.getRect(find.byKey(const ValueKey('loading-pill')));
     expect(credit.left, 12);
-    expect(glyph.left, 12);
+    expect(mark.left, 12);
     expect(
       pill.center.dy,
-      closeTo(glyph.center.dy, 0.5),
+      closeTo(mark.center.dy, 0.5),
       reason: 'the © sits on the pill centre line',
     );
     expect(
-      pill.left - glyph.right,
+      pill.left - mark.right,
       inInclusiveRange(4, 10),
       reason: 'the pill sits just right of the ©',
     );

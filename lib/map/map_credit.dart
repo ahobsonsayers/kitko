@@ -46,7 +46,11 @@ class MapCredit extends StatelessWidget {
             dimension: 48,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text('©', style: theme.textTheme.headlineSmall),
+              child: Icon(
+                Icons.copyright,
+                size: 20,
+                color: theme.colorScheme.onSurface,
+              ),
             ),
           ),
         ),
