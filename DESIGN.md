@@ -120,7 +120,7 @@ The mood is warm and playful at the human moments — welcome, sign-in, the lice
 - Map-first; UI floats over it in small, precise pieces.
 - Material 3 baseline untouched in-app; custom craft concentrated in the map layer.
 - Colour is data: cache type, logged status, error. Never mood.
-- One 30 dp pill vocabulary for the cache loading pill. The map's `©` credit is a bare glyph with no surface.
+- One 30 dp pill vocabulary for the cache loading pill. The map's `©` credit is a bare 20 dp copyright icon with no surface.
 - Touch first: 48 dp targets even where the drawn shape is 34 dp.
 
 ## Colors
@@ -199,7 +199,7 @@ The map fills the screen edge to edge under the system bars; it scrolls when the
 
 Screens outside the map follow Material: 16 dp page gutters (8 dp on the search field's top edge), 8 dp between related rows, 16 dp inside cards, list rows at the Material default 72 dp three-line height when a log date is present. The app is built for compact width (phone); nothing has been designed for expanded width, so a tablet gets the phone layout with more map.
 
-**Density:** generous in lists, tight over the map. Floating pieces are 30 dp (pills) or 48 dp (round controls); the `©` credit is a bare glyph on a 48 dp touch target. Nothing over the map is larger than it needs to be, because it covers data.
+**Density:** generous in lists, tight over the map. Floating pieces are 30 dp (pills) or 48 dp (round controls); the `©` credit is a bare 20 dp icon on a 48 dp touch target. Nothing over the map is larger than it needs to be, because it covers data.
 
 ## Elevation & Depth
 
@@ -208,7 +208,7 @@ A hybrid, split by surface layer. Inside the app, depth is tonal Material 3: sur
 ### Shadow Vocabulary
 
 - **Sheet** (`Material elevation: 8`): the cache card, the only large raised surface in the app.
-- **Overlay** (`Material elevation: 3`): loading pill, rate-limit banner, locate button, compass. The map's `©` credit is a bare 48 dp Headline Small with no surface or elevation.
+- **Overlay** (`Material elevation: 3`): loading pill, rate-limit banner, locate button, compass. The map's `©` credit is a bare 20 dp Material copyright icon with no surface or elevation.
 - **Pin** (`canvas.drawShadow(_, Colors.black, 3, false)`): the teardrop silhouette on the map.
 - **Badge** (`BoxShadow(black26, blur 2)`): the white status face and cluster bubble, so they lift off a busy raster.
 
@@ -348,7 +348,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 **The access mark.** A Premium-only cache is named in a list row by a 14 dp Quiet Ink mark after `Type · Code`: a crown and `Premium` for a Premium account, a lock and `Premium only` for a Basic one. Its pin carries the crown at the top-right when no logged status owns that corner. The card always keeps the lock, because there the details really are shut, with `Premium members only` on the faded skeleton. The crown says the cache is premium, not that you cannot open it. It never promises a position a basic account does not have.
 
-**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text, carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare Headline Small glyph with no surface behind it, on a 48 dp touch target; it sits on the pill's centre line, 8 dp left of the pill. There is no location spinner; the dot carries lock state.
+**The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text, carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare 20 dp Material copyright icon with no surface behind it, on a 48 dp touch target; it sits on the pill's centre line, 8 dp left of the pill. There is no location spinner; the dot carries lock state.
 
 **The user dot and cone.** A 16 dp dot with a 2.5 dp white border and a black26 shadow. It is User Location Blue after a fix newer than 10 seconds, and User Location Grey at a known position without a fresh fix. No known position means no dot. A direction cone is a 46 dp radius, 56 degree wedge behind the dot, fading from 34 to 4 percent blue alpha. It appears only with a blue dot and a reliable compass heading, turns with heading and map rotation, and hides quietly when the compass is absent or unreliable. No calibration prompt.
 
