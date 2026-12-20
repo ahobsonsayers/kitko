@@ -693,11 +693,12 @@ void main() {
     tester,
   ) async {
     var searches = 0;
+    final requests = <Request>[];
     final client = await clientWithHttp(
       mockSearchClient((_) {
         searches++;
         return searches == 1 ? Response(fixtureRaw, 200) : Response('', 500);
-      }),
+      }, requests: requests),
     );
     await pumpScreen(tester, client: client, onSessionExpired: () {});
 
@@ -707,6 +708,31 @@ void main() {
     await tester.pump();
 
     expect(find.textContaining('try again'), findsOneWidget);
+    // Off screen pins are not built as markers, but the cache still holds
+    // them for a move back.
+    expect(clusterMarkersOf(tester), isEmpty);
+
+    await zoomTo(tester, 14);
+
+    expect(clusterMarkersOf(tester), hasLength(3));
+    expect(searchRequests(requests), hasLength(2));
+    await unmount(tester);
+  });
+
+  testWidgets('only pins near the view are built as markers', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    expect(clusterMarkersOf(tester), hasLength(3));
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    expect(clusterMarkersOf(tester), isEmpty);
+
+    await zoomTo(tester, 14);
     expect(clusterMarkersOf(tester), hasLength(3));
     await unmount(tester);
   });
@@ -1998,8 +2024,9 @@ void main() {
     final before = searchRequests(requests).length;
 
     // Clusters are drawn at zoom 12 and below: scrolling across the world
-    // there keeps the loaded pins and spends no request.
+    // there spends no request.
     await zoomTo(tester, 12);
+    expect(clusterMarkersOf(tester), hasLength(3));
     Future<void> move(double zoom) async {
       controllerOf(tester).move(const LatLng(40.7128, -74.0060), zoom);
       await tester.pump(const Duration(milliseconds: 400));
@@ -2010,7 +2037,7 @@ void main() {
 
     expect(searchRequests(requests).length, before);
     expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
-    expect(clusterMarkersOf(tester), hasLength(3));
+    expect(clusterMarkersOf(tester), isEmpty);
 
     // Zooming in past the cluster threshold asks for the new view.
     await move(13);
@@ -2240,13 +2267,14 @@ void main() {
     tester,
   ) async {
     var searches = 0;
+    final requests = <Request>[];
     final client = await clientWithHttp(
       mockSearchClient((_) {
         searches++;
         return searches == 1
             ? Response(fixtureRaw, 200)
             : Response(fixtureRaw, 429, headers: {'retry-after': '30'});
-      }),
+      }, requests: requests),
     );
     await pumpScreen(tester, client: client, onSessionExpired: () {});
     await tester.pump();
@@ -2257,25 +2285,35 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
-    // The pan moved the fixture pins off screen; the map must still hold them.
+    expect(clusterMarkersOf(tester), isEmpty);
+
+    // The cached ground still answers while the cool-down holds the network.
+    await zoomTo(tester, 14);
+
     expect(clusterMarkersOf(tester), hasLength(3));
+    expect(searchRequests(requests), hasLength(2));
     await unmount(tester);
   });
 
-  testWidgets('an answer for a view the user has left keeps the old pins', (
+  testWidgets('an answer for a view the user has left is not shown', (
     tester,
   ) async {
     const otherBody = '''
 {"total":1,"results":[{"code":"GCB","name":"B","geocacheType":2,
-"postedCoordinates":{"latitude":52.0,"longitude":-1.0}}]}
+"postedCoordinates":{"latitude":55.0,"longitude":-3.0}}]}
 ''';
     final slow = Completer<Response>();
+    final next = Completer<Response>();
     final requests = <Request>[];
     var searches = 0;
     final client = await clientWithHttp(
       mockSearchClient((_) {
         searches++;
-        return searches == 2 ? slow.future : Response(fixtureRaw, 200);
+        return switch (searches) {
+          1 => Response(fixtureRaw, 200),
+          2 => slow.future,
+          _ => next.future,
+        };
       }, requests: requests),
     );
     await pumpScreen(tester, client: client, onSessionExpired: () {});
@@ -2290,10 +2328,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
-    // The answer belonged to a view the user has left: the pins stay as they
-    // were, and the view the user is on is fetched after it.
-    expect(clusterMarkersOf(tester), hasLength(3));
+    // The answer belonged to a view the user has left, even though its pin
+    // sits on the current view: it is not shown, and that view is fetched.
     expect(searchRequests(requests), hasLength(3));
+    expect(clusterMarkersOf(tester), isEmpty);
+
+    next.complete(Response(fixtureRaw, 200));
+    await tester.pump();
+    await tester.pump();
     await unmount(tester);
   });
 

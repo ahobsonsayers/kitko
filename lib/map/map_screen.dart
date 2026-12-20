@@ -273,9 +273,19 @@ class _MapScreenState extends State<MapScreen>
   static const _viewportScale = 3.0;
 
   /// The cluster layer rebuilds its index whenever this list's identity
-  /// changes, so it only changes with the caches or the selection.
+  /// changes, so it only changes with the caches, the selection or the ground
+  /// the markers cover.
   List<Marker> _clusterMarkers = const [];
   Marker? _selectedMarker;
+
+  /// How far past the screen a pin becomes a marker, as a multiple of the
+  /// visible span. Most of a 3x search answer lies off screen.
+  static const _markerMargin = 1.5;
+
+  /// The ground [_clusterMarkers] was built for. Pins outside it are kept in
+  /// [_caches] but not built as markers.
+  SearchBox? _markerBox;
+  double? _markerZoom;
 
   /// Clusters exist only while quite zoomed out; the default zoom shows pins.
   static const _clusterMaxZoom = 12;
@@ -577,6 +587,13 @@ class _MapScreenState extends State<MapScreen>
     final camera = _mapController.camera;
     final visible = _visibleBox(camera);
     if (visible == null) return;
+    if (_markerBox == null ||
+        _markerZoom != camera.zoom ||
+        !_markerBox!.contains(visible)) {
+      _markerBox = visible.expanded(_markerMargin);
+      _markerZoom = camera.zoom;
+      setState(_rebuildMarkers);
+    }
     final cached = _cache.lookup(visible, DateTime.now());
     if (cached != null) {
       // Known ground: no request, and an older in-flight one stays harmless.
@@ -1113,16 +1130,27 @@ class _MapScreenState extends State<MapScreen>
 
   /// Splits the caches into clusterable pins and the open card's pin, which
   /// stays out of the clusters so a bubble cannot hide it.
+  ///
+  /// Only caches in [_markerBox] become markers: a pin for every cache of the
+  /// 3x search answer is too much work and memory on a phone.
   void _rebuildMarkers() {
     final selected = _selected?.cache;
+    final box = _markerBox;
     _clusterMarkers = [
       for (final c in _caches)
-        if (c.geocode != selected?.geocode) _markerFor(c, selected: false),
+        if (c.geocode != selected?.geocode && (box == null || _inBox(box, c)))
+          _markerFor(c, selected: false),
     ];
     _selectedMarker = selected == null || !selected.hasCoordinates
         ? null
         : _markerFor(selected, selected: true);
   }
+
+  bool _inBox(SearchBox box, Cache c) =>
+      c.lat <= box.maxLat &&
+      c.lat >= box.minLat &&
+      c.lon >= box.minLon &&
+      c.lon <= box.maxLon;
 
   _CacheMarker _markerFor(Cache c, {required bool selected}) {
     String? status;
