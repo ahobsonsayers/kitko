@@ -1986,40 +1986,36 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a capped answer at world zoom does not answer New York', (
+  testWidgets('a zoomed out clustered view sends no search until zoomed in', (
     tester,
   ) async {
-    // Each answer is capped and holds only a pin at the requested origin.
     final requests = <Request>[];
-    final client = await clientWithHttp(
-      mockSearchClient((request) async {
-        final origin = request.url.queryParameters['origin']!.split(',');
-        return Response(
-          '{"total":5000,"results":[{"code":"GCB","name":"B",'
-          '"geocacheType":2,"postedCoordinates":'
-          '{"latitude":${origin[0]},"longitude":${origin[1]}}}]}',
-          200,
-        );
-      }, requests: requests),
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
     );
-    await pumpScreen(tester, client: client, onSessionExpired: () {});
-    Future<void> move(LatLng centre, double zoom) async {
-      controllerOf(tester).move(centre, zoom);
+    final before = searchRequests(requests).length;
+
+    // Clusters are drawn at zoom 12 and below: scrolling across the world
+    // there keeps the loaded pins and spends no request.
+    await zoomTo(tester, 12);
+    Future<void> move(double zoom) async {
+      controllerOf(tester).move(const LatLng(40.7128, -74.0060), zoom);
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(seconds: 1));
     }
 
-    // Zoom right out around London: the visible box spans most of the world.
-    await move(const LatLng(51.45, -2.59), 0);
-    // Cross to New York at a zoom that box still covers.
-    await move(const LatLng(40.7128, -74.0060), 1);
-    // Zoom in there: the New York view needs its own search.
-    await move(const LatLng(40.7128, -74.0060), 12);
+    await move(8);
 
-    final origin = searchRequests(requests).last.url.queryParameters['origin']!
-        .split(',');
-    expect(double.parse(origin[0]), closeTo(40.7128, 0.01));
-    expect(double.parse(origin[1]), closeTo(-74.0060, 0.01));
+    expect(searchRequests(requests).length, before);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    expect(clusterMarkersOf(tester), hasLength(3));
+
+    // Zooming in past the cluster threshold asks for the new view.
+    await move(13);
+
+    expect(searchRequests(requests).length, before + 1);
     await unmount(tester);
   });
 

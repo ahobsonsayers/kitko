@@ -584,6 +584,12 @@ class _MapScreenState extends State<MapScreen>
       return;
     }
     if (_searching) return;
+    // Pins are clustered here, so a wider answer would spend a request on
+    // pins the user cannot read yet. Wait for a zoom in.
+    if (camera.zoom <= _clusterMaxZoom) {
+      _settleLoader();
+      return;
+    }
     // Cached ground above still renders during a cool-down; only the network
     // call is held back.
     if (_rateLimitedUntil != null) {
