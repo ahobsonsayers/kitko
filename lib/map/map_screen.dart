@@ -165,8 +165,15 @@ class _MapScreenState extends State<MapScreen>
   /// for. flutter_map has no tile-load-complete callback.
   static const _tileHeadStart = Duration(milliseconds: 700);
 
+  /// A beat after the map stops before asking for pins, so a pause at the end
+  /// of a drag does not start a request the next move will make stale.
+  static const _settleDelay = Duration(milliseconds: 200);
+
   /// The pending stored-view search.
   Timer? _savedViewSearch;
+
+  /// The pending pin search after a camera settle.
+  Timer? _settleSearch;
 
   List<Cache> _caches = [];
   ({double lat, double lon})? _center;
@@ -371,6 +378,7 @@ class _MapScreenState extends State<MapScreen>
     _mapRotation.dispose();
     _rateLimitRetry?.cancel();
     _savedViewSearch?.cancel();
+    _cancelSettleSearch();
     _flingTicker?.dispose();
     _animated.dispose();
     super.dispose();
@@ -583,6 +591,11 @@ class _MapScreenState extends State<MapScreen>
     );
   }
 
+  void _cancelSettleSearch() {
+    _settleSearch?.cancel();
+    _settleSearch = null;
+  }
+
   /// The camera stopped: show the pins already known for this view, or ask
   /// for the ones on screen.
   void _onSettled() {
@@ -600,6 +613,7 @@ class _MapScreenState extends State<MapScreen>
     final cached = _cache.lookup(visible, DateTime.now());
     if (cached != null) {
       // Known ground: no request, and an older in-flight one stays harmless.
+      _cancelSettleSearch();
       if (!identical(cached, _caches)) _apply(cached);
       return;
     }
@@ -616,7 +630,13 @@ class _MapScreenState extends State<MapScreen>
       _settleLoader();
       return;
     }
-    unawaited(_search(visible, camera.center));
+    final origin = camera.center;
+    _cancelSettleSearch();
+    _settleSearch = Timer(_settleDelay, () {
+      _settleSearch = null;
+      if (!mounted) return;
+      unawaited(_search(visible, origin));
+    });
   }
 
   void _apply(List<Cache> caches) {
@@ -642,6 +662,7 @@ class _MapScreenState extends State<MapScreen>
   /// The query asks for a box larger than [view], so a pan inside that ground
   /// needs no new request.
   Future<void> _search(SearchBox view, LatLng origin) async {
+    _cancelSettleSearch();
     final box = view.expanded(_viewportScale);
     setState(() {
       _searching = true;
@@ -796,6 +817,7 @@ class _MapScreenState extends State<MapScreen>
     // rotation.
     if (lastCentre == null) return;
     if (lastCentre == camera.center && lastZoom == camera.zoom) return;
+    _cancelSettleSearch();
     if (hasGesture) return;
     _onSettled();
   }

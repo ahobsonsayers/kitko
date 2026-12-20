@@ -1640,6 +1640,8 @@ void main() {
 
     await gesture.up();
     await tester.pump();
+    expect(searchRequests(requests).length, before);
+    await tester.pump(const Duration(milliseconds: 200));
     expect(searchRequests(requests).length, before + 1);
     await unmount(tester);
   });
@@ -1832,7 +1834,7 @@ void main() {
     expect(find.text('Riverside Walk'), findsNothing);
   });
 
-  testWidgets('a hand-off pan searches when the finger lifts', (tester) async {
+  testWidgets('a hand-off pan searches after the settle delay', (tester) async {
     final requests = <Request>[];
     await pumpScreen(
       tester,
@@ -1857,6 +1859,10 @@ void main() {
 
     await fingers.first.up();
     await tester.pump();
+    expect(searchRequests(requests).length, before);
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(searchRequests(requests).length, before);
+    await tester.pump(const Duration(milliseconds: 1));
     expect(searchRequests(requests).length, before + 1);
     await unmount(tester);
   });
@@ -1974,6 +1980,9 @@ void main() {
     expect(searchRequests(requests).length, before + 1);
 
     controllerOf(tester).move(const LatLng(51.45, -2.59), 14);
+    await tester.pump();
+    expect(searchRequests(requests).length, before + 1);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 1));
 
@@ -1981,7 +1990,9 @@ void main() {
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
   });
 
-  testWidgets('a settled pan into new ground searches at once', (tester) async {
+  testWidgets('a settled pan into new ground waits 200 ms before searching', (
+    tester,
+  ) async {
     final requests = <Request>[];
     final pan = Completer<Response>();
     var searches = 0;
@@ -1997,7 +2008,13 @@ void main() {
     controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
     await tester.pump();
 
-    // No wait: the request is out and the pill says so.
+    expect(searchRequests(requests).length, before);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(searchRequests(requests).length, before);
+
+    await tester.pump(const Duration(milliseconds: 1));
     expect(searchRequests(requests).length, before + 1);
     expect(find.byKey(const ValueKey('loading-pill')), findsOneWidget);
 
@@ -2007,6 +2024,77 @@ void main() {
 
     expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
     await unmount(tester);
+  });
+
+  testWidgets('a new movement cancels the pending pin search', (tester) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(searchRequests(requests).length, before);
+
+    controllerOf(tester).move(const LatLng(53.0, -1.0), 14);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(searchRequests(requests).length, before);
+
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(searchRequests(requests).length, before + 1);
+    expect(
+      searchRequests(requests).last.url.queryParameters['origin'],
+      '53.0,-1.0',
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('pins stay visible while panning and waiting to search', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+
+    final gesture = await tester.startGesture(const Offset(400, 300));
+    await gesture.moveBy(const Offset(0, -80));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    expect(searchRequests(requests).length, before);
+    await unmount(tester);
+  });
+
+  testWidgets('unmounting during the settle wait cancels the pin search', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final before = searchRequests(requests).length;
+
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump();
+    await unmount(tester);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(searchRequests(requests).length, before);
   });
 
   testWidgets('a capped answer does not hide the next pan', (tester) async {
@@ -2140,7 +2228,7 @@ void main() {
 
     await gesture.up();
     await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(searchRequests(requests).length, before + 1);
     await unmount(tester);
   });
@@ -2161,6 +2249,7 @@ void main() {
     expect(searchRequests(requests).length, before);
 
     await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(searchRequests(requests).length, before + 1);
     await unmount(tester);
   });
@@ -2341,9 +2430,11 @@ void main() {
 
     controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     // While that request is open, the user pans far away.
     controllerOf(tester).move(const LatLng(55.0, -3.0), 14);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
     slow.complete(Response(otherBody, 200));
     await tester.pump();
@@ -2542,7 +2633,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(searchRequests(requests), isEmpty);
 
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 600));
     expect(searchRequests(requests), hasLength(1));
     expect(
       searchRequests(requests).single.url.queryParameters['origin'],
@@ -3663,6 +3754,7 @@ void main() {
       reason: 'the full-screen spinner is gone; the pill owns the only one',
     );
 
+    await tester.pump(const Duration(milliseconds: 200));
     answer.complete(Response(fixtureRaw, 200));
     await tester.pump();
     await tester.pump();
@@ -3743,6 +3835,7 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
     answer.complete(Response('', 500));
     await tester.pump();
