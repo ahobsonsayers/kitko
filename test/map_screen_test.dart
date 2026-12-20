@@ -28,7 +28,6 @@ import 'support/fake_geolocator.dart';
 import 'support/fake_view_store.dart';
 import 'support/in_memory_secure_storage.dart';
 import 'support/mock_client.dart';
-import 'support/tile_provider.dart';
 
 void main() {
   final fixtureRaw = File('test/fixtures/search_response.json')
@@ -77,7 +76,7 @@ void main() {
           positionStream:
               positions ??
               () => Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
           initialView: initialView,
           viewStore: viewStore,
           focus: focus,
@@ -159,7 +158,7 @@ void main() {
           onSessionExpired: () {},
           // A position that never arrives leaves the placeholder centre.
           positionStream: () => const Stream<PositionFix>.empty(),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );
@@ -167,6 +166,28 @@ void main() {
 
     final options = tester.widget<FlutterMap>(find.byType(FlutterMap)).options;
     expect(options.initialCenter, const LatLng(0, 0));
+  });
+
+  testWidgets('the map base layer can be replaced in tests', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: await clientWith(fixtureRaw),
+          onSessionExpired: () {},
+          positionStream: () => const Stream<PositionFix>.empty(),
+          mapLayer: const SizedBox(key: ValueKey('test-map-layer')),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.descendant(
+        of: find.byType(FlutterMap),
+        matching: find.byKey(const ValueKey('test-map-layer')),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('shows a pin for each fixture cache', (tester) async {
@@ -639,7 +660,7 @@ void main() {
           onSessionExpired: () {},
           // A position that never arrives: no fix, no centre.
           positionStream: () => const Stream<PositionFix>.empty(),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );
@@ -1075,7 +1096,7 @@ void main() {
           onSessionExpired: () {},
           positionStream: () =>
               Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );
@@ -1101,7 +1122,7 @@ void main() {
         home: MapScreen(
           client: await clientWith(fixtureRaw),
           onSessionExpired: () {},
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );
@@ -1126,7 +1147,7 @@ void main() {
         home: MapScreen(
           client: await clientWith(fixtureRaw),
           onSessionExpired: () {},
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );
@@ -2455,7 +2476,7 @@ void main() {
         home: MapScreen(
           client: client,
           onSessionExpired: () {},
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );
@@ -2512,7 +2533,7 @@ void main() {
           client: await clientWith(fixtureRaw, requests: requests),
           onSessionExpired: () {},
           positionStream: () => const Stream<PositionFix>.empty(),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
           initialView: (lat: 48.86, lon: 2.35),
         ),
       ),
@@ -2672,7 +2693,7 @@ void main() {
     final screen = MapScreen(
       client: await clientWith(fixtureRaw),
       onSessionExpired: () {},
-      tileProvider: NullTileProvider(),
+      mapLayer: const SizedBox.shrink(),
     );
     final fixes = (await tester.runAsync(
       () => screen.devicePositions().take(2).toList(),
@@ -3622,7 +3643,7 @@ void main() {
           onSessionExpired: () {},
           positionStream: () =>
               Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );
@@ -3664,7 +3685,7 @@ void main() {
           onSessionExpired: () {},
           positionStream: () =>
               Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );
@@ -3717,7 +3738,7 @@ void main() {
           onSessionExpired: () {},
           positionStream: () =>
               Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
         ),
       ),
     );

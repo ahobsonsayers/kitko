@@ -21,7 +21,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/fake_view_store.dart';
 import 'support/in_memory_secure_storage.dart';
 import 'support/mock_client.dart';
-import 'support/tile_provider.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -49,7 +48,7 @@ void main() {
         clientBuilder: (_) => client,
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-        tileProvider: NullTileProvider(),
+        mapLayer: const SizedBox.shrink(),
       ),
     );
     // Let the app shell and the map mount before the debounce window.
@@ -89,7 +88,7 @@ void main() {
         clientBuilder: (_) => client,
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-        tileProvider: NullTileProvider(),
+        mapLayer: const SizedBox.shrink(),
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
       ),
@@ -133,7 +132,7 @@ void main() {
         clientBuilder: (_) => client,
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-        tileProvider: NullTileProvider(),
+        mapLayer: const SizedBox.shrink(),
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
       ),
@@ -159,7 +158,7 @@ void main() {
         ),
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-        tileProvider: NullTileProvider(),
+        mapLayer: const SizedBox.shrink(),
       ),
     );
     await tester.pump(const Duration(seconds: 1));
@@ -183,7 +182,7 @@ void main() {
         ),
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-        tileProvider: NullTileProvider(),
+        mapLayer: const SizedBox.shrink(),
       ),
     );
     await tester.pump();
@@ -219,7 +218,7 @@ void main() {
         clientBuilder: (_) => client,
         // A fix that never arrives must not move the map off the stored view.
         positionStream: () => const Stream<PositionFix>.empty(),
-        tileProvider: NullTileProvider(),
+        mapLayer: const SizedBox.shrink(),
         viewStore: FakeViewStore((lat: 48.86, lon: 2.35)),
       ),
     );
@@ -331,7 +330,7 @@ void main() {
         clientBuilder: (_) => client,
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-        tileProvider: NullTileProvider(),
+        mapLayer: const SizedBox.shrink(),
         themeStore: fake,
       ),
     );
@@ -390,7 +389,7 @@ void main() {
         clientBuilder: (_) => client,
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-        tileProvider: NullTileProvider(),
+        mapLayer: const SizedBox.shrink(),
       ),
     );
     await tester.pump();

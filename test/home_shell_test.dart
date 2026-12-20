@@ -13,7 +13,6 @@ import 'package:http/testing.dart';
 
 import 'support/in_memory_secure_storage.dart';
 import 'support/mock_client.dart';
-import 'support/tile_provider.dart';
 
 void main() {
   final searchRaw = File('test/fixtures/search_response.json')
@@ -65,7 +64,7 @@ var serverParameters = {
           onThemeModeChanged: (_) {},
           positionStream: () =>
               Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
-          tileProvider: NullTileProvider(),
+          mapLayer: const SizedBox.shrink(),
           placeSearch: PlaceSearch(
             client: MockClient(
               (_) async => Response(

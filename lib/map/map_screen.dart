@@ -27,6 +27,7 @@ import 'pin_popup.dart';
 import 'rate_limit_banner.dart';
 import 'search_cache.dart';
 import 'user_dot.dart';
+import 'vector_map_layer.dart';
 
 /// Thrown by the position loader when the device position is unavailable
 /// (permission denied etc.). Its message is shown inline on the map.
@@ -67,7 +68,7 @@ class MapScreen extends StatefulWidget {
     required this.onSessionExpired,
     this.visible = true,
     this.positionStream,
-    this.tileProvider,
+    this.mapLayer,
     this.initialView,
     this.viewStore,
     this.mapReference,
@@ -81,7 +82,9 @@ class MapScreen extends StatefulWidget {
   /// Whether the map tab is the one on screen.
   final bool visible;
   final PositionStream? positionStream;
-  final TileProvider? tileProvider;
+
+  /// Test seam for the map's base layer; production uses [VectorMapLayer].
+  final Widget? mapLayer;
 
   /// Where the map was last left; the map opens here before any fix.
   final MapView? initialView;
@@ -1420,11 +1423,7 @@ class _MapScreenState extends State<MapScreen>
                 onTap: (_, _) => _closePopup(),
               ),
               children: [
-                TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                  userAgentPackageName: 'com.ahobsonsayers.geocache',
-                  tileProvider: widget.tileProvider,
-                ),
+                widget.mapLayer ?? const VectorMapLayer(),
                 MarkerClusterLayerWidget(
                   options: MarkerClusterLayerOptions(
                     // A cluster covers at most this radius on screen.

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 
 import 'account/account_screen.dart';
 import 'api/cache.dart';
@@ -22,7 +21,7 @@ class HomeShell extends StatefulWidget {
     required this.onSessionExpired,
     required this.onLogout,
     this.positionStream,
-    this.tileProvider,
+    this.mapLayer,
     this.initialView,
     this.viewStore,
     this.placeSearch,
@@ -34,7 +33,7 @@ class HomeShell extends StatefulWidget {
   final VoidCallback onSessionExpired;
   final VoidCallback onLogout;
   final PositionStream? positionStream;
-  final TileProvider? tileProvider;
+  final Widget? mapLayer;
   final MapView? initialView;
   final MapViewStore? viewStore;
   final PlaceSearch? placeSearch;
@@ -133,7 +132,7 @@ class _HomeShellState extends State<HomeShell> {
               onSessionExpired: widget.onSessionExpired,
               positionStream: widget.positionStream,
               visible: _tab == _mapTab,
-              tileProvider: widget.tileProvider,
+              mapLayer: widget.mapLayer,
               initialView: widget.initialView,
               viewStore: widget.viewStore,
               mapReference: _reference,

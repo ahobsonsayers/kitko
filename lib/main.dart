@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/login_screen.dart';
 import 'package:geocache/auth/session_store.dart';
@@ -37,7 +36,7 @@ class GeocacheApp extends StatefulWidget {
     this.clientBuilder,
     this.loginBuilder,
     this.positionStream,
-    this.tileProvider,
+    this.mapLayer,
     this.viewStore,
     this.themeStore,
     this.initialThemeMode = ThemeMode.system,
@@ -47,7 +46,7 @@ class GeocacheApp extends StatefulWidget {
   final ClientBuilder? clientBuilder;
   final LoginBuilder? loginBuilder;
   final PositionStream? positionStream;
-  final TileProvider? tileProvider;
+  final Widget? mapLayer;
   final MapViewStore? viewStore;
   final ThemeStore? themeStore;
 
@@ -184,7 +183,7 @@ class _GeocacheAppState extends State<GeocacheApp> {
             onSessionExpired: _goToLogin,
             onLogout: _goToLogin,
             positionStream: widget.positionStream,
-            tileProvider: widget.tileProvider,
+            mapLayer: widget.mapLayer,
             initialView: _initialView,
             viewStore: widget.viewStore,
           );
