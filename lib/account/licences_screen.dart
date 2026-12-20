@@ -24,6 +24,7 @@ class LicencesScreen extends StatelessWidget {
             leading: const Icon(Icons.map_outlined),
             title: const Text('Map data'),
             subtitle: const Text(
+              'Map tiles by OpenFreeMap · © OpenMapTiles · '
               '© OpenStreetMap contributors, under the ODbL',
             ),
             trailing: const Icon(Icons.open_in_new),

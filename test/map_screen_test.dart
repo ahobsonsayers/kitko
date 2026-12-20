@@ -3745,11 +3745,29 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
+    expect(find.textContaining('OpenFreeMap'), findsOneWidget);
+    expect(find.textContaining('OpenMapTiles'), findsOneWidget);
+    for (final label in [
+      'Map tiles by OpenFreeMap',
+      '© OpenMapTiles',
+      '© OpenStreetMap contributors, under the ODbL',
+    ]) {
+      final target = find.ancestor(
+        of: find.text(label),
+        matching: find.byType(InkWell),
+      );
+      expect(
+        tester.getSize(target).height,
+        greaterThanOrEqualTo(48),
+        reason: 'attribution links are 48 dp touch targets',
+      );
+    }
 
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('OpenStreetMap contributors'), findsNothing);
+    expect(find.textContaining('OpenFreeMap'), findsNothing);
     await unmount(tester);
   });
 

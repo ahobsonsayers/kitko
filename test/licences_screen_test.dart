@@ -9,6 +9,8 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Licences & copyright'), findsOneWidget);
     expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
     expect(find.textContaining('ODbL'), findsOneWidget);
+    expect(find.textContaining('OpenFreeMap'), findsOneWidget);
+    expect(find.textContaining('OpenMapTiles'), findsOneWidget);
     expect(
       find.descendant(
         of: find.widgetWithText(ListTile, 'Map data'),

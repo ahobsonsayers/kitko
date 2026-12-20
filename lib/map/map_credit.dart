@@ -1,16 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+final _openFreeMap = Uri.parse('https://openfreemap.org');
+final _openMapTiles = Uri.parse('https://www.openmaptiles.org/');
 final _copyright = Uri.parse('https://www.openstreetmap.org/copyright');
 
-/// The attribution behind the © button: the notice, and a way to its licence.
+/// The attribution behind the © button: the providers, and ways to their
+/// licences.
 Future<void> showMapCredit(BuildContext context) => showDialog<void>(
   context: context,
   builder: (dialogContext) => AlertDialog(
     title: const Text('Map data'),
-    content: InkWell(
-      onTap: () => launchUrl(_copyright, mode: LaunchMode.externalApplication),
-      child: const Text('© OpenStreetMap contributors, under the ODbL'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _AttributionLine(label: 'Map tiles by OpenFreeMap', uri: _openFreeMap),
+        _AttributionLine(label: '© OpenMapTiles', uri: _openMapTiles),
+        _AttributionLine(
+          label: '© OpenStreetMap contributors, under the ODbL',
+          uri: _copyright,
+        ),
+      ],
     ),
     actions: [
       TextButton(
@@ -21,8 +32,24 @@ Future<void> showMapCredit(BuildContext context) => showDialog<void>(
   ),
 );
 
-/// The map's collapsed OpenStreetMap credit: an info button in the corner,
-/// which the attribution guidelines accept while the licence is a tap away.
+class _AttributionLine extends StatelessWidget {
+  const _AttributionLine({required this.label, required this.uri});
+
+  final String label;
+  final Uri uri;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: () => launchUrl(uri, mode: LaunchMode.externalApplication),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Align(alignment: Alignment.centerLeft, child: Text(label)),
+    ),
+  );
+}
+
+/// The map's collapsed attribution credit: an info button in the corner,
+/// which the attribution guidelines accept while the licences are a tap away.
 class MapCredit extends StatelessWidget {
   const MapCredit({super.key, required this.onTap});
 
