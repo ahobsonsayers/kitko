@@ -381,9 +381,6 @@ class _PinPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // One shadow for the silhouette: drawShadow is costly and every visible
-    // pin repaints on a camera move.
-    canvas.drawShadow(_pinShape, Colors.black, 3, false);
     canvas.drawPath(_pinShape, Paint()..color = color);
     canvas.drawPath(
       _pinShape,
