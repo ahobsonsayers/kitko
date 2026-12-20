@@ -25,7 +25,7 @@ It runs on the real geocaching.com session, not a wrapper around an official-API
 - Used outdoors, often with weak or no signal, one-handed, phone held next to a cache.
 - One geocaching.com account on one device. No sync, no multi-account.
 - Sign-in happens inside the real site in a WebView; the app keeps that session and sends the user back to sign-in when it expires.
-- Map tiles are OpenStreetMap standard raster; attribution and the ODbL credit are a licence obligation, not decoration.
+- Map tiles are OpenFreeMap vector tiles, with OpenMapTiles and OpenStreetMap attribution. Attribution and the ODbL credit are a licence obligation, not decoration.
 - Distributable to the public through Google Play, built per-ABI for the phone it runs on.
 
 ## Capabilities and Constraints
@@ -49,7 +49,7 @@ Undecided: privacy policy and store listing content, developer identity for the 
 
 - Name: geocache (package and repo name; no separate product brand yet).
 - Explicitly unofficial and not affiliated with or endorsed by Groundspeak, Inc. This must stay visible where it matters, not buried.
-- OSM attribution stays on the map, with the full ODbL and copyright links in About.
+- Map attribution stays on the map, with the full OpenFreeMap, OpenMapTiles and ODbL copyright links in About.
 - Voice: plain, factual, no hype. The app reports what the site reports.
 
 ## Evidence on Hand

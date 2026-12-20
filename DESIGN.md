@@ -110,7 +110,7 @@ components:
 
 **Creative North Star: "The Field Instrument"**
 
-An instrument first, a brand second. The map is the working surface: OpenStreetMap raster, 2 dp white-edged teardrop pins, and a bottom card that can be peeked at or pulled up. Everything the map is not — login, search, account, settings — is Material 3 with one seed, the map's own green, so the chrome is the same instrument rather than a framework default.
+An instrument first, a brand second. The map is the working surface: OpenStreetMap vector tiles, 2 dp white-edged teardrop pins, and a bottom card that can be peeked at or pulled up. Everything the map is not — login, search, account, settings — is Material 3 with one seed, the map's own green, so the chrome is the same instrument rather than a framework default.
 
 The colour system is where the craft sits. Nothing is decorative: a pin's fill says what kind of cache it is, a white face badge says whether you found it, and the scheme's green appears only on actions and selection, never as a type fill. The result is a warm, plain instrument: the welcome screen may joke ("Gotta' Cache 'em All!"), the field screens do not.
 
@@ -210,7 +210,7 @@ A hybrid, split by surface layer. Inside the app, depth is tonal Material 3: sur
 - **Sheet** (`Material elevation: 8`): the cache card, the only large raised surface in the app.
 - **Overlay** (`Material elevation: 3`): loading pill, rate-limit banner, locate button, compass. The map's `©` credit is a bare 20 dp Material copyright icon with no surface or elevation.
 - **Pin** (`canvas.drawShadow(_, Colors.black, 3, false)`): the teardrop silhouette on the map.
-- **Badge** (`BoxShadow(black26, blur 2)`): the white status face and cluster bubble, so they lift off a busy raster.
+- **Badge** (`BoxShadow(black26, blur 2)`): the white status face and cluster bubble, so they lift off a busy map.
 
 ### Named Rules
 
@@ -372,9 +372,9 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 - **Do** mark a Premium-only cache with the crown for a Premium account and the lock with `Premium only` for a Basic one, and never guess a position the site withheld.
 - **Do** keep touch targets at 48 dp or more, with at least 8 dp of separation between map controls.
 - **Do** size type through `textTheme` roles in sp, and check the layout at 1.3× system font scale.
-- **Do** use Map Surface (`surface`) for anything floating over the map, so the raster shows through the gaps and not through the components.
+- **Do** use Map Surface (`surface`) for anything floating over the map, so the map shows through the gaps and not through the components.
 - **Do** honour system insets on the sheet and the bottom bar; the card's collapsed stop must stay above the navigation bar.
-- **Do** keep OSM attribution visible: the bare `©` credit stays, and the About page keeps the ODbL and copyright links.
+- **Do** keep OpenFreeMap, OpenMapTiles and OSM attribution visible: the bare `©` credit stays, and the About page keeps the ODbL and copyright links.
 - **Do** say plainly that the app is unofficial and not affiliated with Groundspeak wherever identity is claimed.
 
 ### Don't:
