@@ -2019,6 +2019,38 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('zooming out before the first pins land stops the pill', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+    );
+    expect(find.byKey(const ValueKey('loading-pill')), findsOneWidget);
+    final before = searchRequests(requests).length;
+
+    controllerOf(tester).move(const LatLng(51.45, -2.59), 8);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    expect(searchRequests(requests).length, before);
+
+    // The first fix keeps the clustered zoom and still sends nothing.
+    positions.add((lat: 51.5, lon: -2.6, at: DateTime.now()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(searchRequests(requests).length, before);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    await unmount(tester);
+  });
+
   testWidgets('a pan inside the searched ground sends nothing', (tester) async {
     final requests = <Request>[];
     await pumpScreen(
