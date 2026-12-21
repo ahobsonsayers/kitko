@@ -195,7 +195,9 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 
 ## Layout
 
-The map fills the screen edge to edge under the system bars; it scrolls when the user pans, it does not resize. Chrome stacks in the corners: search field and compass at the top, loading pill and `©` credit bottom-left, locate button bottom-right, rate-limit banner above the credit. The pin card is a `DraggableScrollableSheet` that opens at 20% of the screen height, can be dragged to 92%, and is capped below the system bars.
+The map fills the screen edge to edge under the system bars; it scrolls when the user pans, it does not resize. Chrome stacks in the corners: search field and compass at the top, the Map / List switch at the top centre, loading pill and `©` credit bottom-left, locate button bottom-right, rate-limit banner above the credit. The pin card is a `DraggableScrollableSheet` that opens at 20% of the screen height, can be dragged to 92%, and is capped below the system bars.
+
+List view covers the map with Map Surface and shows the same loaded caches as standard list rows, nearest first. Content starts 8 dp below the Map / List switch. Compass, locate button, credit, loading pill, rate-limit banner and pin card are hidden while List is open; a failed search card stays above it. Android Back returns to the map. The switch keeps its view across tab switches; a fresh launch opens on the map. On a Basic account, a Premium-only row whose coordinates the site withheld stays in List with a `~` distance estimated from its order in the search answer. It has no pin.
 
 Screens outside the map follow Material: 16 dp page gutters (8 dp on the search field's top edge), 8 dp between related rows, 16 dp inside cards, list rows at the Material default 72 dp three-line height when a log date is present. The app is built for compact width (phone); nothing has been designed for expanded width, so a tablet gets the phone layout with more map.
 
@@ -208,7 +210,7 @@ A hybrid, split by surface layer. Inside the app, depth is tonal Material 3: sur
 ### Shadow Vocabulary
 
 - **Sheet** (`Material elevation: 8`): the cache card, the only large raised surface in the app.
-- **Overlay** (`Material elevation: 3`): loading pill, rate-limit banner, locate button, compass. The map's `©` credit is a bare 20 dp Material copyright icon with no surface or elevation.
+- **Overlay** (`Material elevation: 3`): loading pill, rate-limit banner, locate button, compass, Map / List switch. The map's `©` credit is a bare 20 dp Material copyright icon with no surface or elevation.
 - **Pin** (`canvas.drawShadow(_, Colors.black, 3, false)`): the teardrop silhouette on the map.
 - **Badge** (`BoxShadow(black26, blur 2)`): the white status face and cluster bubble, so they lift off a busy map.
 
@@ -346,9 +348,11 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 **The status face.** A white circle with a Phosphor Fill smiley (Trail Green, found) or sad face (Signal Red, Did Not Find), sized to half the glyph it sits on, clamped 11–14 dp, or to an explicit size where it stands alone (the log faces strip uses 22 dp, a log row's face 16 dp), with a black12 hairline and a 2 blur shadow. It is the only way status appears on the map or in a list. Inside the card it drops the shadow, and a log that is neither a find nor a DNF swaps the glyph — notepad for a note, wrench for maintenance, speech bubble for anything else — all in Quiet Ink, so colour stays the answer and shape carries the kind.
 
-**The access mark.** A Premium-only cache is named in a list row by a 14 dp Quiet Ink mark after `Type · Code`: a crown and `Premium` for a Premium account, a lock and `Premium only` for a Basic one. Its pin carries the crown at the top-right when no logged status owns that corner. The card always keeps the lock, because there the details really are shut, with `Premium members only` on the faded skeleton. The crown says the cache is premium, not that you cannot open it. It never promises a position a basic account does not have.
+**The access mark.** A Premium-only cache is named in a list row by a 14 dp Quiet Ink mark after `Type · Code`: a crown and `Premium` for a Premium account, a lock and `Premium only` for a Basic one. Its pin carries the crown at the top-right when no logged status owns that corner. The card always keeps the lock, because there the details really are shut, with `Premium members only` on the faded skeleton. The crown says the cache is premium, not that you cannot open it. It never promises a position a basic account does not have. A Basic-account Premium row in List shows its estimated distance with a leading `~` and has no pin.
 
 **The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text, carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare 20 dp Material copyright icon with no surface behind it, on a 48 dp touch target; it sits on the pill's centre line, 8 dp left of the pill. There is no location spinner; the dot carries lock state.
+
+**The Map / List switch.** 30 dp high visual pill, fully rounded, Map Surface, elevation 3, inside two 48 dp touch segments at the top centre. Labels `Map` and `List` in Label. The selected segment uses `surfaceContainerHighest` with Ink and weight 600. The unselected segment is transparent with Quiet Ink. It never wears Trail Primary, so locate stays the only green control over the map.
 
 **The user dot and cone.** A 16 dp dot with a 2.5 dp white border and a black26 shadow. It is User Location Blue after a fix newer than 10 seconds, and User Location Grey at a known position without a fresh fix. No known position means no dot. A direction cone is a 46 dp radius, 56 degree wedge behind the dot, fading from 34 to 4 percent blue alpha. It appears only with a blue dot and a reliable compass heading, turns with heading and map rotation, and hides quietly when the compass is absent or unreliable. No calibration prompt.
 
