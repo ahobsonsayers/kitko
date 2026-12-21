@@ -109,19 +109,6 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     await _loadPage(refresh: true);
   }
 
-  Future<void> _openPage() async {
-    bool opened;
-    try {
-      opened = await widget.openUrl(_pageUrl);
-    } on Exception {
-      opened = false;
-    }
-    if (opened || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Could not open geocaching.com')),
-    );
-  }
-
   Future<void> _openCoordinates() => _openInMap(
     context,
     coordinatesLink(widget.cache.lat, widget.cache.lon, widget.cache.name),
@@ -180,19 +167,6 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       children: [
         _markers(page),
         if (widget.loader is CacheLogger) _logRow(),
-        _DetailRow(
-          key: const ValueKey('code-row'),
-          label: 'Code',
-          child: _ValueActions(
-            id: 'code',
-            label: widget.cache.geocode,
-            openTooltip: 'Open on geocaching.com',
-            onOpen: () => unawaited(_openPage()),
-            copyText: widget.cache.geocode,
-            copyTooltip: 'Copy code',
-            copyMessage: 'Code copied',
-          ),
-        ),
         if (widget.cache.hasCoordinates)
           _DetailRow(
             key: const ValueKey('coordinates-row'),
@@ -767,13 +741,13 @@ class _Facts extends StatelessWidget {
     ];
     if (shown.isEmpty) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
       child: Column(
         children: [
           for (final (index, row) in shown.indexed)
             Padding(
               padding: EdgeInsets.only(
-                bottom: index + 1 < shown.length ? 12 : 0,
+                bottom: index + 1 < shown.length ? 8 : 0,
               ),
               child: Row(
                 key: ValueKey(row.key),
@@ -1654,7 +1628,7 @@ class _DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

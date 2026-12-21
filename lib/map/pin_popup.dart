@@ -36,7 +36,7 @@ class PinPopup extends StatefulWidget {
   final VoidCallback onClose;
 
   /// The fetches the expanded card needs. Without one the card still shows the
-  /// type, code and coordinates it already has.
+  /// type and coordinates it already has.
   final CacheDetailsLoader? loader;
 
   /// Called when a detail fetch meets a dead session.
@@ -118,6 +118,22 @@ class _PinPopupState extends State<PinPopup>
   static Future<bool> _openExternal(Uri url) =>
       launchUrl(url, mode: LaunchMode.externalApplication);
 
+  Future<void> _openPage() async {
+    final url = Uri.parse(
+      'https://www.geocaching.com/geocache/${widget.cache.geocode}',
+    );
+    bool opened;
+    try {
+      opened = await (widget.openUrl ?? _openExternal)(url);
+    } on Exception {
+      opened = false;
+    }
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not open geocaching.com')),
+    );
+  }
+
   /// Closing rebuilds the parent, which must not happen mid-layout.
   bool _onSheetChanged(DraggableScrollableNotification notification) {
     if ((notification.extent - _lastExtent).abs() > 1e-6) {
@@ -174,13 +190,13 @@ class _PinPopupState extends State<PinPopup>
   double _headerHeight(BuildContext context, double width) {
     final theme = Theme.of(context);
     final titleStyle = theme.textTheme.titleLarge ?? const TextStyle();
-    // The title shares its row with the close button and loses the row's
-    // padding.
+    // The title shares its row with the open and close buttons and loses the
+    // row's padding.
     final title = _textHeight(
       context,
       widget.cache.name,
       titleStyle,
-      width - 68,
+      width - 116,
       2,
     );
     // The title's top padding makes its row, unless the icon buttons are taller.
@@ -336,6 +352,12 @@ class _PinPopupState extends State<PinPopup>
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
+                          ),
+                          IconButton(
+                            key: const ValueKey('open-page'),
+                            onPressed: () => unawaited(_openPage()),
+                            tooltip: 'Open on geocaching.com',
+                            icon: const Icon(Icons.open_in_new),
                           ),
                           IconButton(
                             onPressed: _close,
