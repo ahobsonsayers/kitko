@@ -191,7 +191,6 @@ class _MapScreenState extends State<MapScreen>
   StreamSubscription<double?>? _headingSub;
   final ValueNotifier<double?> _heading = ValueNotifier(null);
   final ValueNotifier<double> _mapRotation = ValueNotifier(0);
-  bool _acquiring = false;
 
   /// A fresh fix is behind the dot.
   bool _hasCurrentFix = false;
@@ -202,13 +201,6 @@ class _MapScreenState extends State<MapScreen>
 
   /// Whether new fixes should keep the camera on the user.
   bool _followLocation = true;
-
-  /// True when the dot sits close enough to the centre that a locate tap
-  /// would not move the map.
-  bool _centred = false;
-
-  /// How far off centre, in pixels, still counts as centred.
-  static const _centreSlack = 24.0;
 
   /// The tapped cache and its distance from the user: the card shows this.
   ({Cache cache, double? meters})? _selected;
@@ -446,7 +438,6 @@ class _MapScreenState extends State<MapScreen>
 
   void _startStream() {
     if (_positionSub != null) return;
-    _acquiring = true;
     _hasCurrentFix = false;
     _positionSub = (widget.positionStream ?? widget.devicePositions)().listen(
       _onPosition,
@@ -459,7 +450,6 @@ class _MapScreenState extends State<MapScreen>
   void _stopStream() {
     _positionSub?.cancel();
     _positionSub = null;
-    _acquiring = false;
     _hasCurrentFix = false;
   }
 
@@ -508,7 +498,6 @@ class _MapScreenState extends State<MapScreen>
       _userPosition = point;
       _locationError = null;
       _hasCurrentFix = fresh;
-      if (fresh) _acquiring = false;
       if (_showList && !_listOriginUsedFix) {
         _listOrigin = point;
         _listOriginUsedFix = true;
@@ -516,7 +505,6 @@ class _MapScreenState extends State<MapScreen>
     });
     widget.mapReference?.user = point;
     if (_followLocation) _followFix(fix);
-    _updateCentred(_mapController.camera);
     _syncHeading();
   }
 
@@ -562,7 +550,6 @@ class _MapScreenState extends State<MapScreen>
     final placed = _cameraPlaced;
     _positionSub = null;
     setState(() {
-      _acquiring = false;
       _hasCurrentFix = false;
     });
     _syncHeading();
@@ -573,7 +560,6 @@ class _MapScreenState extends State<MapScreen>
     if (!mounted) return;
     _positionSub = null;
     setState(() {
-      _acquiring = false;
       _hasCurrentFix = false;
     });
     _syncHeading();
@@ -813,7 +799,6 @@ class _MapScreenState extends State<MapScreen>
       lat: camera.center.latitude,
       lon: camera.center.longitude,
     );
-    _updateCentred(camera);
     if (_panning && camera.center == _flyTarget) {
       _panning = false;
       _flyTarget = null;
@@ -854,17 +839,6 @@ class _MapScreenState extends State<MapScreen>
       default:
         break;
     }
-  }
-
-  void _updateCentred(MapCamera camera) {
-    final position = _userPosition;
-    final centred =
-        position != null &&
-        (camera.latLngToScreenOffset(LatLng(position.lat, position.lon)) -
-                    camera.size.center(Offset.zero))
-                .distance <
-            _centreSlack;
-    if (centred != _centred) setState(() => _centred = centred);
   }
 
   void _onPointerDown(PointerDownEvent event, LatLng _) {
@@ -1587,18 +1561,8 @@ class _MapScreenState extends State<MapScreen>
                   ),
                 ),
               ),
+            // Under the card and the error card.
             if (!_showList)
-              Positioned(
-                top: 0,
-                right: 0,
-                child: SafeArea(
-                  minimum: const EdgeInsets.only(top: 12, right: 12),
-                  child: MapCompass(controller: _mapController),
-                ),
-              ),
-            // Under the card and the error card, like the compass. Gone while
-            // the dot is centred and settled: there is nowhere to go.
-            if (!_showList && (!_centred || _acquiring))
               Positioned(
                 right: 0,
                 bottom: 0,
@@ -1607,7 +1571,11 @@ class _MapScreenState extends State<MapScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [LocateButton(onPressed: _locate)],
+                    children: [
+                      MapCompass(controller: _mapController),
+                      const SizedBox(height: 8),
+                      LocateButton(onPressed: _locate),
+                    ],
                   ),
                 ),
               ),

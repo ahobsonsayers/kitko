@@ -1893,17 +1893,24 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the compass sits at the top right of the map', (tester) async {
+  testWidgets('the compass sits at the bottom right above locate', (
+    tester,
+  ) async {
     await pumpScreen(
       tester,
       client: await clientWith(fixtureRaw),
       onSessionExpired: () {},
     );
+    controllerOf(tester).move(const LatLng(51.40, -2.40), 14);
+    await tester.pump(const Duration(milliseconds: 50));
 
     final screen = tester.getSize(find.byType(Scaffold));
-    final compass = find.byKey(const ValueKey('map-compass'));
-    expect(tester.getTopRight(compass).dx, closeTo(screen.width - 12, 1));
-    expect(tester.getTopLeft(compass).dy, closeTo(12, 1));
+    final compass = tester.getRect(find.byKey(const ValueKey('map-compass')));
+    final locate = tester.getRect(find.byKey(const ValueKey('map-locate')));
+    expect(compass.right, closeTo(screen.width - 12, 1));
+    expect(compass.bottom, closeTo(locate.top - 8, 1));
+    expect(locate.right, closeTo(screen.width - 12, 1));
+    expect(locate.bottom, closeTo(screen.height - 12, 1));
     // Nothing to reset at launch: the compass is away.
     expect(
       tester
@@ -1911,6 +1918,7 @@ void main() {
           .opacity,
       0,
     );
+    await unmount(tester);
   });
 
   testWidgets('a twist is reset to north from the compass', (tester) async {
@@ -3538,7 +3546,7 @@ void main() {
     expect(tester.getBottomRight(button).dy, closeTo(screen.height - 12, 1));
   });
 
-  testWidgets('the locate button is gone while the dot is centred', (
+  testWidgets('the locate button stays at the bottom right while centred', (
     tester,
   ) async {
     await pumpScreen(
@@ -3547,7 +3555,7 @@ void main() {
       onSessionExpired: () {},
     );
 
-    expect(find.byKey(const ValueKey('map-locate')), findsNothing);
+    expect(find.byKey(const ValueKey('map-locate')), findsOneWidget);
 
     controllerOf(tester).move(const LatLng(51.40, -2.40), 14);
     await tester.pump(const Duration(milliseconds: 50));
