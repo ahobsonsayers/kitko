@@ -86,6 +86,46 @@ void main() {
     expect(find.text('Premium only'), findsOneWidget);
   });
 
+  testWidgets('a premium mark sits under the type and code', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(
+            cache: premiumCache,
+            isPremium: false,
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+
+    final facts = tester.getRect(find.text('Traditional Cache · GC9XKQ2'));
+    final mark = tester.getRect(find.text('Premium only'));
+    expect(mark.top, greaterThanOrEqualTo(facts.bottom));
+    expect(mark.left, greaterThan(facts.left));
+  });
+
+  testWidgets('the premium mark is a small shadowed badge', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(
+            cache: premiumCache,
+            isPremium: false,
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+
+    final badge = tester.widget<Container>(
+      find.byKey(const ValueKey('premium-mark')),
+    );
+    final decoration = badge.decoration! as BoxDecoration;
+    expect(decoration.boxShadow, isNotEmpty);
+    expect(decoration.borderRadius, isNotNull);
+  });
+
   testWidgets('omits the distance when it is unknown', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

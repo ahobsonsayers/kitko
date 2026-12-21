@@ -67,64 +67,69 @@ class CacheSummaryTile extends StatelessWidget {
         ],
       );
     }
-    final facts = Row(
+    final facts = Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Flexible(
-          child: Text(
-            '${cache.typeName} · ${cache.geocode}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+        Text(
+          '${cache.typeName} · ${cache.geocode}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        if (cache.premiumOnly) ...[
-          const SizedBox(width: 6),
-          Text(
-            '·',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+        if (cache.premiumOnly)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Container(
+              key: const ValueKey('premium-mark'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black26, blurRadius: 2),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isPremium == false
+                        ? PhosphorIconsFill.lock
+                        : PhosphorIconsFill.crown,
+                    size: 14,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    isPremium == false ? 'Premium only' : 'Premium',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 6),
-          Icon(
-            isPremium == false
-                ? PhosphorIconsFill.lock
-                : PhosphorIconsFill.crown,
-            size: 14,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            isPremium == false ? 'Premium only' : 'Premium',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
       ],
     );
-    Widget subtitle;
-    var threeLine = false;
-    if (date == null || date.isEmpty) {
-      subtitle = facts;
-    } else {
-      threeLine = true;
-      subtitle = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          facts,
-          Text(
+    final logLine = date == null || date.isEmpty
+        ? null
+        : Text(
             'Logged ${formatSiteDate(date)}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
-          ),
-        ],
-      );
-    }
+          );
+    final subtitle = logLine == null
+        ? facts
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [facts, logLine],
+          );
+    final threeLine = cache.premiumOnly || logLine != null;
     return ListTile(
       onTap: onTap,
       isThreeLine: threeLine,
