@@ -124,6 +124,26 @@ void main() {
     expect(find.text('Zoom in or pan the map to load caches.'), findsOneWidget);
   });
 
+  testWidgets('a filtered empty list explains why and offers Clear filter', (
+    tester,
+  ) async {
+    var cleared = 0;
+    await pumpList(
+      tester,
+      MapCacheList(
+        rows: const [],
+        loading: false,
+        filterActive: true,
+        onClearFilter: () => cleared++,
+        onCacheTap: (_) {},
+      ),
+    );
+    expect(find.text('No caches match this filter'), findsOneWidget);
+    expect(find.text('No caches loaded here'), findsNothing);
+    await tester.tap(find.text('Clear filter'));
+    expect(cleared, 1);
+  });
+
   testWidgets('a loading list shows a spinner instead of the empty message', (
     tester,
   ) async {

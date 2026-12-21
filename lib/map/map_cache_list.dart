@@ -43,11 +43,17 @@ class MapCacheList extends StatelessWidget {
     required this.rows,
     required this.loading,
     required this.onCacheTap,
+    this.filterActive = false,
+    this.onClearFilter,
   });
 
   final List<({Cache cache, double? meters})> rows;
   final bool loading;
   final ValueChanged<Cache> onCacheTap;
+
+  /// Whether a non-default filter is hiding every loaded cache.
+  final bool filterActive;
+  final VoidCallback? onClearFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -68,18 +74,30 @@ class MapCacheList extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'No caches loaded here',
+                              filterActive
+                                  ? 'No caches match this filter'
+                                  : 'No caches loaded here',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.titleMedium,
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'Zoom in or pan the map to load caches.',
+                              filterActive
+                                  ? 'Adjust or clear the filter to see loaded caches.'
+                                  : 'Zoom in or pan the map to load caches.',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                             ),
+                            if (filterActive && onClearFilter != null) ...[
+                              const SizedBox(height: 16),
+                              OutlinedButton(
+                                key: const ValueKey('clear-filter'),
+                                onPressed: onClearFilter,
+                                child: const Text('Clear filter'),
+                              ),
+                            ],
                           ],
                         ),
                 ),

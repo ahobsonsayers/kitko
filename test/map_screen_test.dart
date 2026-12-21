@@ -14,6 +14,7 @@ import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/map/cache_pin.dart';
 import 'package:geocache/map/map_cache_list.dart';
 import 'package:geocache/map/map_credit.dart';
+import 'package:geocache/map/map_filter_button.dart';
 import 'package:geocache/map/map_focus.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/map_view_store.dart';
@@ -49,6 +50,34 @@ void main() {
   }) async => clientWithHttp(
     mockClient(body: body, searchStatus: searchStatus, requests: requests),
   );
+
+  void usePhone(WidgetTester tester, {Size size = const Size(360, 720)}) {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+  }
+
+  Future<void> openFilter(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('map-filter-button')));
+    await tester.pumpAndSettle();
+  }
+
+  List<String> listCodes(WidgetTester tester) => tester
+      .widgetList<CacheSummaryTile>(find.byType(CacheSummaryTile))
+      .map((tile) => tile.cache.geocode)
+      .toList();
+
+  Future<void> excludeEventType(WidgetTester tester) async {
+    await openFilter(tester);
+    await tester.tap(find.byKey(const ValueKey('filter-cache-type')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('filter-type-6')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('filter-type-done')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('filter-apply')));
+    await tester.pumpAndSettle();
+  }
 
   /// The search requests of a client, without the token requests.
   List<Request> searchRequests(List<Request> requests) =>
@@ -4365,6 +4394,198 @@ void main() {
       distances,
     );
     expect(searchRequests(requests).length, searchesBefore);
+    await unmount(tester);
+  });
+
+  testWidgets('the filter button sits top right, clear of the switch', (
+    tester,
+  ) async {
+    usePhone(tester, size: const Size(320, 640));
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    final screen = tester.getSize(find.byType(Scaffold));
+    final filter = tester.getRect(
+      find.byKey(const ValueKey('map-filter-button')),
+    );
+    final switchRect = tester.getRect(
+      find.byKey(const ValueKey('map-list-switch')),
+    );
+    expect(filter.size, const Size(48, 48));
+    expect(filter.right, closeTo(screen.width - 12, 1));
+    expect(filter.top, closeTo(12, 1));
+    expect(switchRect.center.dx, closeTo(screen.width / 2, 1));
+    expect(switchRect.right, lessThanOrEqualTo(filter.left - 8));
+
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    final listFilter = tester.getRect(
+      find.byKey(const ValueKey('map-filter-button')),
+    );
+    expect(listFilter.top, closeTo(filter.top, 0.01));
+    expect(listFilter.right, closeTo(filter.right, 0.01));
+    expect(find.byKey(const ValueKey('map-compass')), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('the filter narrows map pins and List and Clear restores both', (
+    tester,
+  ) async {
+    usePhone(tester);
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final searchesBefore = searchRequests(requests).length;
+
+    await excludeEventType(tester);
+    expect(find.byKey(const ValueKey('pin-GC7T4PZ')), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-GC8MQR7J')), findsOneWidget);
+    expect(
+      tester.widget<MapFilterButton>(find.byType(MapFilterButton)).activeCount,
+      1,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(listCodes(tester), ['GC9XKQ1', 'GC8MQR7J']);
+
+    await openFilter(tester);
+    await tester.tap(find.byKey(const ValueKey('filter-clear')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('filter-apply')));
+    await tester.pumpAndSettle();
+    expect(listCodes(tester), ['GC7T4PZ', 'GC9XKQ1', 'GC8MQR7J']);
+
+    await tester.tap(find.byKey(const ValueKey('map-view-button')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('pin-GC7T4PZ')), findsOneWidget);
+    expect(
+      tester.widget<MapFilterButton>(find.byType(MapFilterButton)).activeCount,
+      0,
+    );
+    expect(searchRequests(requests).length, searchesBefore);
+    await unmount(tester);
+  });
+
+  testWidgets('a filtered empty List explains why and clears the filter', (
+    tester,
+  ) async {
+    usePhone(tester);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFilter(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('filter-found-yes')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('filter-found-yes')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('filter-apply')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(find.text('No caches match this filter'), findsOneWidget);
+    expect(find.text('No caches loaded here'), findsNothing);
+    await tester.tap(find.text('Clear filter'));
+    await tester.pump();
+    expect(listCodes(tester), ['GC7T4PZ', 'GC9XKQ1', 'GC8MQR7J']);
+    expect(
+      tester.widget<MapFilterButton>(find.byType(MapFilterButton)).activeCount,
+      0,
+    );
+    await unmount(tester);
+  });
+
+  testWidgets('a free account can filter Premium caches on map and List', (
+    tester,
+  ) async {
+    usePhone(tester);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFilter(tester);
+    expect(find.byKey(const ValueKey('filter-premium-all')), findsOneWidget);
+    expect(find.byKey(const ValueKey('filter-premium-yes')), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('filter-premium-yes')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('filter-premium-yes')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('filter-apply')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('pin-GC8MQR7J')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GC7T4PZ')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(listCodes(tester), ['GC8MQR7J']);
+    await unmount(tester);
+  });
+
+  testWidgets('the filter closes a selected card it excludes', (tester) async {
+    usePhone(tester);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await tester.tap(find.byKey(const ValueKey('pin-GC7T4PZ')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.byType(PinPopup), findsOneWidget);
+
+    await excludeEventType(tester);
+    expect(find.byType(PinPopup), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('the filter still narrows a later search answer', (tester) async {
+    usePhone(tester);
+    var body = fixtureRaw;
+    final client = await clientWithHttp(
+      mockSearchClient((_) => Response(body, 200)),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    await excludeEventType(tester);
+
+    body = jsonEncode({
+      'total': 2,
+      'results': [
+        {
+          'code': 'GCNEWEVENT',
+          'name': 'New Event',
+          'geocacheType': 6,
+          'cacheStatus': 0,
+          'postedCoordinates': {'latitude': 52.0, 'longitude': -1.0},
+        },
+        {
+          'code': 'GCNEWTRAD',
+          'name': 'New Traditional',
+          'geocacheType': 2,
+          'cacheStatus': 0,
+          'postedCoordinates': {'latitude': 52.0, 'longitude': -1.0},
+        },
+      ],
+    });
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byKey(const ValueKey('pin-GCNEWTRAD')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-GCNEWEVENT')), findsNothing);
     await unmount(tester);
   });
 

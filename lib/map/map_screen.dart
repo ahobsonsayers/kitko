@@ -14,6 +14,8 @@ import 'package:latlong2/latlong.dart';
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
 import '../theme/scroll_feel.dart';
+import 'cache_filter.dart';
+import 'cache_filter_sheet.dart';
 import 'cache_pin.dart';
 import 'device_heading.dart';
 import 'loading_pill.dart';
@@ -21,6 +23,7 @@ import 'locate_button.dart';
 import 'map_cache_list.dart';
 import 'map_compass.dart';
 import 'map_credit.dart';
+import 'map_filter_button.dart';
 import 'map_focus.dart';
 import 'map_mode_switch.dart';
 import 'map_reference.dart';
@@ -183,6 +186,9 @@ class _MapScreenState extends State<MapScreen>
   bool _showList = false;
   ({double lat, double lon})? _listOrigin;
   bool _listOriginUsedFix = false;
+
+  /// The local filter applied to loaded caches on the map and in List.
+  CacheFilter _filter = const CacheFilter();
 
   /// The last fix: drawn as a dot and the target of every locate tap.
   ({double lat, double lon})? _userPosition;
@@ -1147,7 +1153,7 @@ class _MapScreenState extends State<MapScreen>
     final selected = _selected?.cache;
     final box = _markerBox;
     _clusterMarkers = [
-      for (final c in _caches)
+      for (final c in _filter.apply(_caches))
         if (c.geocode != selected?.geocode &&
             c.hasCoordinates &&
             (box == null || _inBox(box, c)))
@@ -1324,6 +1330,25 @@ class _MapScreenState extends State<MapScreen>
     _openPopup(cache);
   }
 
+  void _setFilter(CacheFilter filter) {
+    setState(() {
+      _filter = filter;
+      final selected = _selected;
+      if (selected != null && !filter.matches(selected.cache)) {
+        _selected = null;
+      }
+      _rebuildMarkers();
+    });
+  }
+
+  void _clearFilter() => _setFilter(const CacheFilter());
+
+  Future<void> _openFilter() async {
+    final result = await showCacheFilterSheet(context, current: _filter);
+    if (result == null || !mounted) return;
+    _setFilter(result);
+  }
+
   void _onLogged(int typeId) {
     final selected = _selected;
     if (selected == null) return;
@@ -1444,7 +1469,7 @@ class _MapScreenState extends State<MapScreen>
   @override
   Widget build(BuildContext context) {
     final rows = _showList
-        ? cacheRowsByDistance(_caches, _listOrigin)
+        ? cacheRowsByDistance(_filter.apply(_caches), _listOrigin)
         : const <({Cache cache, double? meters})>[];
     return PopScope(
       // Back closes the card first; with no card it leaves the map as before.
@@ -1533,6 +1558,8 @@ class _MapScreenState extends State<MapScreen>
                 child: MapCacheList(
                   rows: rows,
                   loading: _searching || _awaitingFirstPins,
+                  filterActive: !_filter.isDefault && _caches.isNotEmpty,
+                  onClearFilter: _clearFilter,
                   onCacheTap: _openFromList,
                 ),
               ),
@@ -1561,7 +1588,18 @@ class _MapScreenState extends State<MapScreen>
                   ),
                 ),
               ),
-            // Under the card and the error card.
+            Positioned(
+              top: 0,
+              right: 0,
+              child: SafeArea(
+                minimum: const EdgeInsets.only(top: 12, right: 12),
+                child: MapFilterButton(
+                  activeCount: _filter.activeCount,
+                  onPressed: () => unawaited(_openFilter()),
+                ),
+              ),
+            ),
+            // Under the card and the error card, like the filter.
             if (!_showList)
               Positioned(
                 right: 0,
