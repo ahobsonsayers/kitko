@@ -1,3 +1,6 @@
+/// The site's cache availability.
+enum CacheStatus { active, disabled, archived, unknown }
+
 /// A geocache as returned by the geocaching.com search API.
 ///
 /// Field values come from the site's search API. The user's own log status is
@@ -16,6 +19,9 @@ class Cache {
     this.favoritePoints,
     this.premiumOnly = false,
     this.estimatedDistanceMeters,
+    this.difficulty,
+    this.terrain,
+    this.status = CacheStatus.unknown,
   });
 
   /// A row whose cache page could not be read: shown in a list, never on the
@@ -61,6 +67,15 @@ class Cache {
   /// the coordinates of a Premium-only cache.
   final double? estimatedDistanceMeters;
 
+  /// The site's difficulty rating, when the search result carries it.
+  final double? difficulty;
+
+  /// The site's terrain rating, when the search result carries it.
+  final double? terrain;
+
+  /// Whether the cache is active, disabled or archived.
+  final CacheStatus status;
+
   /// Throws [FormatException] when the coordinates are missing, not numeric
   /// or not finite: callers skip such entries rather than pin at lat/lon 0.
   ///
@@ -97,6 +112,9 @@ class Cache {
       userDidNotFind: json['userDidNotFind'] == true,
       premiumOnly: premiumOnly,
       favoritePoints: _favoritePoints(json['favoritePoints']),
+      difficulty: _rating(json['difficulty']),
+      terrain: _rating(json['terrain']),
+      status: _status(json['cacheStatus']),
     );
   }
 
@@ -105,6 +123,19 @@ class Cache {
 
   static int? _favoritePoints(Object? raw) =>
       raw is num && raw.isFinite ? raw.toInt() : null;
+
+  static double? _rating(Object? raw) =>
+      raw is num && raw.isFinite ? raw.toDouble() : null;
+
+  static CacheStatus _status(Object? raw) {
+    if (raw is! num || !raw.isFinite) return CacheStatus.unknown;
+    return switch (raw.toInt()) {
+      0 => CacheStatus.active,
+      1 => CacheStatus.disabled,
+      2 => CacheStatus.archived,
+      _ => CacheStatus.unknown,
+    };
+  }
 
   /// The cache with its logged state changed and everything else kept.
   Cache copyWith({
@@ -125,6 +156,9 @@ class Cache {
     premiumOnly: premiumOnly,
     estimatedDistanceMeters:
         estimatedDistanceMeters ?? this.estimatedDistanceMeters,
+    difficulty: difficulty,
+    terrain: terrain,
+    status: status,
   );
 
   /// The cache with the state of my own logs, after an edit or a delete.

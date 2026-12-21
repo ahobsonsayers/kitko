@@ -25,6 +25,43 @@ void main() {
     expect(results[1].typeId, 8);
     expect(results.first.premiumOnly, isFalse);
     expect(results[1].premiumOnly, isTrue);
+    expect(results.first.difficulty, 1.5);
+    expect(results.first.terrain, 2.0);
+    expect(results.first.status, CacheStatus.active);
+    expect(results[1].difficulty, 3.0);
+    expect(results[1].terrain, 1.5);
+  });
+
+  test('cacheStatus maps active, disabled and archived', () {
+    Cache parse(Object? raw) => Cache.fromJson({
+      'code': 'GCSTATUS',
+      'geocacheType': 2,
+      'cacheStatus': raw,
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+    });
+
+    expect(parse(0).status, CacheStatus.active);
+    expect(parse(1).status, CacheStatus.disabled);
+    expect(parse(2).status, CacheStatus.archived);
+    expect(parse(99).status, CacheStatus.unknown);
+    expect(parse('active').status, CacheStatus.unknown);
+    expect(parse(double.infinity).status, CacheStatus.unknown);
+    expect(parse(null).status, CacheStatus.unknown);
+  });
+
+  test('bad difficulty or terrain is null without dropping the cache', () {
+    final cache = Cache.fromJson({
+      'code': 'GCBADDT',
+      'geocacheType': 2,
+      'difficulty': 'hard',
+      'terrain': double.infinity,
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+    });
+
+    expect(cache.difficulty, isNull);
+    expect(cache.terrain, isNull);
+    expect(cache.lat, 51.0);
+    expect(cache.lon, -2.0);
   });
 
   test('type ids use the site waypoint types', () {
@@ -237,6 +274,25 @@ void main() {
     );
 
     expect(cache.copyWith(userFound: true).estimatedDistanceMeters, 700);
+  });
+
+  test('copyWith keeps difficulty, terrain and status', () {
+    const cache = Cache(
+      geocode: 'GCFILTER',
+      name: 'Filtered',
+      typeId: 2,
+      typeName: 'Traditional Cache',
+      lat: 51,
+      lon: -2,
+      difficulty: 2.5,
+      terrain: 3.0,
+      status: CacheStatus.disabled,
+    );
+
+    final changed = cache.copyWith(userFound: true);
+    expect(changed.difficulty, 2.5);
+    expect(changed.terrain, 3.0);
+    expect(changed.status, CacheStatus.disabled);
   });
 
   test('a non-finite geocacheType falls back to "Cache"', () {
