@@ -9,7 +9,8 @@ import '../map/cache_pin.dart';
 /// One cache row in the search or account lists.
 ///
 /// Shows the same facts as the collapsed map card: type glyph, name, type and
-/// code, plus the distance when the user's position is known. The glyph can
+/// code, plus the distance when the user's position is known or the map List
+/// has an estimate. An estimated distance carries a leading `~`. The glyph can
 /// carry the user's logged-status face.
 class CacheSummaryTile extends StatelessWidget {
   const CacheSummaryTile({
@@ -20,6 +21,7 @@ class CacheSummaryTile extends StatelessWidget {
     this.logDate,
     this.showStatus = false,
     this.isPremium,
+    this.estimatedDistance = false,
   });
 
   final Cache cache;
@@ -37,6 +39,9 @@ class CacheSummaryTile extends StatelessWidget {
   /// Whether the leading glyph carries the logged-status face. Off in account
   /// lists: every row there has the same status.
   final bool showStatus;
+
+  /// Whether [distanceMeters] is an estimate, shown with a leading `~`.
+  final bool estimatedDistance;
 
   @override
   Widget build(BuildContext context) {
@@ -126,7 +131,13 @@ class CacheSummaryTile extends StatelessWidget {
       leading: glyph,
       title: Text(cache.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: subtitle,
-      trailing: distance == null ? null : Text(formatDistance(distance)),
+      trailing: distance == null
+          ? null
+          : Text(
+              estimatedDistance
+                  ? '~${formatDistance(distance)}'
+                  : formatDistance(distance),
+            ),
     );
   }
 }

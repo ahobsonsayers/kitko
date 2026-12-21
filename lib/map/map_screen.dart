@@ -18,9 +18,11 @@ import 'cache_pin.dart';
 import 'device_heading.dart';
 import 'loading_pill.dart';
 import 'locate_button.dart';
+import 'map_cache_list.dart';
 import 'map_compass.dart';
 import 'map_credit.dart';
 import 'map_focus.dart';
+import 'map_mode_switch.dart';
 import 'map_reference.dart';
 import 'map_view_store.dart';
 import 'pin_popup.dart';
@@ -177,6 +179,10 @@ class _MapScreenState extends State<MapScreen>
 
   List<Cache> _caches = [];
   ({double lat, double lon})? _center;
+
+  bool _showList = false;
+  ({double lat, double lon})? _listOrigin;
+  bool _listOriginUsedFix = false;
 
   /// The last fix: drawn as a dot and the target of every locate tap.
   ({double lat, double lon})? _userPosition;
@@ -503,6 +509,10 @@ class _MapScreenState extends State<MapScreen>
       _locationError = null;
       _hasCurrentFix = fresh;
       if (fresh) _acquiring = false;
+      if (_showList && !_listOriginUsedFix) {
+        _listOrigin = point;
+        _listOriginUsedFix = true;
+      }
     });
     widget.mapReference?.user = point;
     if (_followLocation) _followFix(fix);
@@ -617,6 +627,7 @@ class _MapScreenState extends State<MapScreen>
       if (!identical(cached, _caches)) _apply(cached);
       return;
     }
+    if (_showList) return;
     if (_searching) return;
     // Pins are clustered here, so a wider answer would spend a request on
     // pins the user cannot read yet. Wait for a zoom in.
@@ -1259,6 +1270,7 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _retry() {
+    if (_showList) _setListMode(false, resume: false);
     // Only a location error means the position is what failed; a search error
     // is retried as a search, even with no fix on a stored view.
     final reloadPosition = _locationError != null;
@@ -1281,16 +1293,8 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _openPopup(Cache cache) {
-    // Without a position fix the camera centre is where the user is
-    // looking: the distance is measured from there. A cache with no
-    // coordinates has no distance at all.
-    final origin =
-        _center ??
-        (
-          lat: _mapController.camera.center.latitude,
-          lon: _mapController.camera.center.longitude,
-        );
-    final meters = cache.hasCoordinates
+    final origin = _distanceOrigin();
+    final meters = cache.hasCoordinates && origin != null
         ? Geolocator.distanceBetween(
             origin.lat,
             origin.lon,
@@ -1302,6 +1306,48 @@ class _MapScreenState extends State<MapScreen>
       _selected = (cache: cache, meters: meters);
       _rebuildMarkers();
     });
+  }
+
+  ({double lat, double lon})? _distanceOrigin() {
+    final fix = _center;
+    if (fix != null) return fix;
+    try {
+      final camera = _mapController.camera;
+      if (camera.size.width <= 0) return null;
+      return (lat: camera.center.latitude, lon: camera.center.longitude);
+    } on Object {
+      return null;
+    }
+  }
+
+  void _setListMode(bool list, {bool resume = true}) {
+    if (list == _showList) return;
+    if (list) {
+      _cancelSettleSearch();
+      _listOrigin = _distanceOrigin();
+      _listOriginUsedFix = _center != null;
+      setState(() {
+        _showList = true;
+        _selected = null;
+        _rebuildMarkers();
+      });
+    } else {
+      setState(() {
+        _showList = false;
+        _listOrigin = null;
+        _listOriginUsedFix = false;
+      });
+      if (resume) _onSettled();
+    }
+  }
+
+  void _openFromList(Cache cache) {
+    _setListMode(false, resume: false);
+    if (cache.hasCoordinates) {
+      _followLocation = false;
+      _flyTo(LatLng(cache.lat, cache.lon), _zoom);
+    }
+    _openPopup(cache);
   }
 
   void _onLogged(int typeId) {
@@ -1348,6 +1394,7 @@ class _MapScreenState extends State<MapScreen>
       _closePopup();
       return;
     }
+    if (_showList) _setListMode(false, resume: false);
     switch (request) {
       case CacheFocusRequest(:final cache):
         int rank(Cache item) =>
@@ -1422,11 +1469,19 @@ class _MapScreenState extends State<MapScreen>
 
   @override
   Widget build(BuildContext context) {
+    final rows = _showList
+        ? cacheRowsByDistance(_caches, _listOrigin)
+        : const <({Cache cache, double? meters})>[];
     return PopScope(
       // Back closes the card first; with no card it leaves the map as before.
-      canPop: _selected == null,
+      canPop: _selected == null && !_showList,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _closePopup();
+        if (didPop) return;
+        if (_showList) {
+          _setListMode(false);
+          return;
+        }
+        _closePopup();
       },
       child: Scaffold(
         body: Stack(
@@ -1499,41 +1554,51 @@ class _MapScreenState extends State<MapScreen>
                   ),
               ],
             ),
-            // Under the cards, so pins stay readable while the next view loads.
-            // The credit never leaves: it carries the map's licence notice.
-            Positioned(
-              left: 0,
-              bottom: 0,
-              child: SafeArea(
-                minimum: const EdgeInsets.only(left: 12, bottom: 12),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    MapCredit(onTap: () => showMapCredit(context)),
-                    // Sits inside the credit's touch box, so it absorbs its taps.
-                    if ((_searching || _awaitingFirstPins) &&
-                        _locationError == null &&
-                        _searchError == null)
-                      Positioned(
-                        left: 28,
-                        top: 9,
-                        child: const AbsorbPointer(child: LoadingPill()),
-                      ),
-                  ],
+            if (_showList)
+              Positioned.fill(
+                child: MapCacheList(
+                  rows: rows,
+                  loading: _searching || _awaitingFirstPins,
+                  onCacheTap: _openFromList,
                 ),
               ),
-            ),
-            Positioned(
-              top: 0,
-              right: 0,
-              child: SafeArea(
-                minimum: const EdgeInsets.only(top: 12, right: 12),
-                child: MapCompass(controller: _mapController),
+            // Under the cards, so pins stay readable while the next view loads.
+            // The credit returns with the map: it carries the licence notice.
+            if (!_showList)
+              Positioned(
+                left: 0,
+                bottom: 0,
+                child: SafeArea(
+                  minimum: const EdgeInsets.only(left: 12, bottom: 12),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      MapCredit(onTap: () => showMapCredit(context)),
+                      // Sits inside the credit's touch box, so it absorbs its taps.
+                      if ((_searching || _awaitingFirstPins) &&
+                          _locationError == null &&
+                          _searchError == null)
+                        Positioned(
+                          left: 28,
+                          top: 9,
+                          child: const AbsorbPointer(child: LoadingPill()),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-            ),
+            if (!_showList)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: SafeArea(
+                  minimum: const EdgeInsets.only(top: 12, right: 12),
+                  child: MapCompass(controller: _mapController),
+                ),
+              ),
             // Under the card and the error card, like the compass. Gone while
             // the dot is centred and settled: there is nowhere to go.
-            if (!_centred || _acquiring)
+            if (!_showList && (!_centred || _acquiring))
               Positioned(
                 right: 0,
                 bottom: 0,
@@ -1546,7 +1611,7 @@ class _MapScreenState extends State<MapScreen>
                   ),
                 ),
               ),
-            if (_showRateLimitBanner)
+            if (!_showList && _showRateLimitBanner)
               Positioned(
                 top: 0,
                 left: 0,
@@ -1558,7 +1623,21 @@ class _MapScreenState extends State<MapScreen>
                   ),
                 ),
               ),
-            if (_selected != null)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                minimum: const EdgeInsets.only(top: 12),
+                child: Center(
+                  child: MapModeSwitch(
+                    list: _showList,
+                    onChanged: _setListMode,
+                  ),
+                ),
+              ),
+            ),
+            if (!_showList && _selected != null)
               Positioned.fill(
                 child: PinPopup(
                   key: ValueKey('popup-${_selected!.cache.geocode}'),

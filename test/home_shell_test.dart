@@ -104,10 +104,20 @@ var serverParameters = {
     await pump(tester);
 
     final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    final destinations = find.byType(NavigationBar);
     expect(bar.selectedIndex, 1);
-    expect(find.text('Search'), findsOneWidget);
-    expect(find.text('Map'), findsOneWidget);
-    expect(find.text('Account'), findsOneWidget);
+    expect(
+      find.descendant(of: destinations, matching: find.text('Search')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: destinations, matching: find.text('Map')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: destinations, matching: find.text('Account')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
   });
 

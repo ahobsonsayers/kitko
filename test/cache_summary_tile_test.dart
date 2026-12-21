@@ -98,6 +98,23 @@ void main() {
     expect(find.text('1.5 km'), findsNothing);
   });
 
+  testWidgets('prefixes an estimated distance with a tilde', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CacheSummaryTile(
+            cache: premiumCache,
+            distanceMeters: 700,
+            estimatedDistance: true,
+            onTap: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('~700 m'), findsOneWidget);
+  });
+
   testWidgets('shows the log date under the facts', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

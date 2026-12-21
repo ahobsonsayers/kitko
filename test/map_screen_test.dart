@@ -12,12 +12,14 @@ import 'package:geocache/api/cache.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_store.dart';
 import 'package:geocache/map/cache_pin.dart';
+import 'package:geocache/map/map_cache_list.dart';
 import 'package:geocache/map/map_credit.dart';
 import 'package:geocache/map/map_focus.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/map_view_store.dart';
 import 'package:geocache/map/pin_popup.dart';
 import 'package:geocache/map/user_dot.dart';
+import 'package:geocache/widgets/cache_summary_tile.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:http/http.dart';
@@ -3953,6 +3955,432 @@ void main() {
     );
     expect(pin.userFound, isFalse);
     expect(pin.userDidNotFind, isFalse);
+    await unmount(tester);
+  });
+
+  testWidgets(
+    'the Map / List switch sits at the top centre, clear of the compass',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpScreen(
+        tester,
+        client: await clientWith(fixtureRaw),
+        onSessionExpired: () {},
+      );
+      final screen = tester.getSize(find.byType(Scaffold));
+      final switchRect = tester.getRect(
+        find.byKey(const ValueKey('map-list-switch')),
+      );
+      final compass = tester.getRect(find.byKey(const ValueKey('map-compass')));
+      expect(switchRect.center.dx, closeTo(screen.width / 2, 1));
+      expect(switchRect.top, closeTo(12, 1));
+      expect(switchRect.right, lessThanOrEqualTo(compass.left - 8));
+      expect(
+        tester.getSize(find.byKey(const ValueKey('map-view-button'))).height,
+        greaterThanOrEqualTo(48),
+      );
+      await unmount(tester);
+    },
+  );
+
+  testWidgets('List shows the loaded fixture caches sorted by distance', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+    );
+    final searchesBefore = searchRequests(requests).length;
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(find.byType(MapCacheList), findsOneWidget);
+    final geocodes = tester
+        .widgetList<CacheSummaryTile>(find.byType(CacheSummaryTile))
+        .map((tile) => tile.cache.geocode)
+        .toList();
+    expect(geocodes, ['GC7T4PZ', 'GC9XKQ1', 'GC8MQR7J']);
+    expect(searchRequests(requests).length, searchesBefore);
+    expect(find.byType(FlutterMap), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('List hides compass, locate, credit and loading pills', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWithHttp(stallingClient()),
+      onSessionExpired: () {},
+    );
+    expect(find.byKey(const ValueKey('loading-pill')), findsOneWidget);
+    controllerOf(tester).move(const LatLng(51.5, -2.6), 14);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('map-locate')), findsOneWidget);
+    expect(find.byKey(const ValueKey('map-compass')), findsOneWidget);
+    expect(find.byKey(const ValueKey('map-credit')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('map-compass')), findsNothing);
+    expect(find.byKey(const ValueKey('map-locate')), findsNothing);
+    expect(find.byKey(const ValueKey('map-credit')), findsNothing);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    expect(find.byKey(const ValueKey('map-list-switch')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 21));
+    await tester.pump();
+    await unmount(tester);
+  });
+
+  testWidgets('a drag on List does not pan the map', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    final centre = controllerOf(tester).camera.center;
+    await tester.drag(find.byType(MapCacheList), const Offset(0, -200));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(controllerOf(tester).camera.center, centre);
+    await unmount(tester);
+  });
+
+  testWidgets('List opened before pins land shows a spinner', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWithHttp(stallingClient()),
+      onSessionExpired: () {},
+    );
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('No caches loaded here'), findsNothing);
+    await tester.pump(const Duration(seconds: 21));
+    await tester.pump();
+    await unmount(tester);
+  });
+
+  testWidgets(
+    'a visible list row returns to the map, centres on the cache, and opens its card',
+    (tester) async {
+      await pumpScreen(
+        tester,
+        client: await clientWith(fixtureRaw),
+        onSessionExpired: () {},
+      );
+      await tester.tap(find.byKey(const ValueKey('list-view-button')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('map-list-GC7T4PZ')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(MapCacheList), findsNothing);
+      expect(
+        tester.widget<PinPopup>(find.byType(PinPopup)).cache.geocode,
+        'GC7T4PZ',
+      );
+      expect(
+        controllerOf(tester).camera.center.latitude,
+        closeTo(51.45003, 1e-4),
+      );
+      expect(
+        controllerOf(tester).camera.center.longitude,
+        closeTo(-2.58344, 1e-4),
+      );
+      await unmount(tester);
+    },
+  );
+
+  testWidgets(
+    'a loaded list row outside the visible map centres on that cache',
+    (tester) async {
+      await pumpScreen(
+        tester,
+        client: await clientWith(fixtureRaw),
+        onSessionExpired: () {},
+      );
+      await zoomTo(tester, 17);
+      await tester.tap(find.byKey(const ValueKey('list-view-button')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('map-list-GC8MQR7J')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final popup = tester.widget<PinPopup>(find.byType(PinPopup));
+      expect(popup.cache.geocode, 'GC8MQR7J');
+      expect(
+        controllerOf(tester).camera.center.latitude,
+        closeTo(51.45902, 1e-4),
+      );
+      expect(
+        controllerOf(tester).camera.center.longitude,
+        closeTo(-2.59013, 1e-4),
+      );
+      await unmount(tester);
+    },
+  );
+
+  testWidgets('a premium row is listed with an estimated distance and no pin', (
+    tester,
+  ) async {
+    final body = jsonEncode({
+      'total': 3,
+      'results': [
+        {
+          'code': 'GCNEAR',
+          'name': 'Near',
+          'geocacheType': 2,
+          'postedCoordinates': {'latitude': 51.451, 'longitude': -2.59},
+        },
+        {
+          'code': 'GCPREM',
+          'name': 'Locked',
+          'geocacheType': 8,
+          'premiumOnly': true,
+        },
+        {
+          'code': 'GCFAR',
+          'name': 'Far',
+          'geocacheType': 2,
+          'postedCoordinates': {'latitude': 51.453, 'longitude': -2.59},
+        },
+      ],
+    });
+    await pumpScreen(
+      tester,
+      client: await clientWith(body),
+      onSessionExpired: () {},
+    );
+    expect(find.byKey(const ValueKey('pin-GCPREM')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    final tile = tester.widget<CacheSummaryTile>(
+      find.byKey(const ValueKey('map-list-GCPREM')),
+    );
+    expect(tile.estimatedDistance, isTrue);
+    expect(tile.distanceMeters, 200);
+    expect(find.text('~200 m'), findsOneWidget);
+    final centre = controllerOf(tester).camera.center;
+    await tester.tap(find.byKey(const ValueKey('map-list-GCPREM')));
+    await tester.pump();
+    expect(find.byType(MapCacheList), findsNothing);
+    expect(
+      tester.widget<PinPopup>(find.byType(PinPopup)).cache.geocode,
+      'GCPREM',
+    );
+    expect(controllerOf(tester).camera.center, centre);
+    await unmount(tester);
+  });
+
+  testWidgets('a coordinate-less premium row has no pin at 0,0', (
+    tester,
+  ) async {
+    final body = jsonEncode({
+      'total': 2,
+      'results': [
+        {
+          'code': 'GCPREM',
+          'name': 'Locked',
+          'geocacheType': 8,
+          'premiumOnly': true,
+        },
+        {
+          'code': 'GCZERO',
+          'name': 'Zero',
+          'geocacheType': 2,
+          'postedCoordinates': {'latitude': 0.0, 'longitude': 0.0},
+        },
+      ],
+    });
+    await pumpScreen(
+      tester,
+      client: await clientWith(body),
+      onSessionExpired: () {},
+      positions: () => Stream.value((lat: 0.0, lon: 0.0, at: DateTime.now())),
+      initialView: (lat: 0.0, lon: 0.0),
+    );
+    expect(find.byKey(const ValueKey('pin-GCPREM')), findsNothing);
+    expect(find.byKey(const ValueKey('pin-GCZERO')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('Android Back in List returns to the map', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(find.byType(MapCacheList), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(MapCacheList), findsNothing);
+    expect(find.byType(FlutterMap), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a cache chosen in another tab leaves List and opens its card', (
+    tester,
+  ) async {
+    final focus = MapFocusController();
+    addTearDown(focus.dispose);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      focus: focus,
+    );
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    focus.show(
+      const Cache(
+        geocode: 'GC9XKQ1',
+        name: 'Riverside Walk',
+        typeId: 2,
+        typeName: 'Traditional Cache',
+        lat: 51.45451,
+        lon: -2.58791,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(MapCacheList), findsNothing);
+    expect(find.byType(PinPopup), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('switching to List closes an open card', (tester) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+    expect(find.byType(PinPopup), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(find.byType(PinPopup), findsNothing);
+    expect(find.byType(MapCacheList), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('the expanded pin card covers the Map / List switch', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+    await tester.drag(find.text('Riverside Walk'), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(find.byKey(const ValueKey('map-list-switch')));
+    await tester.tapAt(Offset(rect.center.dx, rect.bottom - 4));
+    await tester.pump();
+    expect(find.byType(MapCacheList), findsNothing);
+    expect(find.byType(PinPopup), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets(
+    'Retry on a failed search from List returns to the map and searches again',
+    (tester) async {
+      final requests = <Request>[];
+      await pumpScreen(
+        tester,
+        client: await clientWith(
+          fixtureRaw,
+          searchStatus: 500,
+          requests: requests,
+        ),
+        onSessionExpired: () {},
+      );
+      expect(find.textContaining('HTTP 500'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('list-view-button')));
+      await tester.pump();
+      expect(find.textContaining('HTTP 500'), findsOneWidget);
+      final searchesBefore = searchRequests(requests).length;
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(MapCacheList), findsNothing);
+      expect(searchRequests(requests).length, greaterThan(searchesBefore));
+      await unmount(tester);
+    },
+  );
+
+  testWidgets('List order follows the first fix and then holds', (
+    tester,
+  ) async {
+    final positions = StreamController<PositionFix>();
+    addTearDown(positions.close);
+    final requests = <Request>[];
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw, requests: requests),
+      onSessionExpired: () {},
+      positions: () => positions.stream,
+      initialView: (lat: 51.45, lon: -2.59),
+    );
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    List<String> order() => tester
+        .widgetList<CacheSummaryTile>(find.byType(CacheSummaryTile))
+        .map((tile) => tile.cache.geocode)
+        .toList();
+    expect(order(), ['GC7T4PZ', 'GC9XKQ1', 'GC8MQR7J']);
+
+    positions.add((lat: 51.45902, lon: -2.59013, at: DateTime.now()));
+    await tester.pump();
+    expect(order(), ['GC8MQR7J', 'GC9XKQ1', 'GC7T4PZ']);
+    final searchesBefore = searchRequests(requests).length;
+    final distances = tester
+        .widgetList<CacheSummaryTile>(find.byType(CacheSummaryTile))
+        .map((tile) => tile.distanceMeters)
+        .toList();
+
+    positions.add((lat: 51.45003, lon: -2.58344, at: DateTime.now()));
+    await tester.pump();
+    expect(order(), ['GC8MQR7J', 'GC9XKQ1', 'GC7T4PZ']);
+    expect(
+      tester
+          .widgetList<CacheSummaryTile>(find.byType(CacheSummaryTile))
+          .map((tile) => tile.distanceMeters)
+          .toList(),
+      distances,
+    );
+    expect(searchRequests(requests).length, searchesBefore);
+    await unmount(tester);
+  });
+
+  testWidgets('a search that finishes while List is open updates the list', (
+    tester,
+  ) async {
+    final response = Completer<Response>();
+    final client = await clientWithHttp(
+      mockSearchClient((_) => response.future),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    response.complete(Response(fixtureRaw, 200));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester
+          .widgetList<CacheSummaryTile>(find.byType(CacheSummaryTile))
+          .map((tile) => tile.cache.geocode)
+          .toList(),
+      ['GC7T4PZ', 'GC9XKQ1', 'GC8MQR7J'],
+    );
+    expect(find.text('No caches loaded here'), findsNothing);
     await unmount(tester);
   });
 }
