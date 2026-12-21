@@ -154,4 +154,35 @@ void main() {
     );
     expect(cache.lookup(far, at), isNull);
   });
+
+  test('a coordinate-less premium row does not widen a capped answer', () {
+    final cache = SearchCache();
+    cache.storeCapped(
+      view: view,
+      box: view.expanded(3),
+      origin: origin,
+      caches: const [
+        ...cappedPins,
+        Cache(
+          geocode: 'GCPREM',
+          name: 'Members Only',
+          typeId: 8,
+          typeName: 'Unknown (Mystery)',
+          lat: 0,
+          lon: 0,
+          hasCoordinates: false,
+          premiumOnly: true,
+          estimatedDistanceMeters: 1000,
+        ),
+      ],
+      now: at,
+    );
+    const far = SearchBox(
+      maxLat: 51.55,
+      minLon: -2.6,
+      minLat: 51.5,
+      maxLon: -2.5,
+    );
+    expect(cache.lookup(far, at), isNull);
+  });
 }

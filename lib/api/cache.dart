@@ -15,6 +15,7 @@ class Cache {
     this.hasCoordinates = true,
     this.favoritePoints,
     this.premiumOnly = false,
+    this.estimatedDistanceMeters,
   });
 
   /// A row whose cache page could not be read: shown in a list, never on the
@@ -56,28 +57,42 @@ class Cache {
   /// without a map position.
   final bool premiumOnly;
 
+  /// A distance estimated from the search result order when the site hides
+  /// the coordinates of a Premium-only cache.
+  final double? estimatedDistanceMeters;
+
   /// Throws [FormatException] when the coordinates are missing, not numeric
   /// or not finite: callers skip such entries rather than pin at lat/lon 0.
-  factory Cache.fromJson(Map<String, dynamic> json) {
+  ///
+  /// A map search may pass [allowMissingPremiumCoordinates] to keep a Premium
+  /// row whose coordinates the site withheld. Malformed coordinates still
+  /// throw.
+  factory Cache.fromJson(
+    Map<String, dynamic> json, {
+    bool allowMissingPremiumCoordinates = false,
+  }) {
+    final premiumOnly = json['premiumOnly'] == true;
+    final typeId = _typeId(json['geocacheType']);
+    final rawName = json['name'];
+    final rawCode = json['code'];
     final coords = json['postedCoordinates'];
     final rawLat = coords is Map<String, dynamic> ? coords['latitude'] : null;
     final rawLon = coords is Map<String, dynamic> ? coords['longitude'] : null;
     final lat = rawLat is num && rawLat.isFinite ? rawLat.toDouble() : null;
     final lon = rawLon is num && rawLon.isFinite ? rawLon.toDouble() : null;
-    if (lat == null || lon == null) {
+    final coordinateLessPremium =
+        coords == null && allowMissingPremiumCoordinates && premiumOnly;
+    if (!coordinateLessPremium && (lat == null || lon == null)) {
       throw const FormatException('missing or invalid postedCoordinates');
     }
-    final premiumOnly = json['premiumOnly'] == true;
-    final typeId = _typeId(json['geocacheType']);
-    final rawName = json['name'];
-    final rawCode = json['code'];
     return Cache(
       geocode: rawCode is String ? rawCode : '',
       name: rawName is String ? rawName : '',
       typeId: typeId,
       typeName: types[typeId]?.name ?? 'Cache',
-      lat: lat,
-      lon: lon,
+      lat: lat ?? 0,
+      lon: lon ?? 0,
+      hasCoordinates: !coordinateLessPremium,
       userFound: json['userFound'] == true,
       userDidNotFind: json['userDidNotFind'] == true,
       premiumOnly: premiumOnly,
@@ -92,7 +107,11 @@ class Cache {
       raw is num && raw.isFinite ? raw.toInt() : null;
 
   /// The cache with its logged state changed and everything else kept.
-  Cache copyWith({bool? userFound, bool? userDidNotFind}) => Cache(
+  Cache copyWith({
+    bool? userFound,
+    bool? userDidNotFind,
+    double? estimatedDistanceMeters,
+  }) => Cache(
     geocode: geocode,
     name: name,
     typeId: typeId,
@@ -104,6 +123,8 @@ class Cache {
     hasCoordinates: hasCoordinates,
     favoritePoints: favoritePoints,
     premiumOnly: premiumOnly,
+    estimatedDistanceMeters:
+        estimatedDistanceMeters ?? this.estimatedDistanceMeters,
   );
 
   /// The cache with the state of my own logs, after an edit or a delete.

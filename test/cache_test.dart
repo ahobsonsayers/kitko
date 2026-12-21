@@ -99,6 +99,42 @@ void main() {
     );
   });
 
+  test('a map search row may omit coordinates for a premium cache', () {
+    final cache = Cache.fromJson({
+      'code': 'GCPREM',
+      'name': 'Members Only',
+      'geocacheType': 8,
+      'premiumOnly': true,
+      'userFound': true,
+    }, allowMissingPremiumCoordinates: true);
+    expect(cache.hasCoordinates, isFalse);
+    expect(cache.premiumOnly, isTrue);
+    expect(cache.typeName, 'Unknown (Mystery)');
+    expect(cache.userFound, isTrue);
+  });
+
+  test('a non-premium row still needs coordinates', () {
+    expect(
+      () => Cache.fromJson({
+        'code': 'GCNONE',
+        'geocacheType': 2,
+      }, allowMissingPremiumCoordinates: true),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test('a premium row with malformed coordinates is still dropped', () {
+    expect(
+      () => Cache.fromJson({
+        'code': 'GCPREM',
+        'geocacheType': 8,
+        'premiumOnly': true,
+        'postedCoordinates': '51.45,-2.59',
+      }, allowMissingPremiumCoordinates: true),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
   test('fromJson rejects non-finite coordinates', () {
     expect(
       () => Cache.fromJson({
@@ -185,6 +221,22 @@ void main() {
     );
 
     expect(cache.copyWith(userFound: true).favoritePoints, 7);
+  });
+
+  test('copyWith keeps an estimated distance', () {
+    const cache = Cache(
+      geocode: 'GCPREM',
+      name: 'Members Only',
+      typeId: 8,
+      typeName: 'Unknown (Mystery)',
+      lat: 0,
+      lon: 0,
+      hasCoordinates: false,
+      premiumOnly: true,
+      estimatedDistanceMeters: 700,
+    );
+
+    expect(cache.copyWith(userFound: true).estimatedDistanceMeters, 700);
   });
 
   test('a non-finite geocacheType falls back to "Cache"', () {

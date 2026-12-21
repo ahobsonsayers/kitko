@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/geocaching_client.dart';
 import 'package:geocache/auth/session_probe.dart';
 import 'package:geocache/auth/session_store.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
@@ -65,6 +66,27 @@ void main() {
             : Response(fixtureRaw, 200);
       }),
     );
+  }
+
+  Map<String, Object> locatedRow(String code, double lat) => {
+    'code': code,
+    'name': code,
+    'geocacheType': 2,
+    'postedCoordinates': {'latitude': lat, 'longitude': -2.59},
+  };
+
+  Map<String, Object> premiumRow(String code) => {
+    'code': code,
+    'name': 'Locked',
+    'geocacheType': 8,
+    'premiumOnly': true,
+  };
+
+  Future<SearchPage> searchRows(List<Map<String, Object>> results) async {
+    final client = await clientWith(
+      body: jsonEncode({'total': results.length, 'results': results}),
+    );
+    return client.searchViewport(lat: 51.45, lon: -2.59, box: box);
   }
 
   test(
@@ -249,6 +271,51 @@ void main() {
     expect(page.caches.map((c) => c.geocode), ['GCFULL']);
   });
 
+  test(
+    'a premium row between known caches gets a rounded middle distance',
+    () async {
+      final page = await searchRows([
+        locatedRow('GCNEAR', 51.451),
+        premiumRow('GCPREM'),
+        locatedRow('GCFAR', 51.453),
+      ]);
+      expect(page.caches.map((c) => c.geocode), ['GCNEAR', 'GCPREM', 'GCFAR']);
+      final premium = page.caches[1];
+      expect(premium.hasCoordinates, isFalse);
+      expect(premium.premiumOnly, isTrue);
+      expect(premium.estimatedDistanceMeters, closeTo(200, 0.001));
+    },
+  );
+
+  test(
+    'a leading premium row is estimated before the first known cache',
+    () async {
+      final page = await searchRows([
+        premiumRow('GCPREM'),
+        locatedRow('GCNEAR', 51.451),
+      ]);
+      expect(page.caches.map((c) => c.geocode), ['GCPREM', 'GCNEAR']);
+      expect(page.caches.first.estimatedDistanceMeters, closeTo(100, 0.001));
+    },
+  );
+
+  test('a premium row after the last known cache adds one kilometre', () async {
+    final page = await searchRows([
+      locatedRow('GCNEAR', 51.451),
+      premiumRow('GCPREM'),
+    ]);
+    final known = Geolocator.distanceBetween(51.45, -2.59, 51.451, -2.59);
+    expect(
+      page.caches[1].estimatedDistanceMeters,
+      closeTo(known + 1000, 0.001),
+    );
+  });
+
+  test('a premium row with no known cache gets one kilometre', () async {
+    final page = await searchRows([premiumRow('GCPREM')]);
+    expect(page.caches.single.estimatedDistanceMeters, 1000);
+  });
+
   test('a non-map postedCoordinates is skipped, not a crash', () async {
     final client = await clientWith(
       body: jsonEncode({
@@ -366,30 +433,39 @@ void main() {
     expect(page.caches.map((c) => c.geocode), ['GCOK1']);
   });
 
-  test('a premium row with no position is kept out of the map', () async {
-    final client = await clientWith(
-      body: jsonEncode({
-        'total': 2,
-        'results': [
-          {
-            'code': 'GC9XKQ2',
-            'name': 'Members Only',
-            'geocacheType': 2,
-            'premiumOnly': true,
-          },
-          {
-            'code': 'GCOK1',
-            'name': 'OK Cache',
-            'geocacheType': 3,
-            'postedCoordinates': {'latitude': 51.5, 'longitude': -2.6},
-          },
-        ],
-      }),
-    );
-    final page = await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
-    expect(page.caches.map((c) => c.geocode), ['GCOK1']);
-    expect(page.capped, isFalse);
-  });
+  test(
+    'a premium row with no position stays in the answer without a pin',
+    () async {
+      final client = await clientWith(
+        body: jsonEncode({
+          'total': 2,
+          'results': [
+            {
+              'code': 'GC9XKQ2',
+              'name': 'Members Only',
+              'geocacheType': 2,
+              'premiumOnly': true,
+            },
+            {
+              'code': 'GCOK1',
+              'name': 'OK Cache',
+              'geocacheType': 3,
+              'postedCoordinates': {'latitude': 51.5, 'longitude': -2.6},
+            },
+          ],
+        }),
+      );
+      final page = await client.searchViewport(
+        lat: 51.45,
+        lon: -2.59,
+        box: box,
+      );
+      expect(page.caches.map((c) => c.geocode), ['GC9XKQ2', 'GCOK1']);
+      expect(page.caches.first.hasCoordinates, isFalse);
+      expect(page.caches.first.estimatedDistanceMeters, isNotNull);
+      expect(page.capped, isFalse);
+    },
+  );
 
   test('a total beyond the rows sent marks the answer capped', () async {
     final client = await clientWith(

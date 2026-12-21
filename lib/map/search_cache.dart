@@ -77,6 +77,7 @@ class SearchCache {
 double _reach(LatLng origin, List<Cache> caches) {
   var reach = 0.0;
   for (final cache in caches) {
+    if (!cache.hasCoordinates) continue;
     final distance = _distance(origin, cache.lat, cache.lon);
     if (distance > reach) reach = distance;
   }

@@ -1163,7 +1163,9 @@ class _MapScreenState extends State<MapScreen>
     final box = _markerBox;
     _clusterMarkers = [
       for (final c in _caches)
-        if (c.geocode != selected?.geocode && (box == null || _inBox(box, c)))
+        if (c.geocode != selected?.geocode &&
+            c.hasCoordinates &&
+            (box == null || _inBox(box, c)))
           _markerFor(c, selected: false),
     ];
     _selectedMarker = selected == null || !selected.hasCoordinates

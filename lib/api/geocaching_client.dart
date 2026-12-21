@@ -16,6 +16,7 @@ import 'package:geocache/api/trackable.dart';
 import 'package:geocache/api/user_profile.dart';
 import 'package:geocache/auth/session_probe.dart';
 import 'package:geocache/auth/session_store.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:html/dom.dart' show Document, Element;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
@@ -244,7 +245,10 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     required double lon,
     required SearchBox box,
     int take = 500,
-  }) => _searchPage(_searchUri(lat: lat, lon: lon, box: box, take: take));
+  }) => _searchPage(
+    _searchUri(lat: lat, lon: lon, box: box, take: take),
+    distanceOrigin: (lat: lat, lon: lon),
+  );
 
   /// The caches this user found, newest first.
   ///
@@ -575,7 +579,10 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     },
   );
 
-  Future<SearchPage> _searchPage(Uri uri) async {
+  Future<SearchPage> _searchPage(
+    Uri uri, {
+    ({double lat, double lon})? distanceOrigin,
+  }) async {
     var response = await _search(uri);
     // A cached token can go stale while the website session is still fine:
     // refresh it once and retry before giving up.
@@ -588,7 +595,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       }
     }
     _checkStatus(response);
-    return _parsePage(response.body);
+    return _parsePage(response.body, distanceOrigin: distanceOrigin);
   }
 
   Future<http.Response> _search(Uri uri) async {
@@ -1448,10 +1455,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   /// Skips anything unusable: non-map payloads, elements without code or
-  /// without a position ([Cache.fromJson] rejects those, and a Premium cache
-  /// on a basic account has none), and repeated codes. A broken element or
-  /// drifted shape must never crash — worst case it returns fewer or no pins.
-  SearchPage _parsePage(String body) {
+  /// malformed coordinates, and repeated codes. A Premium row without
+  /// coordinates is kept on a viewport search and gets an estimated distance
+  /// from its order in the site's distance-sorted answer.
+  SearchPage _parsePage(
+    String body, {
+    ({double lat, double lon})? distanceOrigin,
+  }) {
     final Object? json;
     try {
       json = jsonDecode(body);
@@ -1469,13 +1479,19 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       if (entry is! Map<String, dynamic>) continue;
       if (entry['code'] is! String) continue;
       try {
-        final cache = Cache.fromJson(entry);
+        final cache = Cache.fromJson(
+          entry,
+          allowMissingPremiumCoordinates: distanceOrigin != null,
+        );
         // Duplicate geocodes would give the map duplicate widget keys.
         if (!seen.add(cache.geocode)) continue;
         caches.add(cache);
       } on FormatException {
         continue;
       }
+    }
+    if (distanceOrigin != null) {
+      _estimateMissingDistances(caches, distanceOrigin);
     }
     final rawTotal = json['total'];
     final total = rawTotal is num && rawTotal.isFinite
@@ -1486,6 +1502,59 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       total: total,
       capped: total > results.length,
     );
+  }
+
+  /// Fills distances for Premium rows whose coordinates the site withheld.
+  ///
+  /// This is the order-based heuristic. A row between two located rows gets the
+  /// rounded middle of their distances. Rows after the last located row get
+  /// one kilometre more. With no located rows at all, they get one kilometre.
+  void _estimateMissingDistances(
+    List<Cache> caches,
+    ({double lat, double lon}) origin,
+  ) {
+    var lastDistance = 0.0;
+    final missing = <int>[];
+    for (var i = 0; i < caches.length; i++) {
+      final cache = caches[i];
+      if (cache.hasCoordinates) {
+        final distance = Geolocator.distanceBetween(
+          origin.lat,
+          origin.lon,
+          cache.lat,
+          cache.lon,
+        );
+        for (final index in missing) {
+          caches[index] = caches[index].copyWith(
+            estimatedDistanceMeters: _smartRoundedAverageDistance(
+              distance,
+              lastDistance,
+            ),
+          );
+        }
+        missing.clear();
+        lastDistance = distance;
+      } else {
+        missing.add(i);
+      }
+    }
+    for (final index in missing) {
+      caches[index] = caches[index].copyWith(
+        estimatedDistanceMeters: lastDistance == 0 ? 1000 : lastDistance + 1000,
+      );
+    }
+  }
+
+  double _smartRoundedAverageDistance(double newDistance, double lastDistance) {
+    final originalDelta = newDistance - lastDistance;
+    if (originalDelta <= 0) return (newDistance + lastDistance) / 2;
+    var delta = originalDelta;
+    while (delta >= 10) {
+      delta /= 10;
+    }
+    final roundingFactor = originalDelta / delta;
+    final average = (newDistance + lastDistance) / 2;
+    return (average / roundingFactor).round() * roundingFactor;
   }
 }
 
