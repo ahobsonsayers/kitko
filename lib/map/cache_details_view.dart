@@ -923,26 +923,45 @@ class _Description extends StatelessWidget {
     final src = element.attributes['src'];
     if (src == null || src.isEmpty) return const SizedBox.shrink();
     final caption = element.attributes['alt'];
+    final image = CachedNetworkImage(
+      imageUrl: src,
+      fit: BoxFit.cover,
+      placeholder: (context, url) => const SizedBox(height: 80),
+      errorWidget: (context, url, error) =>
+          const SizedBox(height: 80, child: Icon(Icons.broken_image_outlined)),
+    );
+    final label = caption == null || caption.isEmpty ? 'Photo' : caption;
+    final link = _linkOf(element);
     return Semantics(
       button: true,
-      label: caption == null || caption.isEmpty ? 'Photo' : caption,
+      label: label,
       child: GestureDetector(
         key: ValueKey('description-image-$src'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => unawaited(
-          showCacheImages(context, [CacheImage(url: src, caption: caption)]),
-        ),
-        child: CachedNetworkImage(
-          imageUrl: src,
-          fit: BoxFit.cover,
-          placeholder: (context, url) => const SizedBox(height: 80),
-          errorWidget: (context, url, error) => const SizedBox(
-            height: 80,
-            child: Icon(Icons.broken_image_outlined),
-          ),
-        ),
+        onTap: () {
+          if (link != null) {
+            final uri = Uri.tryParse(link);
+            if (uri != null) unawaited(openUrl(uri));
+          } else {
+            unawaited(
+              showCacheImages(context, [
+                CacheImage(url: src, caption: caption),
+              ]),
+            );
+          }
+        },
+        child: image,
       ),
     );
+  }
+
+  String? _linkOf(dom.Element element) {
+    for (var node = element.parent; node != null; node = node.parent) {
+      if (node.localName != 'a') continue;
+      final href = node.attributes['href'];
+      if (href != null && href.isNotEmpty) return href;
+    }
+    return null;
   }
 }
 

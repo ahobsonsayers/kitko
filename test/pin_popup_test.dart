@@ -2115,6 +2115,40 @@ void main() {
     expect(find.text('1 / 1'), findsOneWidget);
   });
 
+  testWidgets('a linked description picture opens its link, not the viewer', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        descriptionHtml:
+            '<p><a href="https://example.com/check">'
+            '<img src="/images/x.jpg" alt="check"></a></p>',
+      ),
+    );
+    await pumpCard(
+      tester,
+      loader: loader,
+      openUrl: (uri) async {
+        opened.add(uri);
+        return true;
+      },
+    );
+    await expand(tester);
+
+    final picture = find.byKey(
+      const ValueKey(
+        'description-image-https://www.geocaching.com/images/x.jpg',
+      ),
+    );
+    await scrollTo(tester, picture);
+    await tapVisible(tester, picture);
+
+    expect(opened.single.toString(), 'https://example.com/check');
+    expect(find.text('1 / 1'), findsNothing);
+  });
+
   testWidgets('attributes explain themselves on request', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, loader: loader);
