@@ -179,11 +179,12 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   bool get _locked => _posting || _postedReference != null;
 
+  bool get _isFindType => _typeId == 2 || _typeId == 10 || _typeId == 11;
+
   bool get _canFavorite =>
-      widget.editing?.favorite == true ||
-      _profile?.isPremium == true &&
-          (_favoritePoints ?? 0) > 0 &&
-          (_typeId == 2 || _typeId == 10 || _typeId == 11);
+      _isFindType &&
+      (widget.editing?.favorite == true ||
+          (_profile?.isPremium == true && (_favoritePoints ?? 0) > 0));
 
   String get _favoriteSubtitle {
     if (_isEdit) return 'This log used a favourite point';
@@ -638,7 +639,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
             typeId: typeId,
             date: _date,
             html: logHtmlFrom(_editor),
-            favorite: _favorite,
+            favorite: _favorite && _canFavorite,
             imageGuids: widget.editing!.imageGuids,
           ),
         );

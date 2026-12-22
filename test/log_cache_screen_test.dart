@@ -1249,6 +1249,35 @@ void main() {
     expect(result, 3);
   });
 
+  testWidgets('a favourite find turned into a note sends no favourite', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 2,
+        date: DateTime(2026, 12, 1, 12),
+        html: '<p>TFTC</p>',
+        favorite: true,
+      ),
+    );
+
+    await tester.tap(find.text('Write note'));
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('favorite'), skipOffstage: false),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.lastUpdateDraft!.typeId, 4);
+    expect(logger.lastUpdateDraft!.favorite, isFalse);
+  });
+
   testWidgets('edit mode never touches the draft store', (tester) async {
     await open(tester, editing: sampleEdit);
 
