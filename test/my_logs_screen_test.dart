@@ -222,6 +222,36 @@ void main() {
     expect(logger.lastUpdateDraft!.date, DateTime(2026, 11, 5, 12));
   });
 
+  testWidgets('Retry after a failed reload reports the new state', (
+    tester,
+  ) async {
+    final states = <(bool, bool)>[];
+    await open(tester, onState: (found, dnf) => states.add((found, dnf)));
+
+    await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+    await tester.pumpAndSettle();
+    logger.myLogsError = Exception('no');
+    logger.myLogs = [log(type: 'Write note')];
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(states, isEmpty);
+
+    logger.myLogsError = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(states, [(false, false)]);
+  });
+
+  testWidgets('an Update coordinates log offers delete only', (tester) async {
+    logger.myLogs = [log(type: 'Update coordinates')];
+    await open(tester);
+
+    expect(find.textContaining('edited on the site'), findsOneWidget);
+    expect(find.byKey(const ValueKey('edit-GL1')), findsNothing);
+    expect(find.byKey(const ValueKey('delete-GL1')), findsOneWidget);
+  });
+
   testWidgets('an empty list says so', (tester) async {
     logger.myLogs = const [];
     await open(tester);

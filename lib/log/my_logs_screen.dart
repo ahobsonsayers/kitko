@@ -49,6 +49,10 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
   bool _loading = true;
   String? _error;
 
+  /// A change landed whose state could not be reported yet, because the read
+  /// that followed it failed. The next good read reports it.
+  bool _reportPending = false;
+
   @override
   void initState() {
     super.initState();
@@ -69,6 +73,10 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
           ..addAll(logs);
         _loading = false;
       });
+      if (_reportPending) {
+        _reportPending = false;
+        _reportState(widget.onState);
+      }
       return true;
     } on Object catch (error) {
       if (!mounted) return false;
@@ -83,7 +91,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
   Future<void> _edit(CacheLog log) async {
     final date = _dateOf(log);
     final type = LogType.fromName(log.type);
-    if (date == null || type == null) return;
+    if (date == null || type == null || !_editableType(type)) return;
     final result = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => LogCacheScreen(
@@ -105,8 +113,8 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
     );
     if (result == null || !mounted) return;
     widget.onChanged?.call();
-    final loaded = await _load();
-    if (loaded) _reportState(widget.onState);
+    _reportPending = true;
+    await _load();
   }
 
   Future<void> _delete(CacheLog log) async {
@@ -206,6 +214,10 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
     setState(() => _error = message);
   }
 
+  /// The form's grid leaves Update coordinates out: the write has no field
+  /// for its coordinates, so editing one here would drop them.
+  static bool _editableType(LogType? type) => type != null && type.id != 47;
+
   DateTime? _dateOf(CacheLog log) =>
       parseLogVisited(log.date, dayFirst: deviceDayFirst);
 
@@ -296,6 +308,13 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
                       color: theme.colorScheme.error,
                     ),
                   ),
+                if (type != null && !_editableType(type))
+                  Text(
+                    'This kind of log can be edited on the site only',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
                 Text(
                   plainLogText(log.text),
                   maxLines: 1,
@@ -305,7 +324,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
               ],
             ),
           ),
-          if (date != null && type != null)
+          if (date != null && _editableType(type))
             TextButton(
               key: ValueKey('edit-${log.code}'),
               onPressed: () => unawaited(_edit(log)),
