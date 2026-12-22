@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geocache/widgets/compact_dialog.dart';
 
 /// A small help affordance for a jargon-laden heading.
 ///
@@ -15,10 +16,9 @@ class CacheHelpButton extends StatelessWidget {
     return IconButton(
       icon: const Icon(Icons.help_outline),
       tooltip: 'About $title',
-      visualDensity: VisualDensity.compact,
       onPressed: () => showDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => CompactDialog(
           title: Text(title),
           content: Text(body),
           actions: [

@@ -212,7 +212,7 @@ class _PinPopupState extends State<PinPopup>
         Theme.of(context).textTheme.bodyMedium ?? const TextStyle();
     // One row carries the glyph, the type, the help button and the distance;
     // the name wraps inside what those leave, and the row is as tall as the
-    // compact help button (40 dp) even when the name is short.
+    // help button (48 dp) even when the name is short.
     final typeText = _textHeight(
       context,
       widget.cache.typeName,
@@ -220,7 +220,7 @@ class _PinPopupState extends State<PinPopup>
       width -
           32 -
           24 -
-          40 -
+          48 -
           8 -
           _textWidth(
             context,
@@ -229,8 +229,8 @@ class _PinPopupState extends State<PinPopup>
             width,
           ),
     );
-    // The help button is a compact IconButton, 40 dp tall.
-    final type = typeText < 40 ? 40.0 : typeText;
+    // The help button is an M3 IconButton, 48 dp tall.
+    final type = typeText < 48 ? 48.0 : typeText;
     return _headerHeight(context, width) + type + 8;
   }
 

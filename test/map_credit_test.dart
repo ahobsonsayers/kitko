@@ -1,8 +1,48 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/map/map_credit.dart';
 
 void main() {
+  testWidgets('the map data dialog is compact', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (context) =>
+                  MapCredit(onTap: () => showMapCredit(context)),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byType(MapCredit));
+    await tester.pumpAndSettle();
+
+    final card = tester.getRect(
+      find.byWidgetPredicate(
+        (widget) => widget is Material && widget.type == MaterialType.card,
+      ),
+    );
+    final title = tester.getRect(find.text('Map data'));
+    final body = tester.getRect(
+      find.text('© OpenStreetMap contributors, under the ODbL'),
+    );
+    final close = tester.getRect(find.text('Close'));
+    expect(card.width, lessThanOrEqualTo(320));
+    expect(title.height, lessThanOrEqualTo(24));
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text('Map tiles by OpenFreeMap'))
+          .text
+          .style
+          ?.fontSize,
+      12,
+    );
+    expect(close.top - body.bottom, lessThanOrEqualTo(32));
+  });
   testWidgets('a bare © credit with no pill behind it', (tester) async {
     final semantics = tester.ensureSemantics();
     var taps = 0;

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geocache/widgets/compact_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 final _openFreeMap = Uri.parse('https://openfreemap.org');
@@ -9,11 +10,11 @@ final _copyright = Uri.parse('https://www.openstreetmap.org/copyright');
 /// licences.
 Future<void> showMapCredit(BuildContext context) => showDialog<void>(
   context: context,
-  builder: (dialogContext) => AlertDialog(
+  builder: (dialogContext) => CompactDialog(
     title: const Text('Map data'),
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
+    contentTextStyle: Theme.of(dialogContext).textTheme.bodySmall,
+    content: Wrap(
+      spacing: 8,
       children: [
         _AttributionLine(label: 'Map tiles by OpenFreeMap', uri: _openFreeMap),
         _AttributionLine(label: '© OpenMapTiles', uri: _openMapTiles),
@@ -43,7 +44,11 @@ class _AttributionLine extends StatelessWidget {
     onTap: () => launchUrl(uri, mode: LaunchMode.externalApplication),
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
-      child: Align(alignment: Alignment.centerLeft, child: Text(label)),
+      child: Align(
+        widthFactor: 1,
+        alignment: Alignment.centerLeft,
+        child: Text(label),
+      ),
     ),
   );
 }
