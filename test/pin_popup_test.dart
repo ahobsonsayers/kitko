@@ -636,8 +636,8 @@ void main() {
     await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
     await expand(tester);
 
-    final chip = tester.getRect(find.byKey(const ValueKey('open-coordinates')));
-    final copy = tester.getRect(find.byKey(const ValueKey('copy-coordinates')));
+    final chip = tester.getRect(find.byKey(const ValueKey('open-code')));
+    final copy = tester.getRect(find.byKey(const ValueKey('copy-code')));
     final card = tester.getRect(find.byType(CustomScrollView));
 
     expect(copy.left - chip.right, lessThanOrEqualTo(8));
@@ -645,41 +645,42 @@ void main() {
   });
 
   testWidgets('a value pill opens its destination', (tester) async {
-    final urls = await pumpCardOpening(tester);
-    await expand(tester);
+    const cases = [
+      ('open-code', 'https://www.geocaching.com/geocache/GC9XKQ1'),
+      (
+        'open-coordinates',
+        'geo:51.45451,-2.58791?q=51.45451,-2.58791(Riverside%20Walk)',
+      ),
+    ];
+    for (final (key, url) in cases) {
+      final urls = await pumpCardOpening(tester);
+      await expand(tester);
 
-    await tapVisible(tester, find.byKey(const ValueKey('open-coordinates')));
+      await tapVisible(tester, find.byKey(ValueKey(key)));
 
-    expect(
-      urls.single.toString(),
-      'geo:51.45451,-2.58791?q=51.45451,-2.58791(Riverside%20Walk)',
-    );
+      expect(urls.single.toString(), url, reason: key);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
-  testWidgets('the header opens the cache on geocaching.com', (tester) async {
-    final urls = await pumpCardOpening(tester);
-    await expand(tester);
+  testWidgets('a copy button copies its own value', (tester) async {
+    const cases = [
+      ('code', 'GC9XKQ1', 'Code copied'),
+      ('coordinates', '51.45451, -2.58791', 'Coordinates copied'),
+    ];
+    for (final (id, value, message) in cases) {
+      final copied = captureClipboard(tester);
+      final urls = await pumpCardOpening(tester);
+      await expand(tester);
 
-    await tester.tap(find.byKey(const ValueKey('open-page')));
-    await tester.pump();
+      await tapVisible(tester, find.byKey(ValueKey('copy-$id')));
 
-    expect(
-      urls.single.toString(),
-      'https://www.geocaching.com/geocache/GC9XKQ1',
-    );
-  });
-
-  testWidgets('the coordinates copy button copies its value', (tester) async {
-    final copied = captureClipboard(tester);
-    final urls = await pumpCardOpening(tester);
-    await expand(tester);
-
-    await tapVisible(tester, find.byKey(const ValueKey('copy-coordinates')));
-
-    expect(copied.single, '51.45451, -2.58791');
-    expect(find.text('Coordinates copied'), findsOneWidget);
-    expect(actionIcon('coordinates', Icons.check), findsOneWidget);
-    expect(urls, isEmpty);
+      expect(copied.single, value, reason: id);
+      expect(find.text(message), findsOneWidget, reason: id);
+      expect(actionIcon(id, Icons.check), findsOneWidget, reason: id);
+      expect(urls, isEmpty, reason: id);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('the copy tick goes away again', (tester) async {
@@ -687,11 +688,11 @@ void main() {
     await pumpCardOpening(tester);
     await expand(tester);
 
-    await tapVisible(tester, find.byKey(const ValueKey('copy-coordinates')));
+    await tapVisible(tester, find.byKey(const ValueKey('copy-code')));
     await tester.pump(const Duration(milliseconds: 1300));
     await tester.pumpAndSettle();
 
-    expect(actionIcon('coordinates', Icons.copy), findsOneWidget);
+    expect(actionIcon('code', Icons.copy), findsOneWidget);
   });
 
   testWidgets('the row itself is not a tap target', (tester) async {
@@ -701,8 +702,8 @@ void main() {
     await tapVisible(
       tester,
       find.descendant(
-        of: find.byKey(const ValueKey('coordinates-row')),
-        matching: find.text('Coordinates'),
+        of: find.byKey(const ValueKey('code-row')),
+        matching: find.text('Code'),
       ),
     );
 
@@ -733,14 +734,17 @@ void main() {
     expect(find.text('No map app found'), findsOneWidget);
   });
 
-  testWidgets('the cache code row is not shown', (tester) async {
+  testWidgets('the two rows stay in step as one block', (tester) async {
     await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
     await expand(tester);
 
-    expect(find.byKey(const ValueKey('code-row')), findsNothing);
-    expect(find.byKey(const ValueKey('open-code')), findsNothing);
-    expect(find.byKey(const ValueKey('copy-code')), findsNothing);
-    expect(find.byKey(const ValueKey('coordinates-row')), findsOneWidget);
+    final code = tester.getSize(find.byKey(const ValueKey('code-row')));
+    final coordinates = tester.getSize(
+      find.byKey(const ValueKey('coordinates-row')),
+    );
+
+    expect(code.height, coordinates.height);
+    expect(code.height, lessThanOrEqualTo(80));
   });
 
   testWidgets('the rows name where they go', (tester) async {
@@ -748,7 +752,7 @@ void main() {
     await expand(tester);
 
     expect(find.byTooltip('Open on geocaching.com'), findsOneWidget);
-    expect(find.byTooltip('Copy code'), findsNothing);
+    expect(find.byTooltip('Copy code'), findsOneWidget);
     expect(find.byTooltip('Open in a map app'), findsWidgets);
     expect(find.byTooltip('Copy coordinates'), findsOneWidget);
     expect(find.byTooltip('Copy waypoint coordinates'), findsOneWidget);
@@ -764,6 +768,7 @@ void main() {
     await expand(tester);
 
     expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('code-row')), findsOneWidget);
     expect(find.byKey(const ValueKey('coordinates-row')), findsOneWidget);
 
     await scrollTo(tester, find.byKey(const ValueKey('open-waypoint-0')));
@@ -2077,8 +2082,7 @@ void main() {
     expect(find.text('Retry'), findsNothing);
     expect(find.byKey(const ValueKey('log-cache')), findsOneWidget);
     expect(find.text('Coordinates'), findsNothing);
-    expect(find.text('GC9XKQ2'), findsNothing);
-    expect(find.byKey(const ValueKey('open-page')), findsOneWidget);
+    expect(find.text('GC9XKQ2'), findsOneWidget);
   });
 
   testWidgets('tapping a description picture opens the viewer', (tester) async {

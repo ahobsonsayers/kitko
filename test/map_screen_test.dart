@@ -902,7 +902,7 @@ void main() {
     expect(find.byKey(const ValueKey('pin-selected-GC9XKQ1')), findsNothing);
   });
 
-  testWidgets('expanding the card shows coordinates but not the cache code', (
+  testWidgets('expanding the card shows the code and coordinates', (
     tester,
   ) async {
     await pumpScreen(
@@ -922,9 +922,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(Cache.types[2]!.description), findsOneWidget);
 
-    expect(find.text('Code'), findsNothing);
-    expect(find.text('GC9XKQ1'), findsNothing);
-    expect(find.byTooltip('Open on geocaching.com'), findsOneWidget);
+    expect(find.text('Code'), findsOneWidget);
+    expect(find.text('GC9XKQ1'), findsOneWidget);
     expect(find.text('Coordinates'), findsOneWidget);
     expect(find.text('51.45451, -2.58791'), findsOneWidget);
     expect(find.byTooltip('Close'), findsOneWidget);
@@ -978,7 +977,7 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(find.text('Coordinates'), findsOneWidget);
+    expect(find.text('Code'), findsOneWidget);
     expect(find.text('Riverside Walk'), findsOneWidget);
   });
 
@@ -993,7 +992,7 @@ void main() {
     await tester.drag(find.text('Riverside Walk'), const Offset(0, -400));
     await tester.pumpAndSettle();
 
-    expect(find.text('Coordinates'), findsOneWidget);
+    expect(find.text('Code'), findsOneWidget);
   });
 
   testWidgets('dragging the card down past the peek closes it', (tester) async {

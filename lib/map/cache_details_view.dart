@@ -109,6 +109,19 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     await _loadPage(refresh: true);
   }
 
+  Future<void> _openPage() async {
+    bool opened;
+    try {
+      opened = await widget.openUrl(_pageUrl);
+    } on Exception {
+      opened = false;
+    }
+    if (opened || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Could not open geocaching.com')),
+    );
+  }
+
   Future<void> _openCoordinates() => _openInMap(
     context,
     coordinatesLink(widget.cache.lat, widget.cache.lon, widget.cache.name),
@@ -167,6 +180,19 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       children: [
         _markers(page),
         if (widget.loader is CacheLogger) _logRow(),
+        _DetailRow(
+          key: const ValueKey('code-row'),
+          label: 'Code',
+          child: _ValueActions(
+            id: 'code',
+            label: widget.cache.geocode,
+            openTooltip: 'Open on geocaching.com',
+            onOpen: () => unawaited(_openPage()),
+            copyText: widget.cache.geocode,
+            copyTooltip: 'Copy code',
+            copyMessage: 'Code copied',
+          ),
+        ),
         if (widget.cache.hasCoordinates)
           _DetailRow(
             key: const ValueKey('coordinates-row'),
