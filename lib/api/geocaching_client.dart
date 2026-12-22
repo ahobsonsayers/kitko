@@ -1000,6 +1000,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       response = await send(await _csrfToken(refresh: true));
     }
     _checkStatus(response);
+    if (_isSignInBody(response.body)) throw SessionExpiredException();
     final decoded = _decodeJsonOrNull(response.body);
     final guid = decoded is Map ? decoded['guid'] : null;
     final url = decoded is Map ? decoded['url'] : null;
@@ -1036,6 +1037,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       response = await send(await _csrfToken(refresh: true));
     }
     _checkStatus(response);
+    if (_isSignInBody(response.body)) throw SessionExpiredException();
     final decoded = _decodeJsonOrNull(response.body);
     final url = decoded is Map ? decoded['url'] : null;
     if (url is! String || url.isEmpty) {

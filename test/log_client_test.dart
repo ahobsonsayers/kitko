@@ -623,6 +623,57 @@ void main() {
     );
   });
 
+  test(
+    'a sign-in page instead of an upload answer is a dead session',
+    () async {
+      final client = clientWith((request) async {
+        if (request.url.path == '/api/auth/csrf') {
+          return Response('{"csrfToken":"csrf-1"}', 200);
+        }
+        if (request.url.path == '/api/live/v1/logs/GL123/images') {
+          return Response(
+            '<html><form action="/account/signin"></form></html>',
+            200,
+          );
+        }
+        return Response('', 404);
+      });
+
+      await expectLater(
+        client.uploadLogPhoto('GL123', Uint8List.fromList([1])),
+        throwsA(isA<SessionExpiredException>()),
+      );
+    },
+  );
+
+  test(
+    'a sign-in page instead of a replace answer is a dead session',
+    () async {
+      final client = clientWith((request) async {
+        if (request.url.path == '/api/auth/csrf') {
+          return Response('{"csrfToken":"csrf-1"}', 200);
+        }
+        if (request.url.path == '/api/live/v1/images/GL123/g1/replace') {
+          return Response(
+            '<html><form action="/account/signin"></form></html>',
+            200,
+          );
+        }
+        return Response('', 404);
+      });
+
+      await expectLater(
+        client.describeLogPhoto(
+          'GL123',
+          'g1',
+          name: 'Red Bug',
+          description: '',
+        ),
+        throwsA(isA<SessionExpiredException>()),
+      );
+    },
+  );
+
   test('requestErrorMessage returns the site message', () {
     expect(
       requestErrorMessage(const LogPostException('You already logged this.')),
