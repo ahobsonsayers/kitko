@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/map/cache_filter.dart';
 import 'package:geocache/map/cache_filter_sheet.dart';
+import 'package:geocache/widgets/compact_dialog.dart';
 
 void main() {
   void usePhone(WidgetTester tester) {
@@ -125,35 +126,55 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('the cache type dialog fits all types in a 2-column grid', (
+  testWidgets('the cache type dialog fits all types at chip height', (
     tester,
   ) async {
     usePhone(tester);
     await openFilter(tester, onResult: (_) {});
+    final chipHeight = tester
+        .getSize(find.byKey(const ValueKey('filter-found-yes')))
+        .height;
     await openTypeDialog(tester);
 
-    final grid = tester.widget<GridView>(
-      find.byKey(const ValueKey('filter-type-grid')),
-    );
+    final gridFinder = find.byKey(const ValueKey('filter-type-grid'));
+    final grid = tester.widget<GridView>(gridFinder);
     final delegate =
         grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
     expect(delegate.crossAxisCount, 2);
+    expect(delegate.mainAxisSpacing, 4);
+    expect(delegate.crossAxisSpacing, 6);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('filter-type-2'))).height,
+      chipHeight,
+    );
     expect(find.text('Traditional Cache'), findsOneWidget);
     expect(find.text('Traditional Cache (1)'), findsNothing);
     expect(find.text('Unknown (Mystery)'), findsOneWidget);
     expect(find.text('Event Cache'), findsOneWidget);
     expect(find.byKey(const ValueKey('filter-type-7005')), findsOneWidget);
     final scroll = tester.state<ScrollableState>(
-      find.descendant(
-        of: find.byKey(const ValueKey('filter-type-grid')),
-        matching: find.byType(Scrollable),
-      ),
+      find.descendant(of: gridFinder, matching: find.byType(Scrollable)),
     );
     expect(scroll.position.maxScrollExtent, 0);
     expect(
       find.byKey(const ValueKey('filter-select-all-types')),
       findsOneWidget,
     );
+
+    final card = tester.getRect(
+      find.byWidgetPredicate(
+        (widget) => widget is Material && widget.type == MaterialType.card,
+      ),
+    );
+    final title = tester.getRect(
+      find.descendant(
+        of: find.byType(CompactDialog),
+        matching: find.text('Cache Type'),
+      ),
+    );
+    expect(title.height, lessThanOrEqualTo(24));
+    expect(card.width, lessThanOrEqualTo(316));
+    expect(tester.getRect(gridFinder).width, 280);
   });
 
   testWidgets('type selection returns the remaining ids', (tester) async {

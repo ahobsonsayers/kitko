@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:geocache/api/cache.dart';
 import 'package:geocache/map/cache_filter.dart';
 import 'package:geocache/map/cache_pin.dart';
+import 'package:geocache/widgets/compact_dialog.dart';
 
 /// Opens the map's basic filter sheet.
 ///
@@ -67,15 +68,17 @@ class _CacheFilterSheetState extends State<_CacheFilterSheet> {
   Future<void> _openTypeDialog() async {
     final allIds = Cache.types.keys.toSet();
     final selected = _typeIds == null ? {...allIds} : {..._typeIds!};
-    final tileHeight = 40 * MediaQuery.textScalerOf(context).scale(1);
+    final tileHeight = 48 * MediaQuery.textScalerOf(context).scale(1);
     final result = await showDialog<Set<int>>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, setDialogState) => CompactDialog(
           insetPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
+            horizontal: 24,
             vertical: 24,
           ),
+          horizontalPadding: 16,
+          maxWidth: 420,
           title: const Text('Cache Type'),
           content: SizedBox(
             width: double.maxFinite,
