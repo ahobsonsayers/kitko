@@ -152,7 +152,7 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 
 ### Neutral
 
-- **Map Surface**: every floating pill, the card sheet, the map controls — the scheme's surface, faintly green. Over the raster it reads as warm paper, which is why the map layer has no tinted variant.
+- **Map Surface**: every floating pill, the card sheet, the map controls — the scheme's surface, faintly green. Over the map it reads as warm paper, which is why the map layer has no tinted variant.
 - **Surface Highest**: the archived marker background and quiet fills inside the card.
 - **Ink**: body text and the glyph on map controls.
 - **Quiet Ink**: secondary facts — distance lines, log dates, section headers, premium notices.
@@ -205,7 +205,7 @@ Screens outside the map follow Material: 16 dp page gutters (8 dp on the search 
 
 ## Elevation & Depth
 
-A hybrid, split by surface layer. Inside the app, depth is tonal Material 3: surfaces separated by `surfaceContainer` steps, no custom shadows. Over the map, elevation is real and limited to three values: the card sheet at 8, the small pills and round controls at 3, and the pin's own `drawShadow` at 3 blur — drawn once for the silhouette, not per-layer. The pin's white 2 dp outline, the cluster's white 2 dp ring and the status face's black12 hairline do the separating work that a shadow would otherwise do, because a shadow on a raster map looks like dirt.
+A hybrid, split by surface layer. Inside the app, depth is tonal Material 3: surfaces separated by `surfaceContainer` steps, no custom shadows. Over the map, elevation is real and limited to three values: the card sheet at 8, the small pills and round controls at 3, and the pin's own `drawShadow` at 3 blur — drawn once for the silhouette, not per-layer. The pin's white 2 dp outline, the cluster's white 2 dp ring and the status face's black12 hairline do the separating work that a shadow would otherwise do, because a shadow on a map looks like dirt.
 
 ### Shadow Vocabulary
 
