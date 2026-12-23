@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:geocache/api/log_models.dart';
+import 'package:kitko/api/log_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A log the user typed but has not posted yet.

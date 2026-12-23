@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/api/log_models.dart';
-import 'package:geocache/log/my_logs_screen.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/log_models.dart';
+import 'package:kitko/log/my_logs_screen.dart';
 
 import 'support/fake_cache_logger.dart';
 

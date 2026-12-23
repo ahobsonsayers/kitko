@@ -1,4 +1,4 @@
-name: geocache
+name: kitko
 description: "Android client for geocaching.com: sign in on the website, then see nearby geocaches on a map."
 publish_to: 'none'
 

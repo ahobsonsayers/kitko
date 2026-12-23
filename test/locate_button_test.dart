@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/locate_button.dart';
+import 'package:kitko/map/locate_button.dart';
 
 void main() {
   Future<void> pumpButton(

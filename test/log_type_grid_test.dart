@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/log/log_type.dart';
-import 'package:geocache/log/log_type_grid.dart';
+import 'package:kitko/log/log_type.dart';
+import 'package:kitko/log/log_type_grid.dart';
 
 double _luminance(Color color) {
   double channel(double value) => value <= 0.03928

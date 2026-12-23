@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/map/cache_image_viewer.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/map/cache_image_viewer.dart';
 
 const _photos = [
   CacheImage(url: 'https://example.test/1.jpg', caption: 'One'),

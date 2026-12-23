@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/account/paged_cache_list.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/map/map_reference.dart';
+import 'package:kitko/account/paged_cache_list.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/map/map_reference.dart';
 
 void main() {
   Cache cache(int n) => Cache(

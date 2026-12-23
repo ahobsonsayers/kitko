@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/map_view_store.dart';
+import 'package:kitko/map/map_view_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {

@@ -1,4 +1,4 @@
-import 'package:geocache/api/cache.dart';
+import 'package:kitko/api/cache.dart';
 
 /// Whether the filter keeps found caches, unfound caches or both.
 enum CacheFoundFilter { all, yes, no }

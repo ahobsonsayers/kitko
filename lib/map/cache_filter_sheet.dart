@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/map/cache_filter.dart';
-import 'package:geocache/map/cache_pin.dart';
-import 'package:geocache/widgets/compact_dialog.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/map/cache_filter.dart';
+import 'package:kitko/map/cache_pin.dart';
+import 'package:kitko/widgets/compact_dialog.dart';
 
 /// Opens the map's basic filter sheet.
 ///

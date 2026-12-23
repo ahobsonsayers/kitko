@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/log/log_problem.dart';
+import 'package:kitko/log/log_problem.dart';
 
 void main() {
   test('every code is unique and the presets write a sentence', () {

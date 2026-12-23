@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/log_models.dart';
-import 'package:geocache/log/log_draft_store.dart';
+import 'package:kitko/api/log_models.dart';
+import 'package:kitko/log/log_draft_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {

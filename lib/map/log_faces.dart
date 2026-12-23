@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:geocache/api/cache_details.dart';
+import 'package:kitko/api/cache_details.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import 'cache_pin.dart';

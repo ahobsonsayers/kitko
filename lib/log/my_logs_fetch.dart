@@ -1,5 +1,5 @@
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/api/cache_logger.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/cache_logger.dart';
 
 /// My own logs on [details]'s cache, every page, newest first.
 ///

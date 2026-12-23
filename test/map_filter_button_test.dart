@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/map_filter_button.dart';
+import 'package:kitko/map/map_filter_button.dart';
 
 void main() {
   testWidgets('filter button is 48 dp with a 40 dp visual and reports taps', (

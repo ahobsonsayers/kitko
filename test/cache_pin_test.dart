@@ -5,8 +5,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_svg/flutter_svg.dart' hide Cache;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_tabler_icons/flutter_tabler_icons.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/map/cache_pin.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/map/cache_pin.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 void main() {

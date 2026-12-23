@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/auth/login_detector.dart';
-import 'package:geocache/auth/session_probe.dart';
-import 'package:geocache/auth/session_store.dart';
+import 'package:kitko/auth/login_detector.dart';
+import 'package:kitko/auth/session_probe.dart';
+import 'package:kitko/auth/session_store.dart';
 
 import 'support/in_memory_secure_storage.dart';
 

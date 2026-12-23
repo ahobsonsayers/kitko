@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/api/cache_details_loader.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/cache_details_loader.dart';
 
 /// A loader the card tests drive directly: counts every call, caches
 /// successes like the client does, and throws whatever the test sets.

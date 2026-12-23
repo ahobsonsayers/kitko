@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/api/cache_logger.dart';
-import 'package:geocache/api/log_models.dart';
-import 'package:geocache/api/user_profile.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/cache_logger.dart';
+import 'package:kitko/api/log_models.dart';
+import 'package:kitko/api/user_profile.dart';
 
 /// A logger the form tests drive directly: counts every call, returns what the
 /// test sets, and throws what the test sets.

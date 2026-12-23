@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/map/cache_pin.dart';
-import 'package:geocache/map/log_faces.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/map/cache_pin.dart';
+import 'package:kitko/map/log_faces.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 List<CacheLog> _logs(List<String> types) => [

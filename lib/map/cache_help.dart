@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:geocache/widgets/compact_dialog.dart';
+import 'package:kitko/widgets/compact_dialog.dart';
 
 /// A small help affordance for a jargon-laden heading.
 ///

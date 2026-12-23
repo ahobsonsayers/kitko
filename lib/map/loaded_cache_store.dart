@@ -1,5 +1,5 @@
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/api/geocaching_client.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/api/geocaching_client.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 

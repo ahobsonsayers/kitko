@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/map/cache_filter.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/map/cache_filter.dart';
 
 void main() {
   Cache cache({

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_device_compass/flutter_device_compass.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/device_heading.dart';
+import 'package:kitko/map/device_heading.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

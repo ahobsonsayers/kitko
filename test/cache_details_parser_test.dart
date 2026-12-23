@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/api/cache_page_parser.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/cache_page_parser.dart';
 
 const _pageUrl = 'https://www.geocaching.com/geocache/GC9XKQ1';
 

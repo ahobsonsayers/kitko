@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/format/distance.dart';
+import 'package:kitko/format/distance.dart';
 
 void main() {
   test('shows metres below a kilometre', () {

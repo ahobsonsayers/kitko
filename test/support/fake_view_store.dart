@@ -1,4 +1,4 @@
-import 'package:geocache/map/map_view_store.dart';
+import 'package:kitko/map/map_view_store.dart';
 
 /// A store that keeps the view in memory, for host tests.
 class FakeViewStore implements MapViewStore {

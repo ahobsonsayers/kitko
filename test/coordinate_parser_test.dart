@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/coordinate_parser.dart';
+import 'package:kitko/api/coordinate_parser.dart';
 
 void main() {
   const epsilon = 1e-6;

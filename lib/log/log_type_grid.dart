@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:geocache/log/log_type.dart';
-import 'package:geocache/map/cache_pin.dart';
+import 'package:kitko/log/log_type.dart';
+import 'package:kitko/map/cache_pin.dart';
 
 /// The site's log types as a touch-first grid: two columns, one at large text.
 class LogTypeGrid extends StatelessWidget {

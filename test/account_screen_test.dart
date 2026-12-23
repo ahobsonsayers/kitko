@@ -3,12 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/account/account_screen.dart';
-import 'package:geocache/account/settings_screen.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/auth/session_store.dart';
-import 'package:geocache/map/map_reference.dart';
+import 'package:kitko/account/account_screen.dart';
+import 'package:kitko/account/settings_screen.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/auth/session_store.dart';
+import 'package:kitko/map/map_reference.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 

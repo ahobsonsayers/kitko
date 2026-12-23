@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:geocache/auth/session_store.dart';
+import 'package:kitko/auth/session_store.dart';
 
 /// Test fake for [SecureStorageGateway] with an in-memory map.
 class InMemorySecureStorage implements SecureStorageGateway {

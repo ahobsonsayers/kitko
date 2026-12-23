@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/auth/session_store.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/auth/session_store.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 

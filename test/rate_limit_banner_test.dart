@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/rate_limit_banner.dart';
+import 'package:kitko/map/rate_limit_banner.dart';
 
 void main() {
   Future<void> pumpBanner(WidgetTester tester, VoidCallback onTap) async {

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/log/log_editor.dart';
+import 'package:kitko/log/log_editor.dart';
 
 void main() {
   test('the delta becomes the site html', () {

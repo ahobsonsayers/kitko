@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/map_mode_switch.dart';
+import 'package:kitko/map/map_mode_switch.dart';
 
 void main() {
   Future<void> pumpSwitch(

@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/user_dot.dart';
+import 'package:kitko/map/user_dot.dart';
 
 void main() {
   Future<Color?> dotColour(WidgetTester tester, {required bool locked}) async {

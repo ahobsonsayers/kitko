@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/account/licences_screen.dart';
+import 'package:kitko/account/licences_screen.dart';
 
 void main() {
   testWidgets('the page names OpenStreetMap and the licence', (tester) async {

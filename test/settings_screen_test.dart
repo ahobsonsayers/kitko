@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/account/licences_screen.dart';
-import 'package:geocache/account/settings_screen.dart';
+import 'package:kitko/account/licences_screen.dart';
+import 'package:kitko/account/settings_screen.dart';
 
 void main() {
   var loggedOut = false;

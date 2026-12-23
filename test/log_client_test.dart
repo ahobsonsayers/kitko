@@ -4,11 +4,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/api/error_message.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/api/log_models.dart';
-import 'package:geocache/auth/session_store.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/error_message.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/api/log_models.dart';
+import 'package:kitko/auth/session_store.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 

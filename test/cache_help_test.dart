@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/cache_help.dart';
+import 'package:kitko/map/cache_help.dart';
 
 void main() {
   const body =

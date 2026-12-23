@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/map/loaded_cache_store.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/map/loaded_cache_store.dart';
 import 'package:latlong2/latlong.dart';
 
 void main() {

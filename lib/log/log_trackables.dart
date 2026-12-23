@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:geocache/api/log_models.dart';
+import 'package:kitko/api/log_models.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 /// The trackables the user carries, each with the action it takes with this

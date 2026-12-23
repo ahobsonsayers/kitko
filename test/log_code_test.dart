@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/log_code.dart';
+import 'package:kitko/api/log_code.dart';
 
 void main() {
   test('log ids become the site codes cgeo lists', () {

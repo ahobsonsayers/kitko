@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:geocache/widgets/compact_dialog.dart';
+import 'package:kitko/widgets/compact_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 final _openFreeMap = Uri.parse('https://openfreemap.org');

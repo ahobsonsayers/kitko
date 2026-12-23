@@ -1,19 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/api/cache_details.dart';
-import 'package:geocache/api/cache_logger.dart';
-import 'package:geocache/api/error_message.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/api/log_models.dart';
-import 'package:geocache/format/date.dart';
-import 'package:geocache/log/log_cache_screen.dart';
-import 'package:geocache/log/log_date.dart';
-import 'package:geocache/log/log_edit_target.dart';
-import 'package:geocache/log/log_editor.dart';
-import 'package:geocache/log/my_logs_fetch.dart';
-import 'package:geocache/log/log_type.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/cache_logger.dart';
+import 'package:kitko/api/error_message.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/api/log_models.dart';
+import 'package:kitko/format/date.dart';
+import 'package:kitko/log/log_cache_screen.dart';
+import 'package:kitko/log/log_date.dart';
+import 'package:kitko/log/log_edit_target.dart';
+import 'package:kitko/log/log_editor.dart';
+import 'package:kitko/log/my_logs_fetch.dart';
+import 'package:kitko/log/log_type.dart';
 
 /// My own logs on one cache: see them, edit one, or delete one.
 class MyLogsScreen extends StatefulWidget {

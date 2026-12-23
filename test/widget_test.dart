@@ -3,16 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/account/settings_screen.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/auth/session_store.dart';
-import 'package:geocache/auth/welcome_screen.dart';
-import 'package:geocache/main.dart';
-import 'package:geocache/main.dart' as app;
-import 'package:geocache/map/cache_pin.dart';
-import 'package:geocache/map/map_screen.dart';
-import 'package:geocache/theme/scroll_feel.dart';
-import 'package:geocache/theme/theme_store.dart';
+import 'package:kitko/account/settings_screen.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/auth/session_store.dart';
+import 'package:kitko/auth/welcome_screen.dart';
+import 'package:kitko/main.dart';
+import 'package:kitko/main.dart' as app;
+import 'package:kitko/map/cache_pin.dart';
+import 'package:kitko/map/map_screen.dart';
+import 'package:kitko/theme/scroll_feel.dart';
+import 'package:kitko/theme/theme_store.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
@@ -43,7 +43,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
         positionStream: () =>
@@ -83,7 +83,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
         positionStream: () =>
@@ -127,7 +127,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
         positionStream: () =>
@@ -150,7 +150,7 @@ void main() {
     final gateway = FailingSecureStorage();
 
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: gateway,
         clientBuilder: (session) => GeocachingClient(
           session,
@@ -174,7 +174,7 @@ void main() {
     final gateway = NeverCompletingSecureStorage();
 
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: gateway,
         clientBuilder: (session) => GeocachingClient(
           session,
@@ -213,7 +213,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
         // A fix that never arrives must not move the map off the stored view.
@@ -234,7 +234,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      GeocacheApp(sessionGateway: InMemorySecureStorage()),
+      KitkoApp(sessionGateway: InMemorySecureStorage()),
     );
     await tester.pump();
 
@@ -251,7 +251,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      GeocacheApp(sessionGateway: InMemorySecureStorage()),
+      KitkoApp(sessionGateway: InMemorySecureStorage()),
     );
     await tester.pump();
 
@@ -263,7 +263,7 @@ void main() {
 
   testWidgets('a stored dark theme boots dark', (tester) async {
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: InMemorySecureStorage(),
         initialThemeMode: ThemeMode.dark,
       ),
@@ -278,7 +278,7 @@ void main() {
 
   testWidgets('with nothing stored the app follows the system', (tester) async {
     await tester.pumpWidget(
-      GeocacheApp(sessionGateway: InMemorySecureStorage()),
+      KitkoApp(sessionGateway: InMemorySecureStorage()),
     );
     await tester.pump();
 
@@ -325,7 +325,7 @@ void main() {
     final fake = FakeThemeStore(ThemeMode.system);
 
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
         positionStream: () =>
@@ -384,7 +384,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: gateway,
         clientBuilder: (_) => client,
         positionStream: () =>
@@ -411,7 +411,7 @@ void main() {
 
   testWidgets('a theme change is not animated', (tester) async {
     await tester.pumpWidget(
-      GeocacheApp(sessionGateway: InMemorySecureStorage()),
+      KitkoApp(sessionGateway: InMemorySecureStorage()),
     );
     await tester.pump();
 
@@ -429,7 +429,7 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpWidget(
-      GeocacheApp(
+      KitkoApp(
         sessionGateway: InMemorySecureStorage(),
         initialThemeMode: ThemeMode.system,
       ),

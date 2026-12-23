@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/search/place_search.dart';
+import 'package:kitko/search/place_search.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 

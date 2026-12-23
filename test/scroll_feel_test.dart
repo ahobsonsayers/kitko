@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/theme/scroll_feel.dart';
+import 'package:kitko/theme/scroll_feel.dart';
 
 void main() {
   /// The distance a simulation covers before it reports done.

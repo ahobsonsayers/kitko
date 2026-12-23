@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/map/cache_filter.dart';
-import 'package:geocache/map/cache_filter_sheet.dart';
-import 'package:geocache/widgets/compact_dialog.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/map/cache_filter.dart';
+import 'package:kitko/map/cache_filter_sheet.dart';
+import 'package:kitko/widgets/compact_dialog.dart';
 
 void main() {
   void usePhone(WidgetTester tester) {

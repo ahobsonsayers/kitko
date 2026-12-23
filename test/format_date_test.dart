@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/format/date.dart';
+import 'package:kitko/format/date.dart';
 
 void main() {
   test('a date is zero padded in the order it is asked for', () {

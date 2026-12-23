@@ -1,6 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:geocache/api/cache_details.dart';
+import 'package:kitko/api/cache_details.dart';
 
 /// Opens the full-screen picture viewer at [index].
 Future<void> showCacheImages(

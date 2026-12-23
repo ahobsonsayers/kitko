@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/format/coordinates.dart';
+import 'package:kitko/format/coordinates.dart';
 
 void main() {
   test('formats a decimal pair at five places by default', () {

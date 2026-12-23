@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/auth/login_screen.dart';
-import 'package:geocache/auth/session_store.dart';
-import 'package:geocache/auth/welcome_screen.dart';
-import 'package:geocache/home_shell.dart';
-import 'package:geocache/map/map_screen.dart';
-import 'package:geocache/map/map_view_store.dart';
-import 'package:geocache/theme/scroll_feel.dart';
-import 'package:geocache/theme/theme_store.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/auth/login_screen.dart';
+import 'package:kitko/auth/session_store.dart';
+import 'package:kitko/auth/welcome_screen.dart';
+import 'package:kitko/home_shell.dart';
+import 'package:kitko/map/map_screen.dart';
+import 'package:kitko/map/map_view_store.dart';
+import 'package:kitko/theme/scroll_feel.dart';
+import 'package:kitko/theme/theme_store.dart';
 import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   const store = SharedPreferencesThemeStore();
   runApp(
-    GeocacheApp(
+    KitkoApp(
       viewStore: SharedPreferencesMapViewStore(),
       themeStore: store,
       initialThemeMode: await store.read(),
@@ -28,9 +28,9 @@ typedef ClientBuilder = GeocachingClient Function(SessionStore session);
 
 /// App shell: boots to the login screen or the map depending on a stored
 /// session, and re-routes back to login when a session expires mid-use.
-class GeocacheApp extends StatefulWidget {
+class KitkoApp extends StatefulWidget {
   /// Test seams; production uses the platform defaults.
-  const GeocacheApp({
+  const KitkoApp({
     super.key,
     this.sessionGateway,
     this.clientBuilder,
@@ -54,10 +54,10 @@ class GeocacheApp extends StatefulWidget {
   final ThemeMode initialThemeMode;
 
   @override
-  State<GeocacheApp> createState() => _GeocacheAppState();
+  State<KitkoApp> createState() => _KitkoAppState();
 }
 
-class _GeocacheAppState extends State<GeocacheApp> {
+class _KitkoAppState extends State<KitkoApp> {
   /// The app's own green: the Traditional-cache pin, seeded into Material so
   /// primary actions and selection follow the map instead of a framework
   /// default.

@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/geocaching_client.dart';
-import 'package:geocache/auth/session_store.dart';
-import 'package:geocache/home_shell.dart';
-import 'package:geocache/map/pin_popup.dart';
-import 'package:geocache/search/place_search.dart';
+import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/auth/session_store.dart';
+import 'package:kitko/home_shell.dart';
+import 'package:kitko/map/pin_popup.dart';
+import 'package:kitko/search/place_search.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 

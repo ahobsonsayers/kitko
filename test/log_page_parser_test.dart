@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/log_page_parser.dart';
+import 'package:kitko/api/log_page_parser.dart';
 
 void main() {
   final page = File('test/fixtures/log_page.html').readAsStringSync();

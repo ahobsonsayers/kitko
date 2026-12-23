@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/api/trackable.dart';
+import 'package:kitko/api/trackable.dart';
 
 void main() {
   test('a TB code is recognised, trimmed and case-insensitive', () {

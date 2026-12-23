@@ -4,7 +4,7 @@ import 'dart:ui' show SemanticsAction;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geocache/map/map_compass.dart';
+import 'package:kitko/map/map_compass.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'support/tile_provider.dart';

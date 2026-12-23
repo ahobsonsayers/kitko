@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:geocache/api/cache.dart';
-import 'package:geocache/widgets/cache_summary_tile.dart';
+import 'package:kitko/api/cache.dart';
+import 'package:kitko/widgets/cache_summary_tile.dart';
 import 'package:geolocator/geolocator.dart';
 
 /// The loaded caches with their distance from [origin], nearest first.

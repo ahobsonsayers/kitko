@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'package:geocache/auth/session_probe.dart';
-import 'package:geocache/auth/session_store.dart';
+import 'package:kitko/auth/session_probe.dart';
+import 'package:kitko/auth/session_store.dart';
 
 /// Watches the login page's cookie jar and captures the first live session.
 ///
