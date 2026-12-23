@@ -153,6 +153,7 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         bottomNavigationBar: NavigationBar(
+          height: 64,
           selectedIndex: _tab,
           onDestinationSelected: _selectTab,
           destinations: const [

@@ -121,6 +121,30 @@ var serverParameters = {
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
   });
 
+  testWidgets('bottom navigation bar is 64 dp tall', (tester) async {
+    await pump(tester);
+
+    expect(tester.getRect(find.byType(NavigationBar)).height, 64);
+  });
+
+  testWidgets('navigation labels fit inside the bar at 1.3x text scale', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pump(tester);
+
+    final barFinder = find.byType(NavigationBar);
+    final bar = tester.getRect(barFinder);
+    for (final label in ['Search', 'Map', 'Account']) {
+      final rect = tester.getRect(
+        find.descendant(of: barFinder, matching: find.text(label)),
+      );
+      expect(rect.top, greaterThanOrEqualTo(bar.top));
+      expect(rect.bottom, lessThanOrEqualTo(bar.bottom));
+    }
+  });
+
   testWidgets('a place result opens the map there', (tester) async {
     await pump(tester);
 
