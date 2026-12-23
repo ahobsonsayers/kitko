@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.ahobsonsayers.geocache"
+    namespace = "com.arranhs.kitko"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.ahobsonsayers.geocache"
+        applicationId = "com.arranhs.kitko"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
