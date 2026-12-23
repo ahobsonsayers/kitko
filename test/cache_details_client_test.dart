@@ -84,14 +84,14 @@ void main() {
       );
     });
 
-    for (var n = 0; n < 51; n++) {
+    for (var n = 0; n < 21; n++) {
       await client.lookupCode('GC$n');
     }
     await client.loadCacheDetails('GC0');
-    await client.loadCacheDetails('GC50');
+    await client.loadCacheDetails('GC20');
 
     expect(counts['GC0'], 2, reason: 'the oldest page was evicted');
-    expect(counts['GC50'], 1, reason: 'the newest page is still there');
+    expect(counts['GC20'], 1, reason: 'the newest page is still there');
   });
 
   test('resetSession drops the cached card and its logs', () async {
@@ -247,7 +247,60 @@ void main() {
     );
   });
 
-  test('the card caches keep the newest fifty entries', () async {
+  test('reopening a card reuses its page, first logs and gallery', () async {
+    final requests = <Request>[];
+    final client = await clientWith(healthy, requests: requests);
+    final details = await client.loadCacheDetails('GC9XKQ1');
+    final logs = await client.loadLogs(details);
+    final photos = await client.loadGallery(details);
+    final before = requests.length;
+
+    expect(await client.loadCacheDetails('GC9XKQ1'), same(details));
+    expect(await client.loadLogs(details), same(logs));
+    expect(await client.loadGallery(details), same(photos));
+    expect(requests.length, before);
+  });
+
+  test('the 21st opened card drops the oldest whole card and a re-open moves it to newest', () async {
+    final requests = <Request>[];
+    final client = await clientWith((request) async {
+      if (request.url.path.startsWith('/geocache/')) {
+        return Response(page, 200);
+      }
+      if (request.url.path == '/seek/geocache.logbook') {
+        return Response(logbook, 200);
+      }
+      if (request.url.path == '/seek/gallery.aspx') {
+        return Response(gallery, 200);
+      }
+      return Response('not found', 404);
+    }, requests: requests);
+    Future<void> open(String code) async {
+      final details = await client.loadCacheDetails(code);
+      await client.loadLogs(details);
+      await client.loadGallery(details);
+    }
+
+    for (var i = 0; i < 20; i++) {
+      await open('GC$i');
+    }
+    var before = requests.length;
+    await open('GC0');
+    expect(requests.length, before, reason: 'a hit moves the card to newest');
+
+    await open('GC20');
+    before = requests.length;
+    await open('GC0');
+    expect(requests.length, before, reason: 'the re-opened card survived');
+    await open('GC1');
+    expect(
+      requests.length,
+      before + 3,
+      reason: 'the oldest card refetches page, first logs and gallery',
+    );
+  });
+
+  test('the card caches keep the newest twenty entries', () async {
     final logbooks = <String>[];
     final galleries = <String>[];
     final client = await clientWith((request) async {
@@ -265,17 +318,17 @@ void main() {
       return Response('not found', 404);
     });
 
-    for (var i = 0; i < 51; i++) {
+    for (var i = 0; i < 21; i++) {
       final details = await client.loadCacheDetails('GC$i');
       await client.loadLogs(details);
       await client.loadGallery(details);
     }
-    // The first page has fallen out of every cache, so both fetches run again.
+    // The 21st card pushed the oldest card out, so its fetches run again.
     final first = await client.loadCacheDetails('GC0');
     await client.loadLogs(first);
     await client.loadGallery(first);
 
-    expect(logbooks, hasLength(52), reason: 'the oldest logbook is evicted');
-    expect(galleries, hasLength(52), reason: 'the oldest gallery is evicted');
+    expect(logbooks, hasLength(22), reason: 'the oldest logbook is evicted');
+    expect(galleries, hasLength(22), reason: 'the oldest gallery is evicted');
   });
 }

@@ -118,6 +118,12 @@ class CacheLookupException implements Exception {
 ///
 /// Auth chain: session cookies → short-lived bearer token from
 /// `/account/oauth/token` → `Authorization` header on the search call.
+class _CardCache {
+  CacheDetails? details;
+  List<CacheLog>? logs;
+  List<CacheImage>? gallery;
+}
+
 class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   GeocachingClient(
     this._session, {
@@ -178,9 +184,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   void resetSession() {
     _token = null;
     _cachedProfile = null;
-    _detailsCache.clear();
-    _logsCache.clear();
-    _galleryCache.clear();
+    _cards.clear();
     _dnfPager = null;
     _dnfHeaders = null;
     _dnfEntries.clear();
@@ -195,23 +199,40 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   /// The cache card's fetches, kept for the app run; only successes are stored
   /// so a Retry starts a fresh request.
-  final _detailsCache = <String, CacheDetails>{};
-  final _logsCache = <String, List<CacheLog>>{};
-  final _galleryCache = <String, List<CacheImage>>{};
+  final _cards = <String, _CardCache>{};
 
-  /// A code list can resolve hundreds of pages; the details kept for the card
-  /// stay bounded to the recent ones.
-  static const _detailsCacheCap = 50;
+  /// A code list can resolve hundreds of pages; the opened cards kept for the
+  /// card stay bounded to the recent ones.
+  static const _cardCacheCap = 20;
 
-  /// Keeps a card page, newest last, so the cap drops the oldest.
-  void _rememberDetails(CacheDetails details) =>
-      _remember(_detailsCache, details.geocode.toUpperCase(), details);
+  void _touchCard(String key) {
+    final card = _cards.remove(key);
+    if (card != null) _cards[key] = card;
+  }
 
-  /// The same cap for the pages, their logbooks and their galleries.
-  void _remember<T>(Map<String, T> cache, String key, T value) {
-    cache.remove(key);
-    if (cache.length >= _detailsCacheCap) cache.remove(cache.keys.first);
-    cache[key] = value;
+  void _rememberCard(String key, void Function(_CardCache card) update) {
+    final card = _cards.remove(key) ?? _CardCache();
+    update(card);
+    _cards[key] = card;
+    while (_cards.length > _cardCacheCap) {
+      _cards.remove(_cards.keys.first);
+    }
+  }
+
+  /// Keeps a card page, newest last, so the cap drops the oldest whole card.
+  void _rememberDetails(CacheDetails details) {
+    _rememberCard(
+      details.geocode.toUpperCase(),
+      (card) => card.details = details,
+    );
+  }
+
+  void _rememberLogs(String geocode, List<CacheLog> logs) {
+    _rememberCard(geocode.toUpperCase(), (card) => card.logs = logs);
+  }
+
+  void _rememberGallery(String geocode, List<CacheImage> photos) {
+    _rememberCard(geocode.toUpperCase(), (card) => card.gallery = photos);
   }
 
   /// The DNF list is built lazily from My Logs and cached per refresh.
@@ -1192,8 +1213,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }) async {
     final code = geocode.trim().toUpperCase();
     if (!refresh) {
-      final cached = _detailsCache[code];
-      if (cached != null) return cached;
+      final cached = _cards[code]?.details;
+      if (cached != null) {
+        _touchCard(code);
+        return cached;
+      }
     }
     final response = await _client
         .get(
@@ -1227,9 +1251,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     bool refresh = false,
     int logPage = 1,
   }) async {
+    final code = page.geocode.toUpperCase();
     if (logPage == 1 && !refresh) {
-      final cached = _logsCache[page.geocode];
-      if (cached != null) return cached;
+      final cached = _cards[code]?.logs;
+      if (cached != null) {
+        _touchCard(code);
+        return cached;
+      }
     }
     final token = page.userToken;
     if (token == null || token.isEmpty) {
@@ -1253,7 +1281,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final logs = parseCacheLogs(
       utf8.decode(response.bodyBytes, allowMalformed: true),
     );
-    if (logPage == 1) _remember(_logsCache, page.geocode, logs);
+    if (logPage == 1) _rememberLogs(code, logs);
     return logs;
   }
 
@@ -1263,9 +1291,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     CacheDetails page, {
     bool refresh = false,
   }) async {
+    final code = page.geocode.toUpperCase();
     if (!refresh) {
-      final cached = _galleryCache[page.geocode];
-      if (cached != null) return cached;
+      final cached = _cards[code]?.gallery;
+      if (cached != null) {
+        _touchCard(code);
+        return cached;
+      }
     }
     final guid = page.galleryGuid;
     if (guid == null || guid.isEmpty) return const [];
@@ -1281,7 +1313,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final photos = parseGallery(
       utf8.decode(response.bodyBytes, allowMalformed: true),
     );
-    _remember(_galleryCache, page.geocode, photos);
+    _rememberGallery(code, photos);
     return photos;
   }
 
