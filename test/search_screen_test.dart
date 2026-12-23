@@ -148,10 +148,8 @@ void main() {
     expect(field.decoration?.helperText, isNull);
     expect(find.text('Place, GC or TB code'), findsOneWidget);
     expect(find.text('Search geocaching.com'), findsOneWidget);
-    expect(
-      find.text('A place, a cache code (GC…) or a trackable code (TB…).'),
-      findsOneWidget,
-    );
+    expect(find.text('A place, a cache code (GC…)'), findsOneWidget);
+    expect(find.text('or a trackable code (TB…).'), findsOneWidget);
     expect(find.text('Results open on the map.'), findsOneWidget);
     expect(
       find.text('Place, GC code (cache) or TB code (trackable)'),

@@ -337,10 +337,8 @@ class _SearchScreenState extends State<SearchScreen> {
       return const _EmptySearch(
         icon: PhosphorIconsFill.magnifyingGlass,
         title: 'Search geocaching.com',
-        lines: [
-          'A place, a cache code (GC…) or a trackable code (TB…).',
-          'Results open on the map.',
-        ],
+        lines: ['A place, a cache code (GC…)', 'or a trackable code (TB…).'],
+        footnote: 'Results open on the map.',
       );
     }
 
@@ -449,15 +447,20 @@ class _EmptySearch extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.lines,
+    this.footnote,
   });
 
   final IconData icon;
   final String title;
   final List<String> lines;
+  final String? footnote;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final lineStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 40),
@@ -473,13 +476,11 @@ class _EmptySearch extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             for (final line in lines)
-              Text(
-                line,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
+              Text(line, textAlign: TextAlign.center, style: lineStyle),
+            if (footnote case final note?) ...[
+              const SizedBox(height: 8),
+              Text(note, textAlign: TextAlign.center, style: lineStyle),
+            ],
           ],
         ),
       ),
