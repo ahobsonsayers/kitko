@@ -151,34 +151,64 @@ class PremiumMark extends StatelessWidget {
   );
 }
 
-/// The app's mark: the pin silhouette, drawn large from the same shape.
+/// The app mark: a solid pin with [child] in its round head, outlined in the
+/// theme primary.
 class PinMark extends StatelessWidget {
-  const PinMark({super.key});
+  const PinMark({
+    super.key,
+    required this.child,
+    required this.color,
+    required this.height,
+  });
 
-  static const height = 112.0;
+  final Widget child;
+  final Color color;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
+    final width = height * CachePin._width / CachePin._height;
+    final head = height * CachePin._circleSize / CachePin._height;
+    final art = head * 0.86;
     return SizedBox(
-      width: height * CachePin._width / CachePin._height,
+      width: width,
       height: height,
-      child: FittedBox(
-        child: SizedBox(
-          width: CachePin._width,
-          height: CachePin._height,
-          child: CustomPaint(
-            painter: _PinPainter(
-              color: Theme.of(context).colorScheme.primary,
-              selected: false,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ClipPath(
+              clipper: _PinClipper(),
+              child: ColoredBox(color: color),
             ),
           ),
-        ),
+          Positioned(
+            top: (head - art) / 2,
+            left: (width - art) / 2,
+            width: art,
+            height: art,
+            child: child,
+          ),
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _PinOutlinePainter(
+                Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// The glyph a pin or the detail card draws for a cache type.
+class _PinClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) => _scaledPinPath(size);
+
+  @override
+  bool shouldReclip(_PinClipper oldClipper) => false;
+}
+
 class CacheGlyph extends StatelessWidget {
   const CacheGlyph({
     super.key,
@@ -404,3 +434,33 @@ class _PinPainter extends CustomPainter {
   bool shouldRepaint(_PinPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.selected != selected;
 }
+
+class _PinOutlinePainter extends CustomPainter {
+  const _PinOutlinePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawPath(
+      _scaledPinPath(size),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..color = color
+        ..strokeWidth = 3,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PinOutlinePainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+Path _scaledPinPath(Size size) => _pinShape.transform(
+  Matrix4.diagonal3Values(
+    size.width / CachePin._width,
+    size.height / CachePin._height,
+    1,
+  ).storage,
+);

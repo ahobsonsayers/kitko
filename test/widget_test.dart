@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/account/settings_screen.dart';
@@ -9,7 +10,6 @@ import 'package:kitko/auth/session_store.dart';
 import 'package:kitko/auth/welcome_screen.dart';
 import 'package:kitko/main.dart';
 import 'package:kitko/main.dart' as app;
-import 'package:kitko/map/cache_pin.dart';
 import 'package:kitko/map/map_screen.dart';
 import 'package:kitko/theme/scroll_feel.dart';
 import 'package:kitko/theme/theme_store.dart';
@@ -245,15 +245,15 @@ void main() {
     );
   });
 
-  testWidgets('the welcome hero is the app pin and the joke stays', (
+  testWidgets('the welcome hero is the logo and the joke stays', (
     tester,
   ) async {
     await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
     await tester.pump();
 
-    expect(find.byType(PinMark), findsOneWidget);
+    expect(find.byType(SvgPicture), findsOneWidget);
     expect(find.byIcon(Icons.travel_explore), findsNothing);
-    expect(find.text('Gotta\u2019 Cache \u2019em All!'), findsOneWidget);
+    expect(find.text('Gotta Cache \u2019em All!'), findsOneWidget);
     expect(find.text('Kitko'), findsOneWidget);
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'Kitko');
   });
