@@ -258,6 +258,47 @@ void main() {
     expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'Kitko');
   });
 
+  testWidgets('the welcome screen animates in and ends visible', (
+    tester,
+  ) async {
+    await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
+    await tester.pump();
+
+    final fade = tester.widget<FadeTransition>(
+      find.byKey(const ValueKey('welcome-mark')),
+    );
+    expect(fade.opacity.value, 0);
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(fade.opacity.value, 1);
+  });
+
+  testWidgets('the welcome screen skips the entrance when animations are off', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
+    await tester.pump();
+
+    final fade = tester.widget<FadeTransition>(
+      find.byKey(const ValueKey('welcome-mark')),
+    );
+    expect(fade.opacity.value, 1);
+  });
+
+  testWidgets('the welcome screen fits a short landscape window', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 2.625;
+    tester.view.physicalSize = const Size(2400, 1080);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a stored dark theme boots dark', (tester) async {
     await tester.pumpWidget(
       KitkoApp(

@@ -269,6 +269,34 @@ void main() {
     expect(red.g, lessThan(0.5));
   });
 
+  testWidgets('the logo pin is red with a 3dp primary outline', (tester) async {
+    final key = GlobalKey();
+    const red = Color(0xFFD32F2F);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF388E3C)),
+        ),
+        home: Center(
+          child: RepaintBoundary(
+            key: key,
+            child: const PinMark(
+              height: 196,
+              color: red,
+              child: SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(await pixelAt(tester, key, 87, 72), red);
+    final rim = await pixelAt(tester, key, 14, 72);
+    expect(rim.g, greaterThan(rim.r));
+    expect(rim.a, greaterThan(0.5));
+    expect((await pixelAt(tester, key, 1, 72)).a, lessThan(0.05));
+  });
+
   testWidgets('only the selected pin draws the red ring', (tester) async {
     final plain = await pixelAt(tester, await pumpPin(tester), 1, 14);
     final selected = await pixelAt(

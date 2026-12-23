@@ -95,85 +95,98 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            children: [
-              const Spacer(flex: 3),
-              _rise(
-                _name,
-                Text(
-                  'Kitko',
-                  style: theme.textTheme.displayLarge?.copyWith(
-                    fontFamily: 'StardosStencil',
-                    color: scheme.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              FadeTransition(
-                opacity: _markFade,
-                child: ScaleTransition(
-                  scale: Tween(begin: 0.5, end: 1.0).animate(_markScale),
-                  child: PinMark(
-                    height: 196,
-                    color: const Color(0xFFD32F2F),
-                    child: SvgPicture.asset(
-                      'assets/branding/logo_mark.svg',
-                      fit: BoxFit.contain,
-                      semanticsLabel: 'Kitko logo',
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 28),
-              _rise(
-                _headline,
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Transform.rotate(
-                    angle: -0.06,
-                    child: Text(
-                      'Gotta Cache \u2019em All!',
-                      textAlign: TextAlign.center,
-                      style: headline.copyWith(
-                        fontStyle: FontStyle.italic,
-                        fontWeight: FontWeight.w800,
-                        color: scheme.primary,
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    children: [
+                      const Spacer(flex: 3),
+                      _rise(
+                        _name,
+                        Text(
+                          'Kitko',
+                          style: theme.textTheme.displayLarge?.copyWith(
+                            fontFamily: 'StardosStencil',
+                            color: scheme.primary,
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 24),
+                      FadeTransition(
+                        key: const ValueKey('welcome-mark'),
+                        opacity: _markFade,
+                        child: ScaleTransition(
+                          scale: Tween(
+                            begin: 0.5,
+                            end: 1.0,
+                          ).animate(_markScale),
+                          child: PinMark(
+                            height: 196,
+                            color: const Color(0xFFD32F2F),
+                            child: SvgPicture.asset(
+                              'assets/branding/logo_mark.svg',
+                              fit: BoxFit.contain,
+                              semanticsLabel: 'Kitko logo',
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      _rise(
+                        _headline,
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Transform.rotate(
+                            angle: -0.06,
+                            child: Text(
+                              'Gotta Cache \u2019em All!',
+                              textAlign: TextAlign.center,
+                              style: headline.copyWith(
+                                fontStyle: FontStyle.italic,
+                                fontWeight: FontWeight.w800,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const Spacer(flex: 3),
+                      _rise(
+                        _button,
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(52),
+                              iconSize: 22,
+                            ),
+                            icon: const Icon(Icons.map_outlined),
+                            label: const Text('Log in to Geocaching'),
+                            onPressed: () => _openLogin(context),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      FadeTransition(
+                        opacity: _footer,
+                        child: Text(
+                          'Not affiliated with or endorsed by Groundspeak, Inc.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                   ),
                 ),
               ),
-              const Spacer(flex: 3),
-              _rise(
-                _button,
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      iconSize: 22,
-                    ),
-                    icon: const Icon(Icons.map_outlined),
-                    label: const Text('Log in to Geocaching'),
-                    onPressed: () => _openLogin(context),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              FadeTransition(
-                opacity: _footer,
-                child: Text(
-                  'Not affiliated with or endorsed by Groundspeak, Inc.',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
+            ),
           ),
         ),
       ),
