@@ -49,4 +49,11 @@ flutter:
 
   assets:
     - assets/icons/
+    - assets/branding/
+    - assets/fonts/OFL.txt
+
+  fonts:
+    - family: StardosStencil
+      fonts:
+        - asset: assets/fonts/StardosStencil-Bold.ttf
 

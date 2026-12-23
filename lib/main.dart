@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart'
+    show LicenseRegistry, LicenseEntryWithLineBreaks;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:kitko/api/geocaching_client.dart';
@@ -14,6 +17,11 @@ import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Stardos Stencil',
+    ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
   const store = SharedPreferencesThemeStore();
   runApp(
     KitkoApp(
