@@ -233,9 +233,7 @@ void main() {
   testWidgets('the scheme is seeded from the map green, not Flutter violet', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      KitkoApp(sessionGateway: InMemorySecureStorage()),
-    );
+    await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
     await tester.pump();
 
     final theme = Theme.of(tester.element(find.byType(WelcomeScreen)))
@@ -250,15 +248,14 @@ void main() {
   testWidgets('the welcome hero is the app pin and the joke stays', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      KitkoApp(sessionGateway: InMemorySecureStorage()),
-    );
+    await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
     await tester.pump();
 
     expect(find.byType(PinMark), findsOneWidget);
     expect(find.byIcon(Icons.travel_explore), findsNothing);
     expect(find.text('Gotta\u2019 Cache \u2019em All!'), findsOneWidget);
-    expect(find.text('Geocache'), findsOneWidget);
+    expect(find.text('Kitko'), findsOneWidget);
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'Kitko');
   });
 
   testWidgets('a stored dark theme boots dark', (tester) async {
@@ -277,9 +274,7 @@ void main() {
   });
 
   testWidgets('with nothing stored the app follows the system', (tester) async {
-    await tester.pumpWidget(
-      KitkoApp(sessionGateway: InMemorySecureStorage()),
-    );
+    await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
     await tester.pump();
 
     expect(
@@ -410,9 +405,7 @@ void main() {
   });
 
   testWidgets('a theme change is not animated', (tester) async {
-    await tester.pumpWidget(
-      KitkoApp(sessionGateway: InMemorySecureStorage()),
-    );
+    await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
     await tester.pump();
 
     expect(

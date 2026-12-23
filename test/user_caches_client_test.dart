@@ -83,7 +83,7 @@ void main() {
             'skip': '0',
             'sort': 'foundDate',
             'asc': 'false',
-            'app': 'geocache',
+            'app': 'kitko',
           },
         ),
         (
@@ -96,7 +96,7 @@ void main() {
             'skip': '0',
             'sort': 'placeDate',
             'asc': 'false',
-            'app': 'geocache',
+            'app': 'kitko',
           },
         ),
       ];

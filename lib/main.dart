@@ -132,7 +132,7 @@ class _KitkoAppState extends State<KitkoApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'geocache',
+      title: 'Kitko',
       // One fling curve for the map, the card and every list.
       scrollBehavior: const AppScrollBehavior(),
       localizationsDelegates: const [

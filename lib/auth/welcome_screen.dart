@@ -46,7 +46,7 @@ class WelcomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Text('Geocache', style: Theme.of(context).textTheme.titleSmall),
+            Text('Kitko', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 32),
             FilledButton.icon(
               icon: const Icon(Icons.map_outlined),

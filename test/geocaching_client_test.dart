@@ -118,7 +118,7 @@ void main() {
         'skip': '0',
         'sort': 'distance',
         'asc': 'true',
-        'app': 'geocache',
+        'app': 'kitko',
       });
       expect(searchReq.headers['Authorization'], 'Bearer at-1');
 
@@ -149,7 +149,7 @@ void main() {
 
     expect(requests, hasLength(2));
     for (final request in requests) {
-      expect(request.headers['User-Agent'], 'TestUA/1.0 geocache/1.0.0');
+      expect(request.headers['User-Agent'], 'TestUA/1.0 kitko/1.0.0');
       expect(
         request.headers['Accept-Charset'],
         'utf-8,iso-8859-1;q=0.8,utf-16;q=0.8,*;q=0.7',
@@ -180,7 +180,7 @@ void main() {
       expect(
         request.headers['User-Agent'],
         'Mozilla/5.0 (Android 16; Mobile; rv:149.0) Gecko/149.0 '
-        'geocache/1.0.0',
+        'kitko/1.0.0',
       );
     }
   });
@@ -512,7 +512,7 @@ void main() {
       final req = requests[0];
       expect(req.url.path, '/account/oauth/token');
       expect(req.headers['Cookie'], 'gspkauth=tok123');
-      expect(req.headers['User-Agent'], 'TestUA/1.0 geocache/1.0.0');
+      expect(req.headers['User-Agent'], 'TestUA/1.0 kitko/1.0.0');
     },
   );
 

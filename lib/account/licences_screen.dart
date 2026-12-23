@@ -39,7 +39,7 @@ class LicencesScreen extends StatelessWidget {
             ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () =>
-                showLicensePage(context: context, applicationName: 'geocache'),
+                showLicensePage(context: context, applicationName: 'Kitko'),
           ),
         ],
       ),

@@ -38,5 +38,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(LicensePage), findsOneWidget);
+    expect(
+      tester.widget<LicensePage>(find.byType(LicensePage)).applicationName,
+      'Kitko',
+    );
   });
 }

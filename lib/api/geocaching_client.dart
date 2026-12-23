@@ -143,7 +143,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   /// The client name the site expects to repeat in the User-Agent token.
   /// Keep its version in step with pubspec.yaml.
-  static const _clientName = 'geocache/1.0.0';
+  static const _clientName = 'kitko/1.0.0';
 
   /// A request that never gets an answer must not leave the map spinning.
   static const _timeout = Duration(seconds: 20);
@@ -596,7 +596,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       'skip': '$skip',
       'sort': sort,
       'asc': '$asc',
-      'app': 'geocache',
+      'app': 'kitko',
     },
   );
 
@@ -919,10 +919,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   Future<http.Response> _deleteLog(String code, String csrf) {
     final body = {
-      '0': {
-        'referenceCode': code,
-        'reasonText': 'Log was deleted using geocache',
-      },
+      '0': {'referenceCode': code, 'reasonText': 'Log was deleted using kitko'},
     };
     return _postJson(
       Uri.parse('$_base/api/live/v1/trpc/web.logs.deleteGeocacheLog?batch=1'),

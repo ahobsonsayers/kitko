@@ -29,7 +29,7 @@ class PlaceSearchException implements Exception {
 
 /// Searches Photon, an OpenStreetMap geocoder built for search-as-you-type.
 class PlaceSearch {
-  PlaceSearch({http.Client? client, this.userAgent = 'geocache/1.0.0'})
+  PlaceSearch({http.Client? client, this.userAgent = 'kitko/1.0.0'})
     : _client = client ?? http.Client();
 
   final http.Client _client;
