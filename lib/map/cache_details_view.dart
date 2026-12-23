@@ -90,6 +90,10 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
   Uri get _pageUrl =>
       Uri.parse('https://www.geocaching.com/geocache/${widget.cache.geocode}');
 
+  static final Uri _membershipUrl = Uri.parse(
+    'https://www.geocaching.com/account/membership',
+  );
+
   Future<void> _openLogForm() async {
     final loader = widget.loader;
     if (loader is! CacheLogger) return;
@@ -109,10 +113,14 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     await _loadPage(refresh: true);
   }
 
-  Future<void> _openPage() async {
+  Future<void> _openPage() => _openExternal(_pageUrl);
+
+  Future<void> _openMembership() => _openExternal(_membershipUrl);
+
+  Future<void> _openExternal(Uri url) async {
     bool opened;
     try {
-      opened = await widget.openUrl(_pageUrl);
+      opened = await widget.openUrl(url);
     } on Exception {
       opened = false;
     }
@@ -217,7 +225,8 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
               message: _pageError!,
               onRetry: () => _loadPage(refresh: true),
             ),
-          if (_locked) const _LockedDetails(),
+          if (_locked)
+            _LockedDetails(onGetPremium: () => unawaited(_openMembership())),
           if (page != null) ..._sections(page),
         ],
         const SizedBox(height: 24),
@@ -1299,63 +1308,144 @@ class _Marker extends StatelessWidget {
   }
 }
 
-/// The card's details when the site refuses them: the shape of what is
-/// missing, faded, with a lock and its reason laid over it. It is not a
-/// loading state and cannot finish.
+/// The card's details when the site refuses them: a skeleton above and below
+/// the lock notice, with the reason and a link to buy membership.
 class _LockedDetails extends StatelessWidget {
-  const _LockedDetails();
+  const _LockedDetails({required this.onGetPremium});
+
+  final VoidCallback onGetPremium;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SizedBox(
+    return Column(
       key: const ValueKey('premium-notice'),
-      width: double.infinity,
-      child: Stack(
-        key: const ValueKey('locked-skeleton'),
-        alignment: Alignment.center,
-        children: [
-          const Opacity(opacity: 0.4, child: _DetailSkeleton()),
-          // A soft band across the middle of the skeleton, so the lock and its
-          // words never sit on a bar. It fades in and out, leaving the rest of
-          // the shape visible.
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      theme.colorScheme.surface.withValues(alpha: 0),
-                      theme.colorScheme.surface,
-                      theme.colorScheme.surface,
-                      theme.colorScheme.surface.withValues(alpha: 0),
-                    ],
-                    stops: const [0.36, 0.44, 0.56, 0.64],
-                  ),
-                ),
-              ),
-            ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 12),
+          child: _LockedSkeleton(
+            key: const ValueKey('locked-skeleton-top'),
+            widths: const [0.42, 0.86, 0.66],
+            firstHeight: 9,
+            barHeight: 11,
+            gap: 8,
+            fadeTop: false,
           ),
-          Column(
+        ),
+        Padding(
+          key: const ValueKey('locked-notice'),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                PhosphorIconsFill.lock,
-                size: 24,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Premium members only',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer,
+                  shape: BoxShape.circle,
                 ),
+                child: Icon(
+                  PhosphorIconsFill.lock,
+                  size: 24,
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Geocaching Premium\nMembers Only',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              _LinkChip(
+                key: const ValueKey('get-premium'),
+                label: 'Get Premium on geocaching.com',
+                tooltip: 'Open geocaching.com membership',
+                onPressed: onGetPremium,
               ),
             ],
           ),
-        ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _LockedSkeleton(
+            key: const ValueKey('locked-skeleton-bottom'),
+            widths: const [1, 0.78, 0.55],
+            firstHeight: 11,
+            barHeight: 11,
+            gap: 7,
+            fadeTop: true,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LockedSkeleton extends StatelessWidget {
+  const _LockedSkeleton({
+    super.key,
+    required this.widths,
+    required this.firstHeight,
+    required this.barHeight,
+    required this.gap,
+    required this.fadeTop,
+  });
+
+  final List<double> widths;
+  final double firstHeight;
+  final double barHeight;
+  final double gap;
+  final bool fadeTop;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = Theme.of(context).colorScheme.surfaceContainerHighest;
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Opacity(
+          opacity: 0.62,
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                fadeTop ? Colors.transparent : Colors.white,
+                Colors.white,
+                fadeTop ? Colors.white : Colors.transparent,
+              ],
+              stops: const [0, 0.45, 1],
+            ).createShader(bounds),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (i, width) in widths.indexed)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      bottom: i == widths.length - 1 ? 0 : gap,
+                    ),
+                    child: FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: width,
+                      child: Container(
+                        height: i == 0 ? firstHeight : barHeight,
+                        decoration: BoxDecoration(
+                          color: fill,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

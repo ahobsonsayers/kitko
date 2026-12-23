@@ -305,6 +305,22 @@ void main() {
     return urls;
   }
 
+  Future<void> pumpLockedCard(
+    WidgetTester tester, {
+    Future<bool> Function(Uri url)? openUrl,
+    TextScaler textScaler = TextScaler.noScaling,
+  }) async {
+    final loader = _CardLogger()..pageError = PremiumOnlyException();
+    await pumpCard(
+      tester,
+      cache: _premiumCache,
+      loader: loader,
+      openUrl: openUrl,
+      textScaler: textScaler,
+    );
+    await expand(tester);
+  }
+
   // The details rows exist only while the card is expanded. The sheet's own
   // extent says where it came to rest; content presence is not the test,
   // because the body's rows are built even when scrolled out of view.
@@ -2069,20 +2085,72 @@ void main() {
     expect(find.byIcon(PhosphorIconsFill.chatsCircle), findsOneWidget);
   });
 
-  testWidgets('a premium only cache shows a locked skeleton, not a Retry', (
+  testWidgets('a premium only cache shows locked skeletons, heading and link', (
     tester,
   ) async {
-    final loader = _CardLogger()..pageError = PremiumOnlyException();
-    await pumpCard(tester, cache: _premiumCache, loader: loader);
-    await expand(tester);
+    await pumpLockedCard(tester);
 
     expect(find.byKey(const ValueKey('premium-notice')), findsOneWidget);
-    expect(find.byKey(const ValueKey('locked-skeleton')), findsOneWidget);
-    expect(find.text('Premium members only'), findsOneWidget);
+    expect(find.byKey(const ValueKey('locked-skeleton-top')), findsOneWidget);
+    expect(find.byKey(const ValueKey('locked-notice')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('locked-skeleton-bottom')),
+      findsOneWidget,
+    );
+    expect(find.text('Geocaching Premium\nMembers Only'), findsOneWidget);
+    expect(find.text('Get Premium on geocaching.com'), findsOneWidget);
+    expect(find.text('Premium members only'), findsNothing);
+    expect(find.textContaining('not by this app'), findsNothing);
+    expect(find.textContaining('https://'), findsNothing);
     expect(find.text('Retry'), findsNothing);
     expect(find.byKey(const ValueKey('log-cache')), findsOneWidget);
     expect(find.text('Coordinates'), findsNothing);
     expect(find.text('GC9XKQ2'), findsOneWidget);
+
+    final top = tester.getRect(
+      find.byKey(const ValueKey('locked-skeleton-top')),
+    );
+    final notice = tester.getRect(find.byKey(const ValueKey('locked-notice')));
+    final bottom = tester.getRect(
+      find.byKey(const ValueKey('locked-skeleton-bottom')),
+    );
+    expect(top.bottom, lessThanOrEqualTo(notice.top));
+    expect(notice.bottom, lessThanOrEqualTo(bottom.top));
+  });
+
+  testWidgets('the Premium link opens geocaching.com membership', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await pumpLockedCard(
+      tester,
+      openUrl: (url) async {
+        opened.add(url);
+        return true;
+      },
+    );
+    await tapVisible(tester, find.byKey(const ValueKey('get-premium')));
+
+    expect(
+      opened.single.toString(),
+      'https://www.geocaching.com/account/membership',
+    );
+  });
+
+  testWidgets('a failed Premium link shows the geocaching.com SnackBar', (
+    tester,
+  ) async {
+    await pumpLockedCard(tester, openUrl: (_) async => false);
+    await tapVisible(tester, find.byKey(const ValueKey('get-premium')));
+
+    expect(find.text('Could not open geocaching.com'), findsOneWidget);
+  });
+
+  testWidgets('the Premium locked notice fits at 2x text', (tester) async {
+    await pumpLockedCard(tester, textScaler: TextScaler.linear(2));
+    await scrollTo(tester, find.byKey(const ValueKey('get-premium')));
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('tapping a description picture opens the viewer', (tester) async {
