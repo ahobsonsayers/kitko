@@ -30,7 +30,7 @@ import 'map_reference.dart';
 import 'map_view_store.dart';
 import 'pin_popup.dart';
 import 'rate_limit_banner.dart';
-import 'search_cache.dart';
+import 'loaded_cache_store.dart';
 import 'user_dot.dart';
 import 'vector_map_layer.dart';
 
@@ -79,6 +79,7 @@ class MapScreen extends StatefulWidget {
     this.mapReference,
     this.focus,
     this.headingStream,
+    this.cacheStore,
   });
 
   final GeocachingClient client;
@@ -105,6 +106,9 @@ class MapScreen extends StatefulWidget {
 
   /// The device compass stream, or null to use the real sensor.
   final HeadingStream? headingStream;
+
+  /// Loaded map areas shared across settles, or null for a fresh store.
+  final LoadedCacheStore? cacheStore;
 
   Stream<PositionFix> devicePositions() async* {
     var permission = await Geolocator.checkPermission();
@@ -239,6 +243,9 @@ class _MapScreenState extends State<MapScreen>
   /// A search is in flight: the pill spins and no second request is sent.
   bool _searching = false;
 
+  /// Any viewport request is in flight, including a quiet refresh.
+  bool _fetching = false;
+
   /// No pins have landed yet: the pill spins from the first frame.
   bool _awaitingFirstPins = true;
 
@@ -278,9 +285,8 @@ class _MapScreenState extends State<MapScreen>
   /// saving even before any fix has arrived.
   bool _cameraChosen = false;
 
-  /// Answers to recent viewport searches: a pan back over known ground costs
-  /// no request.
-  final SearchCache _cache = SearchCache();
+  /// Loaded viewport answers for the app run.
+  late final LoadedCacheStore _store;
 
   /// A search asks for this many visible viewports: panning inside the
   /// answer needs no new request.
@@ -351,6 +357,9 @@ class _MapScreenState extends State<MapScreen>
   @override
   void initState() {
     super.initState();
+    _store = widget.cacheStore ?? LoadedCacheStore();
+    _caches = _store.allCaches();
+    if (_caches.isNotEmpty) _awaitingFirstPins = false;
     _animated = AnimatedMapController(
       vsync: this,
       cancelPreviousAnimations: true,
@@ -612,15 +621,18 @@ class _MapScreenState extends State<MapScreen>
       _markerZoom = camera.zoom;
       setState(_rebuildMarkers);
     }
-    final cached = _cache.lookup(visible, DateTime.now());
-    if (cached != null) {
-      // Known ground: no request, and an older in-flight one stays harmless.
+    final now = DateTime.now();
+    final need = _store.fetchNeed(visible, now);
+    if (need == CacheFetchNeed.none) {
       _cancelSettleSearch();
-      if (!identical(cached, _caches)) _apply(cached);
+      _settleLoader();
+      if (_searchError != null) {
+        setState(() => _searchError = null);
+      }
       return;
     }
     if (_showList) return;
-    if (_searching) return;
+    if (_fetching) return;
     // Pins are clustered here, so a wider answer would spend a request on
     // pins the user cannot read yet. Wait for a zoom in.
     if (camera.zoom <= _clusterMaxZoom) {
@@ -633,21 +645,16 @@ class _MapScreenState extends State<MapScreen>
       _settleLoader();
       return;
     }
-    final origin = camera.center;
+    final showLoader = need == CacheFetchNeed.visible;
+    final hasCachedPins = _store.cachesIn(visible).isNotEmpty;
+    final origin = showLoader && hasCachedPins
+        ? (_store.missingPoint(visible, now) ?? camera.center)
+        : camera.center;
     _cancelSettleSearch();
     _settleSearch = Timer(_settleDelay, () {
       _settleSearch = null;
       if (!mounted) return;
-      unawaited(_search(visible, origin));
-    });
-  }
-
-  void _apply(List<Cache> caches) {
-    setState(() {
-      _caches = caches;
-      _rebuildMarkers();
-      _searchError = null;
-      _awaitingFirstPins = false;
+      unawaited(_search(visible, origin, showLoader: showLoader));
     });
   }
 
@@ -664,12 +671,19 @@ class _MapScreenState extends State<MapScreen>
   ///
   /// The query asks for a box larger than [view], so a pan inside that ground
   /// needs no new request.
-  Future<void> _search(SearchBox view, LatLng origin) async {
+  Future<void> _search(
+    SearchBox view,
+    LatLng origin, {
+    required bool showLoader,
+  }) async {
     _cancelSettleSearch();
     final box = view.expanded(_viewportScale);
     setState(() {
-      _searching = true;
-      _searchError = null;
+      _fetching = true;
+      if (showLoader) {
+        _searching = true;
+        _searchError = null;
+      }
     });
     try {
       final answer = await widget.client.searchViewport(
@@ -679,55 +693,102 @@ class _MapScreenState extends State<MapScreen>
       );
       if (!mounted) return;
       final caches = answer.caches;
+      final now = DateTime.now();
       // The site answers with the nearest caches first: a capped answer holds
       // only the pins near its origin, not the whole box.
       if (answer.capped) {
-        _cache.storeCapped(
+        _store.storeCapped(
           view: view,
           box: box,
           origin: origin,
           caches: caches,
-          now: DateTime.now(),
+          now: now,
         );
       } else {
-        _cache.store(box, caches, DateTime.now());
+        _store.storeComplete(box: box, caches: caches, now: now);
       }
+      final camera = _mapController.camera;
+      _store.trim(
+        keep: _visibleBox(camera) ?? view,
+        keepGeocode: _selected?.cache.geocode,
+      );
       setState(() {
+        _caches = _store.allCaches();
+        _rebuildMarkers();
+        _fetching = false;
         _searching = false;
         _awaitingFirstPins = false;
         _autoRetryUsed = false;
+        _searchError = null;
       });
       // Show the answer if it covers the view, and catch up if the user has
       // moved on while it was in flight.
       _onSettled();
     } on SessionExpiredException {
       if (!mounted) return;
-      _settleLoader();
+      setState(() {
+        _fetching = false;
+        _searching = false;
+        _awaitingFirstPins = false;
+      });
       widget.onSessionExpired();
     } on RateLimitedException catch (e) {
       if (!mounted) return;
-      _settleLoader();
-      _onRateLimited(e.retryAfter);
+      setState(() {
+        _fetching = false;
+        if (showLoader) {
+          _searching = false;
+          _awaitingFirstPins = false;
+        }
+      });
+      if (showLoader) {
+        _onRateLimited(e.retryAfter);
+      } else {
+        _coolDownQuietly(e.retryAfter);
+      }
     } on http.ClientException {
-      _searchFailed('No connection to geocaching.com — check your network');
+      _searchFailed(
+        'No connection to geocaching.com — check your network',
+        showLoader: showLoader,
+      );
     } on SearchFailedException catch (e) {
       _searchFailed(
         e.statusCode < 0
             ? 'The website sent a reply we could not read — try again'
             : 'The site answered with an error (HTTP ${e.statusCode}) — try again',
+        showLoader: showLoader,
       );
     } on TimeoutException {
-      _searchFailed('The request timed out after 20s — try again');
+      _searchFailed(
+        'The request timed out after 20s — try again',
+        showLoader: showLoader,
+      );
     } on Object {
-      _searchFailed('Something went wrong — try again');
+      _searchFailed('Something went wrong — try again', showLoader: showLoader);
     }
   }
 
-  void _searchFailed(String message) {
+  void _coolDownQuietly(Duration retryAfter) {
     if (!mounted) return;
     setState(() {
-      _searchError = message;
-      _errorDismissible = false;
+      _rateLimitedUntil = DateTime.now().add(retryAfter);
+    });
+    _rateLimitRetry?.cancel();
+    _rateLimitRetry = Timer(retryAfter, () {
+      if (!mounted) return;
+      setState(() => _rateLimitedUntil = null);
+      _onSettled();
+    });
+  }
+
+  void _searchFailed(String message, {bool showLoader = true}) {
+    if (!mounted) return;
+    setState(() {
+      if (showLoader) {
+        _searchError = message;
+        _errorDismissible = false;
+      }
+      _fetching = false;
       _searching = false;
       _awaitingFirstPins = false;
     });
@@ -1152,23 +1213,19 @@ class _MapScreenState extends State<MapScreen>
   void _rebuildMarkers() {
     final selected = _selected?.cache;
     final box = _markerBox;
+    final zoom = _markerZoom;
+    final caches = zoom != null && zoom <= _clusterMaxZoom
+        ? _store.allCaches()
+        : (box == null ? const <Cache>[] : _store.cachesIn(box));
     _clusterMarkers = [
-      for (final c in _filter.apply(_caches))
-        if (c.geocode != selected?.geocode &&
-            c.hasCoordinates &&
-            (box == null || _inBox(box, c)))
+      for (final c in _filter.apply(caches))
+        if (c.geocode != selected?.geocode && c.hasCoordinates)
           _markerFor(c, selected: false),
     ];
     _selectedMarker = selected == null || !selected.hasCoordinates
         ? null
         : _markerFor(selected, selected: true);
   }
-
-  bool _inBox(SearchBox box, Cache c) =>
-      c.lat <= box.maxLat &&
-      c.lat >= box.minLat &&
-      c.lon >= box.minLon &&
-      c.lon <= box.maxLon;
 
   _CacheMarker _markerFor(Cache c, {required bool selected}) {
     String? status;
@@ -1354,11 +1411,9 @@ class _MapScreenState extends State<MapScreen>
     if (selected == null) return;
     final updated = selected.cache.afterLog(typeId);
     if (identical(updated, selected.cache)) return;
+    _store.updateCache(updated);
     setState(() {
-      _caches = [
-        for (final cache in _caches)
-          cache.geocode == updated.geocode ? updated : cache,
-      ];
+      _caches = _store.allCaches();
       _selected = (cache: updated, meters: selected.meters);
       _rebuildMarkers();
     });
@@ -1368,11 +1423,9 @@ class _MapScreenState extends State<MapScreen>
     final selected = _selected;
     if (selected == null) return;
     final updated = selected.cache.withLogState(found: found, dnf: dnf);
+    _store.updateCache(updated);
     setState(() {
-      _caches = [
-        for (final cache in _caches)
-          cache.geocode == updated.geocode ? updated : cache,
-      ];
+      _caches = _store.allCaches();
       _selected = (cache: updated, meters: selected.meters);
       _rebuildMarkers();
     });
@@ -1412,10 +1465,11 @@ class _MapScreenState extends State<MapScreen>
           return;
         }
         if (index < 0) {
-          _caches = [..._caches, cache];
+          _store.remember(shown);
         } else if (rank(cache) > rank(_caches[index])) {
-          _caches = [..._caches]..[index] = cache;
+          _store.updateCache(cache);
         }
+        _caches = _store.allCaches();
         _followLocation = false;
         _flyTo(LatLng(shown.lat, shown.lon), _zoom);
         _openPopup(shown);

@@ -16,6 +16,7 @@ import 'package:geocache/map/map_cache_list.dart';
 import 'package:geocache/map/map_credit.dart';
 import 'package:geocache/map/map_filter_button.dart';
 import 'package:geocache/map/map_focus.dart';
+import 'package:geocache/map/loaded_cache_store.dart';
 import 'package:geocache/map/map_screen.dart';
 import 'package:geocache/map/map_view_store.dart';
 import 'package:geocache/map/pin_popup.dart';
@@ -97,6 +98,7 @@ void main() {
     MapViewStore? viewStore,
     MapFocusController? focus,
     Stream<double?> Function()? heading,
+    LoadedCacheStore? cacheStore,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -112,6 +114,7 @@ void main() {
           viewStore: viewStore,
           focus: focus,
           headingStream: heading,
+          cacheStore: cacheStore,
         ),
       ),
     );
@@ -135,6 +138,65 @@ void main() {
   Future<void> zoomTo(WidgetTester tester, double zoom) async {
     controllerOf(tester).move(const LatLng(51.45, -2.59), zoom);
     await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  const coverBox = SearchBox(
+    maxLat: 51.6,
+    minLon: -2.7,
+    minLat: 51.3,
+    maxLon: -2.5,
+  );
+
+  Cache mapCache(String code, {double lat = 51.45, double lon = -2.59}) =>
+      Cache(
+        geocode: code,
+        name: code,
+        typeId: 2,
+        typeName: 'Traditional Cache',
+        lat: lat,
+        lon: lon,
+      );
+
+  LoadedCacheStore cachedStore(
+    Iterable<Cache> caches, {
+    SearchBox box = coverBox,
+    bool stale = false,
+    int? maxCaches,
+  }) {
+    final store = LoadedCacheStore(maxCaches: maxCaches ?? 2000);
+    store.storeComplete(
+      box: box,
+      caches: caches.toList(),
+      now: stale
+          ? DateTime.now().subtract(const Duration(minutes: 11))
+          : DateTime.now(),
+    );
+    return store;
+  }
+
+  Map<String, Object> jsonPin(String code, double lat, double lon) => {
+    'code': code,
+    'name': code,
+    'geocacheType': 2,
+    'postedCoordinates': {'latitude': lat, 'longitude': lon},
+  };
+
+  Response searchResponse(List<Map<String, Object>> results) =>
+      Response(jsonEncode({'total': results.length, 'results': results}), 200);
+
+  Future<void> moveMap(
+    WidgetTester tester,
+    LatLng centre, {
+    double zoom = 14,
+  }) async {
+    controllerOf(tester).move(centre, zoom);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  Future<void> settleResponse(WidgetTester tester) async {
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
   }
 
@@ -2141,22 +2203,183 @@ void main() {
     // short of the edge of the 3x box the map asked for.
     const cappedBody = '''
 {"total":5000,"results":[{"code":"GCB","name":"B","geocacheType":2,
-"postedCoordinates":{"latitude":51.45,"longitude":-2.59}}]}
+"postedCoordinates":{"latitude":51.455,"longitude":-2.59}}]}
 ''';
     final requests = <Request>[];
+    final pending = Completer<Response>();
+    var hold = false;
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        return hold ? pending.future : Response(cappedBody, 200);
+      }, requests: requests),
+    );
     await pumpScreen(
       tester,
-      client: await clientWith(cappedBody, requests: requests),
+      client: client,
+      initialView: (lat: 51.45, lon: -2.59),
       onSessionExpired: () {},
     );
+    expect(find.byKey(const ValueKey('pin-GCB')), findsOneWidget);
+    hold = true;
     final before = searchRequests(requests).length;
 
     // Still inside the 3x box, past the view the answer was asked for.
-    controllerOf(tester).move(const LatLng(51.48, -2.59), 14);
+    controllerOf(tester).move(const LatLng(51.465, -2.59), 14);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 1));
 
     expect(searchRequests(requests).length, before + 1);
+    expect(find.byKey(const ValueKey('pin-GCB')), findsOneWidget);
+    expect(find.byKey(const ValueKey('loading-pill')), findsOneWidget);
+    pending.complete(Response(fixtureRaw, 200));
+    await settleResponse(tester);
+    await unmount(tester);
+  });
+
+  testWidgets('clusters show caches from every loaded area after zooming out', (
+    tester,
+  ) async {
+    var searches = 0;
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        searches++;
+        return searches == 1
+            ? Response(fixtureRaw, 200)
+            : searchResponse([jsonPin('GCB', 52, -1)]);
+      }, requests: requests),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    await moveMap(tester, const LatLng(52.0, -1.0));
+    expect(find.byKey(const ValueKey('pin-GCB')), findsOneWidget);
+
+    final before = searchRequests(requests).length;
+    await moveMap(tester, const LatLng(51.45, -2.59), zoom: 12);
+
+    final keys = clusterMarkersOf(tester).map((marker) => marker.child.key);
+    expect(keys, contains(const ValueKey('pin-GC9XKQ1')));
+    expect(keys, contains(const ValueKey('pin-GCB')));
+    expect(searchRequests(requests).length, before);
+    await unmount(tester);
+  });
+
+  testWidgets('List shows caches retained from an earlier area', (
+    tester,
+  ) async {
+    var searches = 0;
+    final client = await clientWithHttp(
+      mockSearchClient((_) {
+        searches++;
+        return searches == 1
+            ? Response(fixtureRaw, 200)
+            : searchResponse([jsonPin('GCB', 52, -1)]);
+      }),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    await moveMap(tester, const LatLng(52.0, -1.0));
+
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+
+    expect(listCodes(tester), containsAll(['GC9XKQ1', 'GCB']));
+    await unmount(tester);
+  });
+
+  testWidgets('a partial cached view shows its pins while the rest loads', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    final pending = Completer<Response>();
+    final client = await clientWithHttp(
+      mockSearchClient((_) => pending.future, requests: requests),
+    );
+    final store = cachedStore(
+      [mapCache('GCSIDE', lon: -2.60)],
+      box: const SearchBox(
+        maxLat: 51.6,
+        minLon: -2.7,
+        minLat: 51.3,
+        maxLon: -2.59,
+      ),
+    );
+
+    await pumpScreen(
+      tester,
+      client: client,
+      cacheStore: store,
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('pin-GCSIDE')), findsOneWidget);
+    expect(find.byKey(const ValueKey('loading-pill')), findsOneWidget);
+    final searches = searchRequests(requests);
+    expect(searches, hasLength(1));
+    final origin = searches.last.url.queryParameters['origin']!
+        .split(',')
+        .map(double.parse)
+        .toList();
+    expect(origin[1], greaterThan(-2.59));
+
+    pending.complete(searchResponse([jsonPin('GCNEW', 51.45, -2.58)]));
+    await settleResponse(tester);
+
+    expect(find.byKey(const ValueKey('pin-GCSIDE')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pin-GCNEW')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets(
+    'a fully covered stale view shows pins with no Loading while it refreshes',
+    (tester) async {
+      final requests = <Request>[];
+      final pending = Completer<Response>();
+      final client = await clientWithHttp(
+        mockSearchClient((_) => pending.future, requests: requests),
+      );
+      final store = cachedStore([mapCache('GCOLD')], stale: true);
+
+      await pumpScreen(
+        tester,
+        client: client,
+        cacheStore: store,
+        onSessionExpired: () {},
+      );
+
+      expect(find.byKey(const ValueKey('pin-GCOLD')), findsOneWidget);
+      expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+      expect(searchRequests(requests), isNotEmpty);
+
+      pending.complete(searchResponse([jsonPin('GCNEW', 51.45, -2.59)]));
+      await settleResponse(tester);
+
+      expect(find.byKey(const ValueKey('pin-GCOLD')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pin-GCNEW')), findsOneWidget);
+      await unmount(tester);
+    },
+  );
+
+  testWidgets('a failed quiet refresh leaves cached pins and no error card', (
+    tester,
+  ) async {
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient((_) => Response('', 500), requests: requests),
+    );
+    final store = cachedStore([mapCache('GCOLD')], stale: true);
+
+    await pumpScreen(
+      tester,
+      client: client,
+      cacheStore: store,
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('pin-GCOLD')), findsOneWidget);
+    expect(find.textContaining('try again'), findsNothing);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    expect(searchRequests(requests), isNotEmpty);
     await unmount(tester);
   });
 
@@ -2185,7 +2408,7 @@ void main() {
 
     expect(searchRequests(requests).length, before);
     expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
-    expect(clusterMarkersOf(tester), isEmpty);
+    expect(clusterMarkersOf(tester), hasLength(3));
 
     // Zooming in past the cluster threshold asks for the new view.
     await move(13);
@@ -2290,6 +2513,39 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pump(const Duration(milliseconds: 200));
     expect(searchRequests(requests).length, before + 1);
+    await unmount(tester);
+  });
+
+  testWidgets('a rate limit on the first load stops the loading pill', (
+    tester,
+  ) async {
+    final client = await clientWithHttp(
+      mockSearchClient(
+        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+      ),
+    );
+    await pumpScreen(tester, client: client, onSessionExpired: () {});
+
+    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    await unmount(tester);
+  });
+
+  testWidgets('a fresh empty answer stops the loading pill', (tester) async {
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient((_) => Response(fixtureRaw, 200), requests: requests),
+    );
+    final store = cachedStore(const []);
+    await pumpScreen(
+      tester,
+      client: client,
+      cacheStore: store,
+      onSessionExpired: () {},
+    );
+
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
+    expect(searchRequests(requests), isEmpty);
     await unmount(tester);
   });
 
@@ -2444,51 +2700,53 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('an answer for a view the user has left is not shown', (
-    tester,
-  ) async {
-    const otherBody = '''
+  testWidgets(
+    'a late answer is kept and the current view still loads its own pins',
+    (tester) async {
+      const otherBody = '''
 {"total":1,"results":[{"code":"GCB","name":"B","geocacheType":2,
 "postedCoordinates":{"latitude":55.0,"longitude":-3.0}}]}
 ''';
-    final slow = Completer<Response>();
-    final next = Completer<Response>();
-    final requests = <Request>[];
-    var searches = 0;
-    final client = await clientWithHttp(
-      mockSearchClient((_) {
-        searches++;
-        return switch (searches) {
-          1 => Response(fixtureRaw, 200),
-          2 => slow.future,
-          _ => next.future,
-        };
-      }, requests: requests),
-    );
-    await pumpScreen(tester, client: client, onSessionExpired: () {});
+      final slow = Completer<Response>();
+      final next = Completer<Response>();
+      final requests = <Request>[];
+      var searches = 0;
+      final client = await clientWithHttp(
+        mockSearchClient((_) {
+          searches++;
+          return switch (searches) {
+            1 => Response(fixtureRaw, 200),
+            2 => slow.future,
+            _ => next.future,
+          };
+        }, requests: requests),
+      );
+      await pumpScreen(tester, client: client, onSessionExpired: () {});
 
-    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    // While that request is open, the user pans far away.
-    controllerOf(tester).move(const LatLng(55.0, -3.0), 14);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+      controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      // While that request is open, the user pans far away.
+      controllerOf(tester).move(const LatLng(55.0, -3.0), 14);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
 
-    slow.complete(Response(otherBody, 200));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
+      slow.complete(Response(otherBody, 200));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
 
-    // The answer belonged to a view the user has left, even though its pin
-    // sits on the current view: it is not shown, and that view is fetched.
-    expect(searchRequests(requests), hasLength(3));
-    expect(clusterMarkersOf(tester), isEmpty);
+      // The late pin is kept, and the current view still asks for its missing
+      // ground.
+      expect(find.byKey(const ValueKey('pin-GCB')), findsOneWidget);
+      expect(searchRequests(requests), hasLength(3));
 
-    next.complete(Response(fixtureRaw, 200));
-    await tester.pump();
-    await tester.pump();
-    await unmount(tester);
-  });
+      next.complete(Response(fixtureRaw, 200));
+      await tester.pump();
+      await tester.pump();
+      await unmount(tester);
+    },
+  );
 
   testWidgets('a later rate limit shows the warning again', (tester) async {
     var searches = 0;
@@ -4287,6 +4545,155 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(MapCacheList), findsNothing);
     expect(find.byType(PinPopup), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('opening a cache from another tab loads the caches around it', (
+    tester,
+  ) async {
+    final nearBody = searchResponse([jsonPin('GCNEAR', 52.0005, -1.0005)]);
+    final requests = <Request>[];
+    final client = await clientWithHttp(
+      mockSearchClient((request) {
+        final origin = request.url.queryParameters['origin'] ?? '';
+        final lat = double.tryParse(origin.split(',').first);
+        final near = lat != null && (lat - 52.0).abs() < 0.1;
+        return near ? nearBody : Response(fixtureRaw, 200);
+      }, requests: requests),
+    );
+    final focus = MapFocusController();
+    addTearDown(focus.dispose);
+    final store = LoadedCacheStore();
+    await pumpScreen(
+      tester,
+      client: client,
+      cacheStore: store,
+      focus: focus,
+      onSessionExpired: () {},
+    );
+
+    focus.show(mapCache('GCJUMP', lat: 52.0, lon: -1.0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(PinPopup), findsOneWidget);
+    expect(
+      tester.widget<PinPopup>(find.byType(PinPopup)).cache.geocode,
+      'GCJUMP',
+    );
+    expect(
+      searchRequests(requests).any((request) {
+        final origin = request.url.queryParameters['origin'] ?? '';
+        final lat = double.tryParse(origin.split(',').first);
+        return lat != null && (lat - 52.0).abs() < 0.1;
+      }),
+      isTrue,
+    );
+    expect(store.allCaches().any((c) => c.geocode == 'GCJUMP'), isTrue);
+    expect(find.byKey(const ValueKey('pin-GCNEAR')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a logged cache updates its retained copy', (tester) async {
+    final store = LoadedCacheStore();
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      cacheStore: store,
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+
+    final popup = tester.widget<PinPopup>(find.byType(PinPopup));
+    popup.onLogged!(2);
+    await tester.pump();
+
+    expect(
+      store.allCaches().firstWhere((c) => c.geocode == 'GC9XKQ1').userFound,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pump();
+    final tile = tester.widget<CacheSummaryTile>(
+      find.byKey(const ValueKey('map-list-GC9XKQ1')),
+    );
+    expect(tile.cache.userFound, isTrue);
+    await unmount(tester);
+  });
+
+  testWidgets('the open cache is protected from eviction', (tester) async {
+    final store = cachedStore([mapCache('GCKEEP')], maxCaches: 5);
+    final client = await clientWithHttp(
+      mockSearchClient((request) {
+        final parts = (request.url.queryParameters['origin'] ?? '51.45,-2.59')
+            .split(',')
+            .map(double.parse)
+            .toList();
+        final lat = parts[0];
+        final lon = parts[1];
+        return searchResponse([
+          jsonPin('GCS${lat.floor()}1', lat + 0.0003, lon),
+          jsonPin('GCS${lat.floor()}2', lat + 0.0006, lon),
+        ]);
+      }),
+    );
+    await pumpScreen(
+      tester,
+      client: client,
+      cacheStore: store,
+      onSessionExpired: () {},
+    );
+    await tester.tap(find.byKey(const ValueKey('pin-GCKEEP')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    for (final lat in [52.0, 53.0, 54.0]) {
+      await moveMap(tester, LatLng(lat, -1.0));
+    }
+
+    expect(store.cacheCount, lessThanOrEqualTo(5));
+    expect(store.allCaches().any((c) => c.geocode == 'GCKEEP'), isTrue);
+    expect(
+      store.allCaches().any((c) => c.geocode.startsWith('GCS52')),
+      isFalse,
+    );
+    expect(store.allCaches().any((c) => c.geocode.startsWith('GCS54')), isTrue);
+    expect(find.byKey(const ValueKey('pin-GCS541')), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a new area survives eviction at the cache cap', (tester) async {
+    final store = LoadedCacheStore();
+    for (var i = 0; i < 4; i++) {
+      final box = SearchBox(
+        maxLat: 55.0 + i,
+        minLon: -4.0,
+        minLat: 54.0 + i,
+        maxLon: -3.0,
+      );
+      store.storeComplete(
+        box: box,
+        caches: [
+          for (var j = 0; j < 500; j++)
+            mapCache('GCO$i-$j', lat: box.minLat, lon: box.minLon),
+        ],
+        now: DateTime.now(),
+      );
+    }
+    final client = await clientWithHttp(
+      mockSearchClient((_) => searchResponse([jsonPin('GCNEW', 51.45, -2.59)])),
+    );
+    await pumpScreen(
+      tester,
+      client: client,
+      cacheStore: store,
+      onSessionExpired: () {},
+    );
+
+    expect(store.cacheCount, lessThanOrEqualTo(2000));
+    expect(find.byKey(const ValueKey('pin-GCNEW')), findsOneWidget);
+    expect(store.allCaches().any((c) => c.geocode == 'GCO0-0'), isFalse);
+    expect(store.allCaches().any((c) => c.geocode == 'GCO3-0'), isTrue);
     await unmount(tester);
   });
 
