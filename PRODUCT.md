@@ -47,7 +47,7 @@ Undecided: privacy policy and store listing content, developer identity for the 
 
 ## Brand Commitments
 
-- Name: geocache (package and repo name; no separate product brand yet).
+- Name: Kitko (app and package name).
 - Explicitly unofficial and not affiliated with or endorsed by Groundspeak, Inc. This must stay visible where it matters, not buried.
 - Map attribution stays on the map, with the full OpenFreeMap, OpenMapTiles and ODbL copyright links in About.
 - Voice: plain, factual, no hype. The app reports what the site reports.

@@ -1,5 +1,5 @@
 ---
-name: geocache
+name: kitko
 description: Unofficial Android map client for geocaching.com — a field instrument with plain Material 3 chrome.
 colors:
   primary-trail: "#3B6939"
@@ -104,7 +104,7 @@ components:
     padding: "16px"
 ---
 
-# Design System: geocache
+# Design System: Kitko
 
 ## Overview
 

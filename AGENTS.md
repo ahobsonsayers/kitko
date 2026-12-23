@@ -48,9 +48,6 @@ A review in this repo runs under the `review-code` skill. Its rules bind here:
 - **A re-review covers only the files that changed in that round**, never the whole tree.
 - **Absence claims need a check.** "X is never called / missing / dead" is not a finding until a grep or a test shows it.
 - **Nits are listed once**, in the final message. They never trigger a round.
-- **Decisions here are settled.** The rulings below and the ones in the plan ledger are not re-raised by a reviewer.
-
-The ledger for this milestone is `.superpowers/sdd/2026-11-02-geocache-map-mvp/progress.md`. It records what was already ruled on, including the `.gitignore` and the working-area rulings. Read it before reviewing.
 
 ## Task commands
 

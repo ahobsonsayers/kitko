@@ -1,4 +1,4 @@
-# geocache
+# Kitko
 
 An unofficial Android geocaching client: sign in to geocaching.com once, then see the caches around you as pins on a map.
 
