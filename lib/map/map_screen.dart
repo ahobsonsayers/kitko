@@ -1628,7 +1628,10 @@ class _MapScreenState extends State<MapScreen>
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      MapCredit(onTap: () => showMapCredit(context)),
+                      MapCredit(
+                        mapBrightness: mapStyleBrightness,
+                        onTap: () => showMapCredit(context),
+                      ),
                       // Sits inside the credit's touch box, so it absorbs its taps.
                       if ((_searching || _awaitingFirstPins) &&
                           _locationError == null &&

@@ -5,6 +5,7 @@ import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 
 const String openFreeMapStyleUrl =
     'https://tiles.openfreemap.org/styles/bright';
+const mapStyleBrightness = Brightness.light;
 
 typedef MapStyleLoader = Future<vt.Style> Function();
 

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:kitko/theme/app_theme.dart';
 import 'package:kitko/widgets/compact_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 final _openFreeMap = Uri.parse('https://openfreemap.org');
 final _openMapTiles = Uri.parse('https://www.openmaptiles.org/');
 final _copyright = Uri.parse('https://www.openstreetmap.org/copyright');
+final _lightMapInk = appColorScheme(Brightness.light).onSurface;
+final _darkMapInk = appColorScheme(Brightness.dark).onSurface;
 
 /// The attribution behind the © button: the providers, and ways to their
 /// licences.
@@ -55,14 +58,20 @@ class _AttributionLine extends StatelessWidget {
 
 /// The map's collapsed attribution credit: an info button in the corner,
 /// which the attribution guidelines accept while the licences are a tap away.
+/// The ink follows [mapBrightness], not the app theme.
 class MapCredit extends StatelessWidget {
-  const MapCredit({super.key, required this.onTap});
+  const MapCredit({
+    super.key,
+    required this.onTap,
+    required this.mapBrightness,
+  });
 
   final VoidCallback onTap;
+  final Brightness mapBrightness;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final ink = mapBrightness == Brightness.light ? _lightMapInk : _darkMapInk;
     return Semantics(
       button: true,
       label: 'Map data credits',
@@ -78,11 +87,7 @@ class MapCredit extends StatelessWidget {
             dimension: 48,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Icon(
-                Icons.copyright,
-                size: 20,
-                color: theme.colorScheme.onSurface,
-              ),
+              child: Icon(Icons.copyright, size: 20, color: ink),
             ),
           ),
         ),
