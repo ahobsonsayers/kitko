@@ -1,0 +1,22 @@
+name: Pull Request
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-lint.yaml@main
+
+  build:
+    name: Build
+    needs: [lint]
+    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@main
+    with:
+      app-name: kitko
+      build-mode: debug
