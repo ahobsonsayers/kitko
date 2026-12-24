@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:kitko/api/cache.dart';
 import 'package:kitko/map/cache_filter.dart';
 import 'package:kitko/map/cache_pin.dart';
+import 'package:kitko/theme/motion.dart';
 import 'package:kitko/widgets/compact_dialog.dart';
 
 /// Opens the map's basic filter sheet.
@@ -14,6 +15,7 @@ Future<CacheFilter?> showCacheFilterSheet(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
+  sheetAnimationStyle: AppMotion.sheetStyle(context),
   builder: (context) => _CacheFilterSheet(current: current),
 );
 
@@ -433,19 +435,20 @@ class _TypeTile extends StatelessWidget {
                     name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight: selected ? FontWeight.w600 : null,
-                    ),
+                    style: theme.textTheme.bodySmall,
                   ),
                 ),
-                if (selected) ...[
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.check,
-                    size: 14,
-                    color: scheme.onSecondaryContainer,
-                  ),
-                ],
+                const SizedBox(width: 4),
+                SizedBox(
+                  width: 14,
+                  child: selected
+                      ? Icon(
+                          Icons.check,
+                          size: 14,
+                          color: scheme.onSecondaryContainer,
+                        )
+                      : null,
+                ),
               ],
             ),
           ),

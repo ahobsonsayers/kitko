@@ -105,6 +105,46 @@ void main() {
     );
   });
 
+  testWidgets('selecting a type tile keeps the label weight unchanged', (
+    tester,
+  ) async {
+    usePhone(tester);
+    await openFilter(tester, onResult: (_) {});
+    await openTypeDialog(tester);
+
+    Text labelOf(String key) => tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(Text),
+      ),
+    );
+    final selected = labelOf('filter-type-2');
+    final unselected = labelOf('filter-type-6');
+    final before = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('filter-type-2')),
+        matching: find.byType(Text),
+      ),
+    );
+    expect(selected.style?.fontWeight, unselected.style?.fontWeight);
+
+    await tester.tap(find.byKey(const ValueKey('filter-type-2')));
+    await tester.pump();
+    expect(
+      labelOf('filter-type-2').style?.fontWeight,
+      labelOf('filter-type-6').style?.fontWeight,
+    );
+    expect(
+      tester.getRect(
+        find.descendant(
+          of: find.byKey(const ValueKey('filter-type-2')),
+          matching: find.byType(Text),
+        ),
+      ),
+      before,
+    );
+  });
+
   testWidgets('cache type tiles expose one accessible tap target', (
     tester,
   ) async {

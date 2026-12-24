@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/cache.dart';
 import '../api/cache_details_loader.dart';
 import '../format/distance.dart';
+import '../theme/motion.dart';
 import 'cache_details_view.dart';
 import 'cache_help.dart';
 import 'cache_pin.dart';
@@ -27,6 +28,7 @@ class PinPopup extends StatefulWidget {
     this.openUrl,
     this.onLogged,
     this.onLogState,
+    this.onExpandedChanged,
   });
 
   final Cache cache;
@@ -51,6 +53,9 @@ class PinPopup extends StatefulWidget {
   /// Called with my remaining found and DNF state after an edit or a delete.
   final void Function(bool found, bool dnf)? onLogState;
 
+  /// Called when the card crosses between peek and expanded height.
+  final ValueChanged<bool>? onExpandedChanged;
+
   @override
   State<PinPopup> createState() => _PinPopupState();
 }
@@ -74,16 +79,21 @@ class _PinPopupState extends State<PinPopup>
   /// on its parent that only dispose() removes.
   late final CurvedAnimation _entranceCurve = CurvedAnimation(
     parent: _entrance,
-    curve: Curves.easeOutCubic,
+    curve: AppMotion.ease,
   );
+  bool _started = false;
 
   /// Built only when expanded: at the peek the rows would be off-screen but
   /// still in the tree.
   double _peek = 0.2;
 
+  /// How far the card must move to leave the screen when closing.
+  double _closingDistance = 0.2;
+
   /// Whether the expanded body has ever been built. Keeping it in the list
   /// after a collapse lets its keep-alive carry the loaded detail.
   bool _detailsStarted = false;
+  bool _expanded = false;
 
   /// The extent at the last change: comparing it tells an upward drag from a
   /// downward one when the finger lifts.
@@ -99,8 +109,18 @@ class _PinPopupState extends State<PinPopup>
     super.initState();
     _entrance = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 200),
-    )..forward();
+      duration: AppMotion.emphasized,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduced = AppMotion.reduced(context);
+    if (reduced) _entrance.value = 1;
+    if (_started) return;
+    _started = true;
+    if (!reduced) _entrance.forward();
   }
 
   @override
@@ -131,6 +151,15 @@ class _PinPopupState extends State<PinPopup>
     final expanded =
         notification.extent >
         (notification.minExtent + notification.maxExtent) / 2;
+    if (expanded != _expanded) {
+      _expanded = expanded;
+      final onExpandedChanged = widget.onExpandedChanged;
+      if (onExpandedChanged != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) onExpandedChanged(expanded);
+        });
+      }
+    }
     // The first expansion is what makes the body build; the notification fires
     // mid-drag, so the rebuild is deferred rather than set during layout.
     if (expanded && !_detailsStarted) {
@@ -145,7 +174,18 @@ class _PinPopupState extends State<PinPopup>
 
   /// Closes the way it arrived: the card slides out, then the parent drops it.
   Future<void> _close() async {
-    await _entrance.reverse();
+    if (AppMotion.reduced(context)) {
+      widget.onClose();
+      return;
+    }
+    setState(() {
+      _closingDistance = _sheet.isAttached ? _sheet.size : _peek;
+    });
+    try {
+      await _entrance.reverse().orCancel;
+    } on TickerCanceled {
+      // Reduced motion turned on mid-close: the card still has to leave.
+    }
     if (mounted) widget.onClose();
   }
 
@@ -261,9 +301,13 @@ class _PinPopupState extends State<PinPopup>
             MediaQuery.viewPaddingOf(context).bottom;
         final peek = (peekPixels / constraints.maxHeight).clamp(0.08, 0.4);
         _peek = peek;
+        final distance = _entrance.status == AnimationStatus.reverse
+            ? _closingDistance
+            : peek;
         return SlideTransition(
+          key: const ValueKey('pin-card-slide'),
           position: Tween(
-            begin: Offset(0, peek),
+            begin: Offset(0, distance),
             end: Offset.zero,
           ).animate(_entranceCurve),
           child: Listener(
@@ -416,18 +460,39 @@ class _PinPopupState extends State<PinPopup>
                         ],
                       ),
                     ),
-                    if (_detailsStarted) ...[
-                      const Divider(height: 24),
-                      CacheDetailsView(
-                        key: ValueKey('details-${widget.cache.geocode}'),
-                        cache: widget.cache,
-                        loader: widget.loader,
-                        onSessionExpired: widget.onSessionExpired ?? () {},
-                        openUrl: widget.openUrl ?? _openExternal,
-                        onLogged: widget.onLogged,
-                        onLogState: widget.onLogState,
+                    if (_detailsStarted)
+                      TweenAnimationBuilder<double>(
+                        key: const ValueKey('pin-details-reveal'),
+                        tween: Tween(begin: 0, end: 1),
+                        duration: AppMotion.durationOf(
+                          context,
+                          AppMotion.emphasized,
+                        ),
+                        curve: AppMotion.ease,
+                        builder: (context, t, child) => Opacity(
+                          opacity: t.clamp(0.0, 1.0).toDouble(),
+                          child: Transform.translate(
+                            offset: Offset(0, 8 * (1 - t)),
+                            child: child,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Divider(height: 24),
+                            CacheDetailsView(
+                              key: ValueKey('details-${widget.cache.geocode}'),
+                              cache: widget.cache,
+                              loader: widget.loader,
+                              onSessionExpired:
+                                  widget.onSessionExpired ?? () {},
+                              openUrl: widget.openUrl ?? _openExternal,
+                              onLogged: widget.onLogged,
+                              onLogState: widget.onLogState,
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
                   ],
                 ),
               ),
@@ -469,15 +534,17 @@ class _DragHandle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 4),
       child: Center(
         child: Container(
+          key: const ValueKey('pin-drag-handle'),
           width: 32,
           height: 4,
-          decoration: const BoxDecoration(
-            color: Colors.black26,
-            borderRadius: BorderRadius.all(Radius.circular(2)),
+          decoration: BoxDecoration(
+            color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+            borderRadius: const BorderRadius.all(Radius.circular(2)),
           ),
         ),
       ),

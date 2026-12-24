@@ -1019,6 +1019,62 @@ void main() {
     expect(find.text('MapFan'), findsOneWidget);
   });
 
+  testWidgets('expanding the card fades the map controls out of the way', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await openFirstPin(tester);
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.byKey(const ValueKey('map-filter-fade')),
+          )
+          .opacity,
+      1,
+    );
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.byKey(const ValueKey('map-switch-fade')),
+          )
+          .opacity,
+      1,
+    );
+
+    await tester.drag(find.text('Riverside Walk'), const Offset(0, -400));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.byKey(const ValueKey('map-filter-fade')),
+          )
+          .opacity,
+      0,
+    );
+    expect(
+      tester
+          .widget<AnimatedOpacity>(
+            find.byKey(const ValueKey('map-switch-fade')),
+          )
+          .opacity,
+      0,
+    );
+    expect(
+      find.byKey(const ValueKey('map-filter-button')).hitTestable(),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('map-list-switch')).hitTestable(),
+      findsNothing,
+    );
+    await unmount(tester);
+  });
+
   testWidgets('a short stepwise swipe up expands the card over the map', (
     tester,
   ) async {
@@ -4304,6 +4360,29 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('leaving List fades the list over the map before removing it', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+    );
+    await tester.tap(find.byKey(const ValueKey('list-view-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MapCacheList), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('map-view-button')));
+    await tester.pump();
+    expect(find.byType(MapCacheList), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(MapCacheList), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byType(MapCacheList), findsNothing);
+    expect(tester.takeException(), isNull);
+    await unmount(tester);
+  });
+
   testWidgets('List hides compass, locate, credit and loading pills', (
     tester,
   ) async {
@@ -4369,9 +4448,11 @@ void main() {
         onSessionExpired: () {},
       );
       await tester.tap(find.byKey(const ValueKey('list-view-button')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('map-list-GC7T4PZ')));
       await tester.pump();
+      expect(find.byType(MapCacheList), findsOneWidget);
+      expect(find.byType(PinPopup), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byType(MapCacheList), findsNothing);
       expect(

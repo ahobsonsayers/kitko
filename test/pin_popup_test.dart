@@ -178,6 +178,8 @@ void main() {
     Future<bool> Function(Uri url)? openUrl,
     ValueChanged<int>? onLogged,
     Size size = _phone,
+    bool settle = true,
+    ThemeData? theme,
   }) async {
     closed = false;
     extents.clear();
@@ -186,6 +188,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
+        theme: theme,
         localizationsDelegates: const [
           GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
@@ -216,7 +219,9 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    }
   }
 
   Future<void> expand(WidgetTester tester) async {
@@ -403,6 +408,71 @@ void main() {
     expect(closed, isFalse);
   });
 
+  testWidgets('the opening card never lifts off the bottom edge', (
+    tester,
+  ) async {
+    await pumpCard(tester, settle: false);
+
+    for (var frame = 0; frame < 20; frame++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      final slide = tester
+          .widgetList<SlideTransition>(find.byType(SlideTransition))
+          .last;
+      expect(slide.position.value.dy, greaterThanOrEqualTo(0));
+    }
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('the close button slides an expanded card fully away', (
+    tester,
+  ) async {
+    await pumpCard(tester);
+    await expand(tester);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(closed, isFalse);
+    final slide = tester.widget<SlideTransition>(
+      find.byKey(const ValueKey('pin-card-slide')),
+    );
+    expect(slide.position.value.dy, greaterThan(0.5));
+
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(closed, isTrue);
+  });
+
+  testWidgets('closing still finishes if reduced motion turns on mid-close', (
+    tester,
+  ) async {
+    await pumpCard(tester);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    expect(closed, isFalse);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+
+    expect(closed, isTrue);
+  });
+
+  testWidgets('closing skips the slide when animations are off', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await pumpCard(tester);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+
+    expect(closed, isTrue);
+  });
+
   testWidgets('the close button slides the card away before closing', (
     tester,
   ) async {
@@ -413,7 +483,7 @@ void main() {
 
     expect(closed, isFalse, reason: 'the card is still sliding out');
 
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 350));
 
     expect(closed, isTrue);
   });
@@ -454,6 +524,23 @@ void main() {
     expect(closed, isTrue);
   });
 
+  testWidgets('the drag handle is visible in dark theme', (tester) async {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF388E3C),
+      brightness: Brightness.dark,
+    );
+    await pumpCard(
+      tester,
+      theme: ThemeData(colorScheme: scheme, brightness: Brightness.dark),
+    );
+
+    final handle = tester.widget<Container>(
+      find.byKey(const ValueKey('pin-drag-handle')),
+    );
+    final decoration = handle.decoration! as BoxDecoration;
+    expect(decoration.color, scheme.onSurfaceVariant.withValues(alpha: 0.45));
+  });
+
   testWidgets('the header carries close and no expand button', (tester) async {
     await pumpCard(tester);
 
@@ -471,6 +558,38 @@ void main() {
     await collapse(tester);
     expect(isExpanded(), isFalse);
     expect(isOpen(), isTrue);
+  });
+
+  testWidgets('expanding reveals the details with a fade and rise', (
+    tester,
+  ) async {
+    await pumpCard(tester);
+    await expand(tester);
+
+    final reveal = find.byKey(const ValueKey('pin-details-reveal'));
+    expect(reveal, findsOneWidget);
+    final opacity = tester.widget<Opacity>(
+      find.descendant(of: reveal, matching: find.byType(Opacity)).first,
+    );
+    expect(opacity.opacity, 1);
+  });
+
+  testWidgets('the details reveal skips animation when animations are off', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await pumpCard(tester);
+    await expand(tester);
+
+    final reveal = find.byKey(const ValueKey('pin-details-reveal'));
+    final builder = tester.widget<TweenAnimationBuilder<double>>(reveal);
+    expect(builder.duration, Duration.zero);
+    final opacity = tester.widget<Opacity>(
+      find.descendant(of: reveal, matching: find.byType(Opacity)).first,
+    );
+    expect(opacity.opacity, 1);
   });
 
   testWidgets('a downward drag stops the card rising', (tester) async {
@@ -2294,6 +2413,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a description link with a non-web scheme is ignored', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        descriptionHtml: '<p><a href="javascript:alert(1)">open me</a></p>',
+      ),
+    );
+    await pumpCard(
+      tester,
+      loader: loader,
+      openUrl: (uri) async {
+        opened.add(uri);
+        return true;
+      },
+    );
+    await expand(tester);
+
+    await tester.tapOnText(find.textRange.ofSubstring('open me'));
+    await tester.pumpAndSettle();
+
+    expect(opened, isEmpty);
+  });
+
   testWidgets('a description link opens its absolute address', (tester) async {
     final opened = <Uri>[];
     final loader = FakeDetailsLoader(
@@ -2509,6 +2654,35 @@ void main() {
 
     expect(find.byType(LogCacheScreen), findsOneWidget);
     expect(find.text('Found it'), findsOneWidget);
+  });
+
+  testWidgets('a page refresh keeps the loaded content and no skeleton', (
+    tester,
+  ) async {
+    final loader = _CardLogger(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+    final gate = Completer<void>();
+    loader.pageGate = gate;
+
+    await tester.tap(find.byKey(const ValueKey('log-cache')));
+    await tester.pumpAndSettle();
+    final editor = tester.widget<LogEditor>(find.byType(LogEditor));
+    editor.controller.replaceText(
+      0,
+      0,
+      'TFTC',
+      const TextSelection.collapsed(offset: 4),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('details-loading')), findsNothing);
+    expect(find.byKey(const ValueKey('log-cache')), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('a posted log calls onLogged and reloads the page', (

@@ -13,6 +13,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../api/cache.dart';
 import '../api/geocaching_client.dart';
+import '../theme/motion.dart';
 import '../theme/scroll_feel.dart';
 import 'cache_filter.dart';
 import 'cache_filter_sheet.dart';
@@ -188,6 +189,7 @@ class _MapScreenState extends State<MapScreen>
   ({double lat, double lon})? _center;
 
   bool _showList = false;
+  bool _cardExpanded = false;
   ({double lat, double lon})? _listOrigin;
   bool _listOriginUsedFix = false;
 
@@ -1341,6 +1343,7 @@ class _MapScreenState extends State<MapScreen>
         : null;
     setState(() {
       _selected = (cache: cache, meters: meters);
+      _cardExpanded = false;
       _rebuildMarkers();
     });
   }
@@ -1366,6 +1369,7 @@ class _MapScreenState extends State<MapScreen>
       setState(() {
         _showList = true;
         _selected = null;
+        _cardExpanded = false;
         _rebuildMarkers();
       });
     } else {
@@ -1435,8 +1439,14 @@ class _MapScreenState extends State<MapScreen>
     if (_selected == null) return;
     setState(() {
       _selected = null;
+      _cardExpanded = false;
       _rebuildMarkers();
     });
+  }
+
+  void _setCardExpanded(bool expanded) {
+    if (_cardExpanded == expanded) return;
+    setState(() => _cardExpanded = expanded);
   }
 
   /// Shows a cache chosen in the search or account tab.
@@ -1525,6 +1535,9 @@ class _MapScreenState extends State<MapScreen>
     final rows = _showList
         ? cacheRowsByDistance(_filter.apply(_caches), _listOrigin)
         : const <({Cache cache, double? meters})>[];
+    final listMotion = AppMotion.durationOf(context, AppMotion.standard);
+    final controlFade = AppMotion.durationOf(context, AppMotion.quick);
+    final hideMapControls = _cardExpanded && _selected != null;
     return PopScope(
       // Back closes the card first; with no card it leaves the map as before.
       canPop: _selected == null && !_showList,
@@ -1607,85 +1620,129 @@ class _MapScreenState extends State<MapScreen>
                   ),
               ],
             ),
-            if (_showList)
-              Positioned.fill(
-                child: MapCacheList(
-                  rows: rows,
-                  loading: _searching || _awaitingFirstPins,
-                  filterActive: !_filter.isDefault && _caches.isNotEmpty,
-                  onClearFilter: _clearFilter,
-                  onCacheTap: _openFromList,
+            // Under the list, so it reveals the map and its chrome together.
+            Positioned.fill(
+              child: IgnorePointer(
+                ignoring: _showList,
+                child: Stack(
+                  children: [
+                    // Under the cards, so pins stay readable while the next view loads.
+                    // The credit returns with the map: it carries the licence notice.
+                    if (!_showList)
+                      Positioned(
+                        left: 0,
+                        bottom: 0,
+                        child: SafeArea(
+                          minimum: const EdgeInsets.only(left: 12, bottom: 12),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              MapCredit(
+                                mapBrightness: mapStyleBrightness,
+                                onTap: () => showMapCredit(context),
+                              ),
+                              // Sits inside the credit's touch box, so it absorbs its taps.
+                              if ((_searching || _awaitingFirstPins) &&
+                                  _locationError == null &&
+                                  _searchError == null)
+                                Positioned(
+                                  left: 28,
+                                  top: 9,
+                                  child: const AbsorbPointer(
+                                    child: LoadingPill(),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    // Under the card and the error card, like the filter.
+                    if (!_showList)
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: SafeArea(
+                          minimum: const EdgeInsets.only(right: 12, bottom: 12),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              MapCompass(controller: _mapController),
+                              const SizedBox(height: 8),
+                              LocateButton(onPressed: _locate),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (!_showList && _showRateLimitBanner)
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        child: SafeArea(
+                          minimum: const EdgeInsets.only(top: 12, left: 12),
+                          child: RateLimitBanner(
+                            key: ValueKey(_rateLimitEpisode),
+                            onTap: _showRateLimitDialog,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            // Under the cards, so pins stay readable while the next view loads.
-            // The credit returns with the map: it carries the licence notice.
-            if (!_showList)
-              Positioned(
-                left: 0,
-                bottom: 0,
-                child: SafeArea(
-                  minimum: const EdgeInsets.only(left: 12, bottom: 12),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      MapCredit(
-                        mapBrightness: mapStyleBrightness,
-                        onTap: () => showMapCredit(context),
-                      ),
-                      // Sits inside the credit's touch box, so it absorbs its taps.
-                      if ((_searching || _awaitingFirstPins) &&
-                          _locationError == null &&
-                          _searchError == null)
-                        Positioned(
-                          left: 28,
-                          top: 9,
-                          child: const AbsorbPointer(child: LoadingPill()),
-                        ),
-                    ],
+            ),
+            Positioned.fill(
+              child: AnimatedSwitcher(
+                duration: listMotion,
+                switchInCurve: AppMotion.ease,
+                switchOutCurve: AppMotion.ease,
+                transitionBuilder: (child, animation) => IgnorePointer(
+                  ignoring: animation.status == AnimationStatus.reverse,
+                  child: FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween(
+                        begin: const Offset(0, 0.04),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
                   ),
                 ),
+                child: _showList
+                    ? MapCacheList(
+                        key: const ValueKey('map-cache-list'),
+                        rows: rows,
+                        loading: _searching || _awaitingFirstPins,
+                        filterActive: !_filter.isDefault && _caches.isNotEmpty,
+                        onClearFilter: _clearFilter,
+                        onCacheTap: _openFromList,
+                      )
+                    : const SizedBox.shrink(key: ValueKey('map-no-list')),
               ),
+            ),
             Positioned(
               top: 0,
               right: 0,
               child: SafeArea(
                 minimum: const EdgeInsets.only(top: 12, right: 12),
-                child: MapFilterButton(
-                  activeCount: _filter.activeCount,
-                  onPressed: () => unawaited(_openFilter()),
+                child: IgnorePointer(
+                  ignoring: hideMapControls,
+                  child: ExcludeSemantics(
+                    excluding: hideMapControls,
+                    child: AnimatedOpacity(
+                      key: const ValueKey('map-filter-fade'),
+                      opacity: hideMapControls ? 0 : 1,
+                      duration: controlFade,
+                      curve: AppMotion.ease,
+                      child: MapFilterButton(
+                        activeCount: _filter.activeCount,
+                        onPressed: () => unawaited(_openFilter()),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
-            // Under the card and the error card, like the filter.
-            if (!_showList)
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: SafeArea(
-                  minimum: const EdgeInsets.only(right: 12, bottom: 12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      MapCompass(controller: _mapController),
-                      const SizedBox(height: 8),
-                      LocateButton(onPressed: _locate),
-                    ],
-                  ),
-                ),
-              ),
-            if (!_showList && _showRateLimitBanner)
-              Positioned(
-                top: 0,
-                left: 0,
-                child: SafeArea(
-                  minimum: const EdgeInsets.only(top: 12, left: 12),
-                  child: RateLimitBanner(
-                    key: ValueKey(_rateLimitEpisode),
-                    onTap: _showRateLimitDialog,
-                  ),
-                ),
-              ),
             Positioned(
               top: 0,
               left: 0,
@@ -1693,9 +1750,21 @@ class _MapScreenState extends State<MapScreen>
               child: SafeArea(
                 minimum: const EdgeInsets.only(top: 12),
                 child: Center(
-                  child: MapModeSwitch(
-                    list: _showList,
-                    onChanged: _setListMode,
+                  child: IgnorePointer(
+                    ignoring: hideMapControls,
+                    child: ExcludeSemantics(
+                      excluding: hideMapControls,
+                      child: AnimatedOpacity(
+                        key: const ValueKey('map-switch-fade'),
+                        opacity: hideMapControls ? 0 : 1,
+                        duration: controlFade,
+                        curve: AppMotion.ease,
+                        child: MapModeSwitch(
+                          list: _showList,
+                          onChanged: _setListMode,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1711,6 +1780,7 @@ class _MapScreenState extends State<MapScreen>
                   onSessionExpired: widget.onSessionExpired,
                   onLogged: _onLogged,
                   onLogState: _onLogState,
+                  onExpandedChanged: _setCardExpanded,
                 ),
               ),
             // After the card: with the map live behind it, a failed search

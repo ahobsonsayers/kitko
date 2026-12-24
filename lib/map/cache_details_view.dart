@@ -217,7 +217,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           ),
         if (widget.loader != null) ...[
           const Divider(height: 24),
-          if (_loadingPage)
+          if (_loadingPage && page == null)
             const _DetailSkeleton(key: ValueKey('details-loading')),
           if (_pageError != null)
             _ErrorRow(
@@ -919,8 +919,7 @@ class _Description extends StatelessWidget {
       textStyle: style,
       factoryBuilder: _CachedHtmlFactory.new,
       onTapUrl: (url) {
-        final uri = Uri.tryParse(url);
-        if (uri != null) unawaited(openUrl(uri));
+        _openWebLink(url, openUrl);
         return true;
       },
       customWidgetBuilder: (element) =>
@@ -949,8 +948,7 @@ class _Description extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () {
           if (link != null) {
-            final uri = Uri.tryParse(link);
-            if (uri != null) unawaited(openUrl(uri));
+            _openWebLink(link, openUrl);
           } else {
             unawaited(
               showCacheImages(context, [
@@ -1664,8 +1662,7 @@ class _LogTile extends StatelessWidget {
                     renderMode: RenderMode.column,
                     textStyle: theme.textTheme.bodyMedium,
                     onTapUrl: (url) {
-                      final uri = Uri.tryParse(url);
-                      if (uri != null) unawaited(openUrl(uri));
+                      _openWebLink(url, openUrl);
                       return true;
                     },
                   ),
@@ -1735,6 +1732,14 @@ Future<void> _copy(BuildContext context, String text, String message) async {
   await Clipboard.setData(ClipboardData(text: text));
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// Opens only web links from user-generated HTML.
+void _openWebLink(String text, Future<bool> Function(Uri) openUrl) {
+  final uri = Uri.tryParse(text);
+  if (uri == null) return;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme == 'http' || scheme == 'https') unawaited(openUrl(uri));
 }
 
 Future<void> _openInMap(
