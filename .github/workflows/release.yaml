@@ -19,15 +19,12 @@ on:
         default: patch
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   create-release:
     name: Create release
-    permissions:
-      contents: write
-    uses: ahobsonsayers/github-workflows/.github/workflows/release.yaml@main
-    secrets: inherit
+    uses: ahobsonsayers/github-workflows/.github/workflows/release.yaml@e44296c9620e7ce459a68ca3340359a2119fb087
     with:
       commit: ${{ inputs.commit }}
       fallback-bump: ${{ inputs.fallback-bump }}
@@ -36,11 +33,13 @@ jobs:
   build:
     name: Build
     needs: [create-release]
-    permissions:
-      contents: write
-    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@main
+    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@e44296c9620e7ce459a68ca3340359a2119fb087
     with:
       app-name: kitko
       build-mode: release
+      sign-build: true
       upload-release-artifacts: true
       release-name: ${{ needs.create-release.outputs.tag }}
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEY_PROPERTIES: ${{ secrets.KEY_PROPERTIES }}
