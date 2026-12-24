@@ -347,7 +347,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 ### Navigation
 
-- **Bottom `NavigationBar`**, 64 dp high plus the system inset, three destinations in fixed order: Search, Map, Account. Material defaults apart from the height, Material icons (`Icons.search`, `map_outlined`/`map`, `person_outline`/`person`). The map tab is the default and stays mounted in an `IndexedStack`, so tab switches never lose position.
+- **Bottom `NavigationBar`**, 72 dp high plus the system inset, three destinations in fixed order: Search, Map, Account. Material defaults apart from the height, Material icons (`Icons.search`, `map_outlined`/`map`, `person_outline`/`person`). The map tab is the default and stays mounted in an `IndexedStack`, so tab switches never lose position.
 - **App bars:** per-screen Material, title only (Search, Account, Settings, Licences). Sign in carries its hint as the bar's `bottom` subtitle (bodySmall, Quiet Ink) instead of a floating line over the page.
 
 ### Signature Components

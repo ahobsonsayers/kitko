@@ -121,10 +121,10 @@ var serverParameters = {
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
   });
 
-  testWidgets('bottom navigation bar is 64 dp tall', (tester) async {
+  testWidgets('bottom navigation bar is 72 dp tall', (tester) async {
     await pump(tester);
 
-    expect(tester.getRect(find.byType(NavigationBar)).height, 64);
+    expect(tester.getRect(find.byType(NavigationBar)).height, 72);
   });
 
   testWidgets('navigation labels fit inside the bar at 1.3x text scale', (
@@ -202,13 +202,13 @@ var serverParameters = {
     await tester.pump(const Duration(milliseconds: 100));
 
     await tester.binding.handlePopRoute();
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text('Your caches'), findsOneWidget);
     expect(find.text('A Found Cache'), findsNothing);
 
     await tester.binding.handlePopRoute();
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(
       tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
@@ -228,7 +228,7 @@ var serverParameters = {
     await tester.pump(const Duration(milliseconds: 100));
 
     await tester.tap(find.text('Account'));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text('Your caches'), findsOneWidget);
     expect(find.text('A Found Cache'), findsNothing);
