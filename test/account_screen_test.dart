@@ -9,6 +9,7 @@ import 'package:kitko/api/cache.dart';
 import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/auth/session_store.dart';
 import 'package:kitko/map/map_reference.dart';
+import 'package:kitko/widgets/in_place_switcher.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
@@ -133,7 +134,7 @@ var serverParameters = {
     final tile = find.widgetWithText(ListTile, 'Found');
     expect(
       find.descendant(
-        of: find.byType(IndexedStack),
+        of: find.byType(InPlaceSwitcher),
         matching: find.ancestor(of: tile, matching: find.byType(Material)),
       ),
       findsOneWidget,
@@ -315,11 +316,14 @@ var serverParameters = {
     expect(find.byTooltip('Settings'), findsNothing);
 
     await tester.tap(find.byType(BackButton));
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text('Your caches'), findsOneWidget);
     expect(find.text('A Found Cache'), findsNothing);
     expect(find.byTooltip('Settings'), findsOneWidget);
-    expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
+    expect(
+      tester.widget<InPlaceSwitcher>(find.byType(InPlaceSwitcher)).index,
+      0,
+    );
   });
 }

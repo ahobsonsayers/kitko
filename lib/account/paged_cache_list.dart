@@ -17,6 +17,7 @@ class PagedCacheList extends StatefulWidget {
     required this.onShowOnMap,
     required this.onSessionExpired,
     this.loadingText,
+    this.isPremium,
   });
 
   /// Fetches the page starting at [skip].
@@ -28,6 +29,9 @@ class PagedCacheList extends StatefulWidget {
 
   /// A line under the first-load spinner, for work that is visibly slow.
   final String? loadingText;
+
+  /// Whether the account is Premium, for the Premium-only row label.
+  final bool? isPremium;
 
   @override
   State<PagedCacheList> createState() => _PagedCacheListState();
@@ -166,6 +170,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
                 ? widget.mapReference.distanceTo(cache)
                 : null,
             logDate: _dates[cache.geocode],
+            isPremium: widget.isPremium,
             onTap: resolved ? () => widget.onShowOnMap(cache) : null,
           );
         },

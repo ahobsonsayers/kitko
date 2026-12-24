@@ -7,6 +7,7 @@ import '../api/geocaching_client.dart';
 import '../api/user_profile.dart';
 import '../map/map_reference.dart';
 import '../widgets/error_card.dart';
+import '../widgets/in_place_switcher.dart';
 import 'paged_cache_list.dart';
 import 'settings_screen.dart';
 
@@ -159,7 +160,7 @@ class AccountScreenState extends State<AccountScreen> {
     }
     final username = profile.username;
     final open = _open;
-    return IndexedStack(
+    return InPlaceSwitcher(
       index: open == null ? 0 : open.index + 1,
       children: [
         Material(type: MaterialType.transparency, child: _hub(profile)),
@@ -177,6 +178,7 @@ class AccountScreenState extends State<AccountScreen> {
                     loadingText: kind == AccountListKind.dnf
                         ? 'Checking DNFs…'
                         : null,
+                    isPremium: profile.isPremium,
                   ),
                 )
               : const SizedBox.shrink(),

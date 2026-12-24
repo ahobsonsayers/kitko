@@ -53,6 +53,39 @@ void main() {
     expect(skips, contains(20));
   });
 
+  testWidgets('a Basic account sees Premium only on a premium row', (
+    tester,
+  ) async {
+    const premium = Cache(
+      geocode: 'GCPREM',
+      name: 'Locked',
+      typeId: 2,
+      typeName: 'Traditional Cache',
+      lat: 0,
+      lon: 0,
+      hasCoordinates: false,
+      premiumOnly: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PagedCacheList(
+            fetch: (skip) async =>
+                const SearchPage(caches: [premium], total: 1),
+            emptyText: 'Nothing',
+            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
+            onShowOnMap: (_) {},
+            onSessionExpired: () {},
+            isPremium: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Premium only'), findsOneWidget);
+  });
+
   testWidgets('shows log dates and leaves unresolved rows inert', (
     tester,
   ) async {
