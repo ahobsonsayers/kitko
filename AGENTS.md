@@ -6,6 +6,8 @@ Agent rules for this repo. Binding on every session working in it.
 
 - **Libraries over hand-rolling, always.** If a pub.dev package does it, use it.
 - Minimal changes only: every changed line traces to the current task. No drive-by refactors.
+- **Brand mark:** `assets/branding/logo_mark.svg` is the only logo SVG. Read
+  `assets/branding/README.md` and `DESIGN.md` before editing it.
 
 ## Build
 

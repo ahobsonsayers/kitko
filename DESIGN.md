@@ -22,6 +22,15 @@ colors:
   found-ink: "#1B5E20"
   selection-ring: "#E53935"
   user-location-blue: "#1E88E5"
+  icon-ink: "#1A3520"
+  icon-green-light: "#8DAB37"
+  icon-green-deep: "#89A336"
+  icon-stripe: "#35722C"
+  icon-gold-light: "#FCCF65"
+  icon-gold-deep: "#F5B039"
+  icon-cream: "#FEF9E8"
+  icon-k: "#A0C894"
+  icon-red: "#F4473E"
 typography:
   headline:
     fontFamily: "Roboto (system)"
@@ -102,6 +111,12 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
     padding: "16px"
+  app-icon:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.circle}"
+  welcome-pin:
+    backgroundColor: "{colors.primary-trail}"
+    textColor: "{colors.surface}"
 ---
 
 # Design System: Kitko
@@ -161,6 +176,31 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 - **User Location Blue** (#1E88E5): the current-fix dot and its direction cone, and nothing else.
 - **User Location Grey** (#9E9E9E): the dot at a known position without a fresh fix, and nothing else.
 
+### Brand mark & icon palette
+
+The logo is the one place outside the map allowed its own richer greens and
+gold. `assets/branding/logo_mark.svg` is the single source of truth (transparent,
+1024 viewBox, no background). The detailed construction and editing notes live
+in `assets/branding/README.md`.
+
+- **Ink** `#1A3520`: outlines, ticks, dial letters and needle outline. Slightly
+  deeper than `on-surface`.
+- **Kitko green gradient** `#8DAB37 → #89A336`: lid lip, box front and light
+  diagonal stripes. Dark stripes `#35722C`; lid interior `#5B7C2E` / `#5C7D2D`;
+  box support `#5D812E`; K fill `#A0C894`.
+- **Kitko gold** `#FCCF65 → #FBBF45 → #F5B039`: compass case rim. Chosen
+  brighter and less brown at the dark end than a default metallic gradient.
+- **Compass cream** `#FEF9E8 → #FBF3DD`: dial face, with shade `#E7DCBA` at 75%;
+  needle white `#FEF7E3`, shade `#E9E0C2`, red `#F4473E` / `#DC3B32`.
+- **Icon background:** the app light-mode `surface` `#F7FBF1` for the circular
+  app icon, so the launcher icon and the app chrome agree.
+- **Welcome pin:** follows `colorScheme.primary` — dark green in light mode,
+  light green in dark mode — with the same SVG mark inside.
+
+**The One Mark Rule.** `assets/branding/logo_mark.svg` is the only logo file.
+Backgrounds (the `#F7FBF1` app-icon circle, the welcome surface) are applied by
+the host, never baked into a second SVG.
+
 ### Named Rules
 
 **The Type Owns the Fill Rule.** A pin's fill means cache type. Status is a face badge, never a recoloured pin, never a coloured chip on the map.
@@ -173,6 +213,10 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 
 **Display Font:** Roboto, via the system (Flutter's default font family, no custom face bundled).
 **Body Font:** the same Roboto.
+
+**Brand mark font:** the compass dial inside the logo uses bundled Merriweather
+Bold (`assets/fonts/Merriweather-Bold.ttf`, SIL OFL), with its licence in
+`assets/fonts/Merriweather-OFL.txt`; the welcome wordmark uses Stardos Stencil.
 
 **Character:** The system face, unmodified. The app borrows Material's type scale rather than owning one: sizes come from `Theme.of(context).textTheme` roles, so the app follows the user's system font size. Only two deliberate departures exist: the welcome screen's rotated, italic, heavy headline, and the 16 sp bold count inside a cluster bubble.
 
