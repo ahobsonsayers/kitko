@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 /// The map screen's Map / List switch.
 ///
-/// A 30 dp pill sits inside 48 dp touch targets. Selection is tonal, never the
-/// map's Trail Primary accent.
+/// A pill sits inside at least 48 dp touch targets. Selection is tonal, never
+/// the map's Trail Primary accent.
 class MapModeSwitch extends StatelessWidget {
   const MapModeSwitch({super.key, required this.list, required this.onChanged});
 
@@ -11,44 +11,47 @@ class MapModeSwitch extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   static const _segmentWidth = 64.0;
-  static const _pillHeight = 30.0;
+  static const _pillInset = 6.0;
+  static const _pillPadding = 6.0;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return ConstrainedBox(
       key: const ValueKey('map-list-switch'),
-      height: 48,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Material(
-            key: const ValueKey('map-mode-pill'),
-            elevation: 3,
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(999),
-            child: const SizedBox(
-              width: _segmentWidth * 2,
-              height: _pillHeight,
+      constraints: const BoxConstraints(minHeight: 48),
+      child: IntrinsicHeight(
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              top: _pillInset,
+              bottom: _pillInset,
+              child: Material(
+                key: const ValueKey('map-mode-pill'),
+                elevation: 3,
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(999),
+              ),
             ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _Segment(
-                key: const ValueKey('map-view-button'),
-                label: 'Map',
-                selected: !list,
-                onTap: () => onChanged(false),
-              ),
-              _Segment(
-                key: const ValueKey('list-view-button'),
-                label: 'List',
-                selected: list,
-                onTap: () => onChanged(true),
-              ),
-            ],
-          ),
-        ],
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _Segment(
+                  key: const ValueKey('map-view-button'),
+                  label: 'Map',
+                  selected: !list,
+                  onTap: () => onChanged(false),
+                ),
+                _Segment(
+                  key: const ValueKey('list-view-button'),
+                  label: 'List',
+                  selected: list,
+                  onTap: () => onChanged(true),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -75,19 +78,28 @@ class _Segment extends StatelessWidget {
       button: true,
       selected: selected,
       label: label,
-      child: SizedBox(
-        width: MapModeSwitch._segmentWidth,
-        height: 48,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: MapModeSwitch._segmentWidth,
+          minHeight: 48,
+        ),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
             onTap: onTap,
             customBorder: const StadiumBorder(),
             child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
               child: ExcludeSemantics(
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 150),
-                  height: MapModeSwitch._pillHeight,
+                  margin: const EdgeInsets.symmetric(
+                    vertical: MapModeSwitch._pillInset,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: MapModeSwitch._pillPadding,
+                  ),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: selected
@@ -97,7 +109,7 @@ class _Segment extends StatelessWidget {
                   ),
                   child: Text(
                     label,
-                    style: theme.textTheme.labelLarge?.copyWith(
+                    style: theme.textTheme.titleMedium?.copyWith(
                       color: selected
                           ? scheme.onSurface
                           : scheme.onSurfaceVariant,

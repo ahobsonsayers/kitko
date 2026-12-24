@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/map/map_mode_switch.dart';
 
@@ -7,8 +8,13 @@ void main() {
     WidgetTester tester, {
     required bool list,
     ValueChanged<bool>? onChanged,
+    TextScaler textScaler = TextScaler.noScaling,
   }) => tester.pumpWidget(
     MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+        child: child!,
+      ),
       home: Scaffold(
         body: Center(
           child: MapModeSwitch(list: list, onChanged: onChanged ?? (_) {}),
@@ -17,13 +23,13 @@ void main() {
     ),
   );
 
-  testWidgets('the pill is 30 dp high inside 48 dp touch targets', (
+  testWidgets('the pill is 36 dp high inside 48 dp touch targets', (
     tester,
   ) async {
     await pumpSwitch(tester, list: false);
     expect(
       tester.getSize(find.byKey(const ValueKey('map-mode-pill'))).height,
-      30,
+      36,
     );
     expect(
       tester.getSize(find.byKey(const ValueKey('map-view-button'))).height,
@@ -33,6 +39,26 @@ void main() {
       tester.getSize(find.byKey(const ValueKey('list-view-button'))).height,
       greaterThanOrEqualTo(48),
     );
+  });
+
+  testWidgets('the labels are 16 sp and fit the pill at 1.3x', (tester) async {
+    await pumpSwitch(
+      tester,
+      list: false,
+      textScaler: const TextScaler.linear(1.3),
+    );
+
+    for (final label in ['Map', 'List']) {
+      final style = tester
+          .renderObject<RenderParagraph>(find.text(label))
+          .text
+          .style;
+      expect(style?.fontSize, 16);
+    }
+    final pill = tester.getRect(find.byKey(const ValueKey('map-mode-pill')));
+    final label = tester.getRect(find.text('Map'));
+    expect(pill.height, greaterThan(36));
+    expect(label.height, lessThanOrEqualTo(pill.height));
   });
 
   testWidgets('a tap reports the chosen view', (tester) async {
