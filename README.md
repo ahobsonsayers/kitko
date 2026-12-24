@@ -3,6 +3,7 @@
 <img src="assets/branding/logo_mark.svg" alt="Kitko" width="120" />
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Install with Obtainium](https://img.shields.io/badge/Install-with%20Obtainium-blue)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.arranhs.kitko%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fahobsonsayers%2Fkitko%22%2C%22author%22%3A%22ahobsonsayers%22%2C%22name%22%3A%22Kitko%22%7D)
 
 An unofficial Android geocaching client: sign in to geocaching.com once, then explore nearby caches on a map, open their details, and log finds from your phone.
 
