@@ -12,8 +12,7 @@ Agent rules for this repo. Binding on every session working in it.
 - **Always build for release**: `task build:apk` runs `flutter build apk --release
   --split-per-abi`, and `task run` runs `flutter run --release`. The owner judges
   speed on a release build; debug frame times are not evidence either way. Release
-  signs with the debug keys in `android/app/build.gradle.kts`, which is fine for the
-  owner's own phone and nothing else.
+  builds use the keystore from `android/key.properties`; see the README for setup.
 - **Always build per ABI**: `--split-per-abi` gives one APK per device
   architecture instead of one fat APK. Never produce or install a fat APK.
 - `android:allowBackup` is `false`.

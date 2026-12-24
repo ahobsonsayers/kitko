@@ -30,14 +30,14 @@ It runs on the real geocaching.com session, not a wrapper around an official-API
 
 ## Capabilities and Constraints
 
-Confirmed today: web sign-in with automatic session capture; nearby-cache map with clustering; pin card; cache details with description, logs and images; place search; account Found/DNF lists; found/DNF status badges; settings; About and licences; Android only.
+Confirmed today: web sign-in with automatic session capture; nearby-cache map with clustering, filters and Map/List switch; pin card; cache details with description, logs and images; place search; account Found, DNF and Owned lists; found/DNF status badges; cache logging with rich text, photos and trackables; log editing; Premium-only cache markers and locked details; settings and themes; About and licences; Android only.
 
-Confirmed next: cache logging (found / DNF) — the first write path to geocaching.com.
+Confirmed next: none.
 
 Constraints:
 
-- Read-only until logging is explicitly built. No other writes to the site.
-- No premium features required; premium-only caches appear as ordinary caches.
+- The write paths are the site's cache logging and log editing endpoints. No other writes to the site.
+- No premium features required; premium-only caches appear with a marker, and their details stay locked for Basic accounts.
 - No ads, no tracking, no analytics, no accounts of our own.
 - Free, with no monetization.
 - Access is the unofficial website endpoints, as shipped now. This is a real risk accepted by the owner: endpoints can change without notice, and Groundspeak can object to the app.

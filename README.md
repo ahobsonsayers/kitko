@@ -1,32 +1,64 @@
 # Kitko
 
-An unofficial Android geocaching client: sign in to geocaching.com once, then see the caches around you as pins on a map.
+<img src="assets/branding/logo_mark.svg" alt="Kitko" width="120" />
 
-Early milestone (M1): web login + nearby-caches map. Not affiliated with or endorsed by Groundspeak, Inc.
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-## What it does
+An unofficial Android geocaching client: sign in to geocaching.com once, then explore nearby caches on a map, open their details, and log finds from your phone.
 
-- Logs you in on the real geocaching.com website in a WebView (the session cookies and the WebView's User-Agent are captured into secure storage as soon as the site confirms the sign-in, and the login screen closes itself).
-- Shows a map (`flutter_map` vector tiles with OpenFreeMap) with a pin for each cache the site returns for the visible area.
-- Tapping a pin shows the cache's name, type and distance.
-- When your session expires, the app routes back to the welcome screen, where the "Log in to Geocaching" button opens the login screen with the website WebView.
+Kitko uses the real geocaching.com account and website session. It is not affiliated with or endorsed by Groundspeak, Inc.
 
-No premium membership is required; premium-only caches appear like any other cache, without a marker.
+## Features
+
+- Sign in on the real geocaching.com website in a WebView, with the session kept in secure storage.
+- Map view built on OpenFreeMap vector tiles, with cache pins, clustering, filters, compass and locate controls.
+- Map / List switch for browsing loaded caches, plus place search.
+- Cache cards and details with descriptions, logs, images and Premium-only markers.
+- Account tab with your Found, Did Not Find (DNF) and owned cache lists.
+- Logging form for the log types the site offers, with rich text, dates, photos and trackables; logs can be edited.
+- Light, dark and system themes, with map attribution and open source licences in the app.
+
+## Requirements
+
+- Android phone
+- [Flutter](https://docs.flutter.dev/get-started/install) and the Android SDK
+- [Task](https://taskfile.dev/installation/) for the tasks below
+
+## Release signing
+
+`task run`, `task build:apk`, and the release workflow need `android/key.properties`. Create a keystore once and keep it backed up:
+
+```bash
+keytool -genkeypair -v -keystore android/upload-keystore.jks \
+  -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 \
+  -alias upload
+```
+
+Create `android/key.properties` beside it:
+
+```properties
+storePassword=<your password>
+keyPassword=<your password>
+keyAlias=upload
+storeFile=upload-keystore.jks
+```
+
+Do not commit either file. For GitHub Actions, set two repository secrets: `KEYSTORE_BASE64` to `base64 -w0 android/upload-keystore.jks` and `KEY_PROPERTIES` to the contents of `android/key.properties`.
 
 ## Running
 
-Android only. Connect a device, then use the [Taskfile](Taskfile.yaml) tasks:
+Connect an Android device, then use the [Taskfile](Taskfile.yaml) tasks:
 
 ```sh
-task run          # install and launch on the connected device
+task run          # install and launch a release build on the connected device
 task analyze      # static analysis
 task test         # host tests (fixtures only, no device)
 task format
-task build:apk
+task build:apk    # release APK split per ABI
 ```
 
 Tests can also be run directly with `flutter test`.
 
 ## Development
 
-House rules live in [AGENTS.md](AGENTS.md) — read them before changing anything.
+House rules live in [AGENTS.md](AGENTS.md): read them before changing anything.
