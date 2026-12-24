@@ -61,6 +61,31 @@ void main() {
     expect(label.height, lessThanOrEqualTo(pill.height));
   });
 
+  testWidgets('the selected highlight fills its segment width', (tester) async {
+    await pumpSwitch(tester, list: false);
+    final selected = find.descendant(
+      of: find.byKey(const ValueKey('map-view-button')),
+      matching: find.byType(AnimatedContainer),
+    );
+    expect(tester.getSize(selected).width, 64);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(selected).width, 64);
+  });
+
+  testWidgets('the tap highlight stays inside the pill', (tester) async {
+    await pumpSwitch(tester, list: false);
+    final ink = tester.widget<InkWell>(
+      find.descendant(
+        of: find.byKey(const ValueKey('map-view-button')),
+        matching: find.byType(InkWell),
+      ),
+    );
+    final bounds = ink.customBorder!
+        .getOuterPath(const Rect.fromLTWH(0, 0, 64, 48))
+        .getBounds();
+    expect(bounds, const Rect.fromLTRB(0, 6, 64, 42));
+  });
+
   testWidgets('a tap reports the chosen view', (tester) async {
     bool? changed;
     await pumpSwitch(

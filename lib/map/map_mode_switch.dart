@@ -57,6 +57,26 @@ class MapModeSwitch extends StatelessWidget {
   }
 }
 
+/// The tap ink matches the visible 36 dp pill inside the 48 dp touch target.
+class _SegmentInkBorder extends StadiumBorder {
+  const _SegmentInkBorder();
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
+    final pill = Rect.fromLTRB(
+      rect.left,
+      rect.top + MapModeSwitch._pillInset,
+      rect.right,
+      rect.bottom - MapModeSwitch._pillInset,
+    );
+    return super.getOuterPath(pill, textDirection: textDirection);
+  }
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      getOuterPath(rect, textDirection: textDirection);
+}
+
 class _Segment extends StatelessWidget {
   const _Segment({
     super.key,
@@ -87,34 +107,30 @@ class _Segment extends StatelessWidget {
           type: MaterialType.transparency,
           child: InkWell(
             onTap: onTap,
-            customBorder: const StadiumBorder(),
-            child: Center(
-              widthFactor: 1,
-              heightFactor: 1,
-              child: ExcludeSemantics(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  margin: const EdgeInsets.symmetric(
-                    vertical: MapModeSwitch._pillInset,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: MapModeSwitch._pillPadding,
-                  ),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
+            customBorder: const _SegmentInkBorder(),
+            child: ExcludeSemantics(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                margin: const EdgeInsets.symmetric(
+                  vertical: MapModeSwitch._pillInset,
+                ),
+                padding: const EdgeInsets.symmetric(
+                  vertical: MapModeSwitch._pillPadding,
+                ),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? scheme.surfaceContainerHighest
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  label,
+                  style: theme.textTheme.titleMedium?.copyWith(
                     color: selected
-                        ? scheme.surfaceContainerHighest
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    label,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      color: selected
-                          ? scheme.onSurface
-                          : scheme.onSurfaceVariant,
-                      fontWeight: selected ? FontWeight.w600 : null,
-                    ),
+                        ? scheme.onSurface
+                        : scheme.onSurfaceVariant,
+                    fontWeight: selected ? FontWeight.w600 : null,
                   ),
                 ),
               ),
