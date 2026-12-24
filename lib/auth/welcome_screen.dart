@@ -124,7 +124,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                           ).animate(_markScale),
                           child: PinMark(
                             height: 196,
-                            color: const Color(0xFFD32F2F),
+                            color: scheme.primary,
                             child: SvgPicture.asset(
                               'assets/branding/logo_mark.svg',
                               fit: BoxFit.contain,

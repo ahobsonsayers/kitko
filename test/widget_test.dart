@@ -10,6 +10,7 @@ import 'package:kitko/auth/session_store.dart';
 import 'package:kitko/auth/welcome_screen.dart';
 import 'package:kitko/main.dart';
 import 'package:kitko/main.dart' as app;
+import 'package:kitko/map/cache_pin.dart';
 import 'package:kitko/map/map_screen.dart';
 import 'package:kitko/theme/scroll_feel.dart';
 import 'package:kitko/theme/theme_store.dart';
@@ -297,6 +298,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
 
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the welcome pin is the theme primary green', (tester) async {
+    await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
+    await tester.pump();
+    final lightPin = tester.widget<PinMark>(find.byType(PinMark));
+    final lightScheme = Theme.of(tester.element(find.byType(PinMark)))
+        .colorScheme;
+    expect(lightPin.color, lightScheme.primary);
+
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: InMemorySecureStorage(),
+        initialThemeMode: ThemeMode.dark,
+      ),
+    );
+    await tester.pump();
+    final darkPin = tester.widget<PinMark>(find.byType(PinMark));
+    final darkScheme = Theme.of(tester.element(find.byType(PinMark)))
+        .colorScheme;
+    expect(darkPin.color, darkScheme.primary);
   });
 
   testWidgets('a stored dark theme boots dark', (tester) async {
