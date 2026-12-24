@@ -1291,6 +1291,18 @@ void main() {
     );
   });
 
+  testWidgets('both descriptions use the normal body size', (tester) async {
+    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
+    await expand(tester);
+
+    for (final text in ['A quick walk by the river', 'three stages']) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.textContaining(text, findRichText: true),
+      );
+      expect(paragraph.text.style?.fontSize, 14);
+    }
+  });
+
   testWidgets('the description can be selected', (tester) async {
     await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
     await expand(tester);

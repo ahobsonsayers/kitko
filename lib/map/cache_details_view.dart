@@ -900,7 +900,7 @@ class _Description extends StatelessWidget {
         if (short.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: _html(context, short, theme.textTheme.bodySmall),
+            child: _html(context, short, theme.textTheme.bodyMedium),
           ),
         if (long.isNotEmpty)
           Padding(

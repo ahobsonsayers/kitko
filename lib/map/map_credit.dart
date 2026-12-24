@@ -12,7 +12,7 @@ Future<void> showMapCredit(BuildContext context) => showDialog<void>(
   context: context,
   builder: (dialogContext) => CompactDialog(
     title: const Text('Map data'),
-    contentTextStyle: Theme.of(dialogContext).textTheme.bodySmall,
+    contentTextStyle: Theme.of(dialogContext).textTheme.bodyMedium,
     content: Wrap(
       spacing: 8,
       children: [

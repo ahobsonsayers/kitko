@@ -39,7 +39,7 @@ void main() {
           .text
           .style
           ?.fontSize,
-      12,
+      14,
     );
     expect(close.top - body.bottom, lessThanOrEqualTo(32));
   });
