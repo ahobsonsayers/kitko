@@ -11,6 +11,7 @@ import 'package:kitko/auth/welcome_screen.dart';
 import 'package:kitko/home_shell.dart';
 import 'package:kitko/map/map_screen.dart';
 import 'package:kitko/map/map_view_store.dart';
+import 'package:kitko/theme/app_theme.dart';
 import 'package:kitko/theme/scroll_feel.dart';
 import 'package:kitko/theme/theme_store.dart';
 import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
@@ -66,11 +67,6 @@ class KitkoApp extends StatefulWidget {
 }
 
 class _KitkoAppState extends State<KitkoApp> {
-  /// The app's own green: the Traditional-cache pin, seeded into Material so
-  /// primary actions and selection follow the map instead of a framework
-  /// default.
-  static const brandSeed = Color(0xFF388E3C);
-
   late final SessionStore _session;
   late final GeocachingClient _client;
   late final ThemeStore _themeStore;
@@ -150,13 +146,8 @@ class _KitkoAppState extends State<KitkoApp> {
         FlutterQuillLocalizations.delegate,
       ],
       supportedLocales: const [Locale('en')],
-      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: brandSeed)),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: brandSeed,
-          brightness: Brightness.dark,
-        ),
-      ),
+      theme: buildAppTheme(Brightness.light),
+      darkTheme: buildAppTheme(Brightness.dark),
       themeMode: _themeMode,
       // Switching the scheme repaints the whole map: interpolate nothing.
       themeAnimationStyle: AnimationStyle.noAnimation,
