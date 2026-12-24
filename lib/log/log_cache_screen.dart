@@ -24,6 +24,7 @@ import 'package:kitko/log/log_type.dart';
 import 'package:kitko/log/log_type_grid.dart';
 import 'package:kitko/log/my_logs_fetch.dart';
 import 'package:kitko/map/cache_pin.dart';
+import 'package:kitko/theme/motion.dart';
 import 'package:kitko/widgets/error_card.dart';
 import 'package:http/http.dart' as http;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
@@ -106,6 +107,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   bool _favorite = false;
 
   bool _posting = false;
+  bool _finishing = false;
   bool _confirming = false;
   String? _textError;
   String? _error;
@@ -177,7 +179,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   static bool _isToday(DateTime date) => _sameDay(date, DateTime.now());
 
-  bool get _locked => _posting || _postedReference != null;
+  bool get _locked => _posting || _postedReference != null || _finishing;
 
   bool get _isFindType => _typeId == 2 || _typeId == 10 || _typeId == 11;
 
@@ -437,10 +439,23 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     );
   }
 
-  void _finish(int typeId) {
+  Future<void> _finish(int typeId) async {
+    if (_finishing) return;
     _draftTimer?.cancel();
     if (!_isEdit) unawaited(_draftStore.clear(widget.cache.geocode));
-    Navigator.of(context).pop(typeId);
+    AppMotion.successHaptic();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final backgrounded =
+        lifecycle == AppLifecycleState.paused ||
+        lifecycle == AppLifecycleState.inactive ||
+        lifecycle == AppLifecycleState.hidden;
+    if (AppMotion.reduced(context) || backgrounded) {
+      Navigator.of(context).pop(typeId);
+      return;
+    }
+    setState(() => _finishing = true);
+    await Future<void>.delayed(AppMotion.emphasized);
+    if (mounted) Navigator.of(context).pop(typeId);
   }
 
   void _discard() {
@@ -908,11 +923,71 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         ),
         // The bar lives in the body, so the keyboard lifts it above itself
         // instead of covering it.
-        body: Column(
+        body: Stack(
           children: [
-            Expanded(child: _body(types)),
-            ?bar,
+            Column(
+              children: [
+                Expanded(child: _body(types)),
+                ?bar,
+              ],
+            ),
+            if (_finishing) _successOverlay(),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _successOverlay() {
+    final theme = Theme.of(context);
+    final label = _isEdit ? 'Saved' : 'Log posted';
+    return Positioned.fill(
+      child: AbsorbPointer(
+        child: ColoredBox(
+          color: theme.colorScheme.surface.withValues(alpha: 0.86),
+          child: Center(
+            child: Semantics(
+              liveRegion: true,
+              label: label,
+              child: ExcludeSemantics(
+                child: TweenAnimationBuilder<double>(
+                  key: const ValueKey('log-success'),
+                  tween: Tween(begin: 0, end: 1),
+                  duration: AppMotion.durationOf(context, AppMotion.emphasized),
+                  curve: AppMotion.spring,
+                  builder: (context, t, child) => Opacity(
+                    opacity: t.clamp(0.0, 1.0).toDouble(),
+                    child: Transform.scale(scale: 0.7 + 0.3 * t, child: child),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primaryContainer,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 36,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        label,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:kitko/log/log_type.dart';
 import 'package:kitko/map/cache_pin.dart';
+import 'package:kitko/theme/motion.dart';
 
 /// The site's log types as a touch-first grid: two columns, one at large text.
 class LogTypeGrid extends StatelessWidget {
@@ -71,17 +72,21 @@ class _TypeTile extends StatelessWidget {
       3 => _onTile(dnfFaceColor, theme),
       _ => theme.colorScheme.onSurfaceVariant,
     };
+    final duration = AppMotion.durationOf(context, AppMotion.quick);
     return Semantics(
       button: true,
       selected: selected,
       label: selected ? '${type.label}, selected' : type.label,
-      child: Material(
-        color: selected
-            ? theme.colorScheme.primaryContainer
-            : theme.colorScheme.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
+      child: AnimatedContainer(
+        key: ValueKey('log-type-tile-${type.id}'),
+        duration: duration,
+        curve: AppMotion.ease,
+        decoration: BoxDecoration(
+          color: selected
+              ? theme.colorScheme.primaryContainer
+              : theme.colorScheme.surfaceContainerLow,
           borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
+          border: Border.all(
             color: selected
                 ? theme.colorScheme.primary
                 : theme.colorScheme.outlineVariant,
@@ -89,36 +94,54 @@ class _TypeTile extends StatelessWidget {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(type.icon, size: 20, color: iconColor),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      type.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w500,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap == null
+                ? null
+                : () {
+                    if (!selected) AppMotion.selectionHaptic();
+                    onTap!();
+                  },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(type.icon, size: 20, color: iconColor),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        type.label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
-                  ),
-                  if (selected)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: Icon(
-                        Icons.check_circle,
-                        size: 18,
-                        color: theme.colorScheme.primary,
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 24,
+                      height: 18,
+                      child: AnimatedScale(
+                        scale: selected ? 1 : 0,
+                        duration: duration,
+                        curve: AppMotion.spring,
+                        child: Icon(
+                          Icons.check_circle,
+                          key: ValueKey('log-type-check-${type.id}'),
+                          size: 18,
+                          color: theme.colorScheme.primary,
+                        ),
                       ),
                     ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

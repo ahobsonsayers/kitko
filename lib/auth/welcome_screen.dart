@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../map/cache_pin.dart';
+import '../theme/motion.dart';
 import 'session_store.dart';
 
 typedef LoginBuilder = Widget Function(
@@ -42,12 +43,9 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   @override
   void initState() {
     super.initState();
-    _entrance = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 850),
-    );
+    _entrance = AnimationController(vsync: this, duration: AppMotion.welcome);
     _markFade = _curve(0, 0.22);
-    _markScale = _curve(0, 0.5, Curves.easeOutBack);
+    _markScale = _curve(0, 0.5, AppMotion.spring);
     _name = _curve(0.12, 0.45);
     _headline = _curve(0.24, 0.62);
     _button = _curve(0.4, 0.8);
@@ -57,7 +55,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   CurvedAnimation _curve(
     double begin,
     double end, [
-    Curve curve = Curves.easeOutCubic,
+    Curve curve = AppMotion.ease,
   ]) => CurvedAnimation(
     parent: _entrance,
     curve: Interval(begin, end, curve: curve),

@@ -18,6 +18,7 @@ import 'package:kitko/log/log_edit_target.dart';
 import 'package:kitko/log/log_editor.dart';
 import 'package:kitko/log/log_photo_picker.dart';
 import 'package:kitko/log/log_type_grid.dart';
+import 'package:kitko/theme/motion.dart';
 
 import 'support/fake_cache_logger.dart';
 import 'support/tiny_png.dart';
@@ -301,6 +302,58 @@ void main() {
     expect(result, 2);
     expect(logger.lastDraft!.typeId, 2);
     expect(logger.lastDraft!.html, contains('TFTC'));
+  });
+
+  testWidgets('a successful post shows the check before it closes', (
+    tester,
+  ) async {
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('log-success')), findsOneWidget);
+    expect(find.text('Log posted'), findsOneWidget);
+
+    await tester.pump(AppMotion.emphasized);
+    await tester.pumpAndSettle();
+    expect(result, 2);
+  });
+
+  testWidgets('the post success skips its hold when animations are off', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('log-success')), findsNothing);
+    expect(result, 2);
+  });
+
+  testWidgets('disposing during the success hold does not throw', (
+    tester,
+  ) async {
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('log-success')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(AppMotion.emphasized);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a refusal keeps the form and shows its message', (tester) async {
