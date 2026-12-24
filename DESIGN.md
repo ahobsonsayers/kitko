@@ -181,9 +181,10 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 - **Headline** (400, 28 sp, 36 line): the welcome screen's one line and settings/page titles where Material would use headlineMedium.
 - **Title** (400, 22 sp, 28 line): the cache name in the card header, the account hub's big numbers.
 - **Title Small** (500, 14 sp, 20 line): section headers, log types, licence group names.
-- **Body** (400, 16 sp, 24 line): cache descriptions, About copy, field values.
-- **Body Small** (400, 12 sp, 16 line): distances, log dates, attribution, helper lines.
-- **Label** (500, 12 sp, 16 line, 0.5 sp tracking): chips, pills, "Type" and "Distance" labels.
+- **Body** (400, 14 sp, 20 line): cache descriptions and normal UI copy.
+- **Supporting** (400, 14 sp, 20 line): distances, log dates, attribution, and helper lines. They use `bodySmall`, raised in the app theme so no readable text drops to 12 sp.
+- **Prominent** (400, 16 sp, 24 line): field values, log text, search results, and the Map / List switch.
+- **Label** (500, 12 sp, 16 line, 0.5 sp tracking): chips and short labels. The Map / List switch is the one control that uses the prominent size instead.
 
 ### Named Rules
 
@@ -203,7 +204,7 @@ List view covers the map with Map Surface and shows every retained loaded cache 
 
 Screens outside the map follow Material: 16 dp page gutters (8 dp on the search field's top edge), 8 dp between related rows, 16 dp inside cards, list rows at the Material default 72 dp three-line height when a log date is present. The app is built for compact width (phone); nothing has been designed for expanded width, so a tablet gets the phone layout with more map.
 
-**Density:** generous in lists, tight over the map. Floating pieces are 30 dp (pills) or 48 dp (round controls); the `©` credit is a bare 20 dp icon on a 48 dp touch target. Nothing over the map is larger than it needs to be, because it covers data.
+**Density:** generous in lists, tight over the map. Floating pieces are 30 dp (pills) or 48 dp (round controls), except the Map / List switch pill, which is at least 36 dp and grows with its 16 sp text. The `©` credit is a bare 20 dp icon on a 48 dp touch target. Nothing over the map is larger than it needs to be, because it covers data.
 
 ## Elevation & Depth
 
@@ -359,7 +360,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
 
 **The overlay pill.** 30 dp high, fully rounded, Map Surface, elevation 3, 10 dp horizontal padding, Label text, carrying a 14 dp 2 dp-stroke spinner and the word "Loading". Bottom-left. The map's `©` credit is a bare 20 dp Material copyright icon with no surface behind it, on a 48 dp touch target; it sits on the pill's centre line, 8 dp left of the pill. There is no location spinner; the dot carries lock state.
 
-**The Map / List switch.** 30 dp high visual pill, fully rounded, Map Surface, elevation 3, inside two 48 dp touch segments at the top centre. Labels `Map` and `List` in Label. The selected segment uses `surfaceContainerHighest` with Ink and weight 600. The unselected segment is transparent with Quiet Ink. It never wears Trail Primary, so locate stays the only green control over the map.
+**The Map / List switch.** A 36 dp minimum visual pill that grows with its text, fully rounded, Map Surface, elevation 3, inside two 48 dp touch segments at the top centre. Labels `Map` and `List` in Prominent 16 sp. The selected segment uses `surfaceContainerHighest` with Ink and weight 600. The unselected segment is transparent with Quiet Ink. It never wears Trail Primary, so locate stays the only green control over the map.
 
 **The filter.** A 40 dp Map Surface funnel button with an outlined Material funnel icon sits inside a 48 dp touch target at the top-right. It opens a bottom sheet titled `Filter`. When a filter is active the button uses the selected surface tone, shows the active group count, and reports it to screen readers. The sheet has only these rows: Cache Type, Difficulty, Terrain, Status, Found and Premium. Premium is available to Basic and Premium accounts alike. Cache Type opens a compact 2-column grid of every known type without count numbers. The grid tiles match the filter chips' height and fit on a phone without scrolling, and each selected tile carries a check mark. `Select all`, `Deselect all` and `Done` sit in the dialog actions. Difficulty and Terrain are 1.0 to 5.0 range sliders in 0.5 steps. Status has Active, Disabled and Archived chips. Found and Premium use All, Yes and No chips. `Clear` resets the draft and keeps the sheet open. `Apply` closes it and narrows both map pins and List. Defaults show all types, all statuses, the full ranges, Found All and Premium All. A cache with an unknown difficulty, terrain or status stays only while that row is at its default. The filter stays local to loaded caches and LoadedCacheStore stays unfiltered, so clearing needs no request. When a filter hides every loaded cache, List says `No caches match this filter` and offers `Clear filter`. Offline-log and Owned rows are omitted.
 
