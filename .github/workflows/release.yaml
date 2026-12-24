@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Branch, tag or commit hash
+        type: string
+        required: true
+        default: main
+      fallback-bump:
+        description: Fallback Version Bump (if none found in commit messages)
+        type: choice
+        options:
+          - major
+          - minor
+          - patch
+        required: false
+        default: patch
+
+permissions:
+  contents: read
+
+jobs:
+  create-release:
+    name: Create release
+    permissions:
+      contents: write
+    uses: ahobsonsayers/github-workflows/.github/workflows/release.yaml@main
+    secrets: inherit
+    with:
+      commit: ${{ inputs.commit }}
+      fallback-bump: ${{ inputs.fallback-bump }}
+      promote-image: false
+
+  build:
+    name: Build
+    needs: [create-release]
+    permissions:
+      contents: write
+    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@main
+    with:
+      app-name: kitko
+      build-mode: release
+      upload-release-artifacts: true
+      release-name: ${{ needs.create-release.outputs.tag }}
