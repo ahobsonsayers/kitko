@@ -22,6 +22,9 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks([
       'Stardos Stencil',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+    yield LicenseEntryWithLineBreaks([
+      'Merriweather',
+    ], await rootBundle.loadString('assets/fonts/Merriweather-OFL.txt'));
   });
   const store = SharedPreferencesThemeStore();
   runApp(

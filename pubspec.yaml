@@ -51,9 +51,14 @@ flutter:
     - assets/icons/
     - assets/branding/logo_mark.svg
     - assets/fonts/OFL.txt
+    - assets/fonts/Merriweather-OFL.txt
 
   fonts:
     - family: StardosStencil
       fonts:
         - asset: assets/fonts/StardosStencil-Bold.ttf
+    - family: Merriweather
+      fonts:
+        - asset: assets/fonts/Merriweather-Bold.ttf
+          weight: 700
 
