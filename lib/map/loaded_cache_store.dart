@@ -214,8 +214,26 @@ class LoadedCacheStore {
             !area.coversView(keep) &&
             !area.caches.any((cache) => cache.geocode.toUpperCase() == keepKey),
       );
-      if (index < 0) break;
-      _areas.removeAt(index);
+      if (index >= 0) {
+        _areas.removeAt(index);
+        continue;
+      }
+      if (cacheCount <= maxCaches) break;
+      final areaCodes = <String>{
+        for (final area in _areas)
+          for (final cache in area.caches) cache.geocode.toUpperCase(),
+      };
+      String? oldestKey;
+      int? oldestOrder;
+      for (final entry in _standalone.entries) {
+        if (entry.key == keepKey || areaCodes.contains(entry.key)) continue;
+        if (oldestOrder == null || entry.value.order < oldestOrder) {
+          oldestKey = entry.key;
+          oldestOrder = entry.value.order;
+        }
+      }
+      if (oldestKey == null) break;
+      _standalone.remove(oldestKey);
     }
   }
 

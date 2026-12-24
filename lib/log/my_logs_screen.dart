@@ -78,6 +78,11 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
         _reportState(widget.onState);
       }
       return true;
+    } on SessionExpiredException {
+      if (!mounted) return false;
+      setState(() => _loading = false);
+      _expireSession();
+      return false;
     } on Object catch (error) {
       if (!mounted) return false;
       setState(() {
@@ -86,6 +91,17 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
       });
       return false;
     }
+  }
+
+  void _expireSession() {
+    final expired = widget.onSessionExpired;
+    if (expired == null) {
+      _show('Your session has expired. Sign in again.');
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    expired();
   }
 
   Future<void> _edit(CacheLog log) async {
@@ -148,7 +164,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
         _show(error.message);
       }
     } on SessionExpiredException {
-      _show('Your session has expired. Sign in again.');
+      _expireSession();
     } on Object {
       await _resolveDelete(log.code, onChanged, onState);
     }

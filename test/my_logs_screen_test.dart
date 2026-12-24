@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/api/cache.dart';
 import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/api/log_models.dart';
 import 'package:kitko/log/my_logs_screen.dart';
 
@@ -76,6 +77,58 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a session expiry on load returns to sign-in', (tester) async {
+    logger.myLogsError = SessionExpiredException();
+    var expired = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+          FlutterQuillLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('en')],
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MyLogsScreen(
+                    cache: cache,
+                    details: details,
+                    logger: logger,
+                    onSessionExpired: () => expired = true,
+                  ),
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(expired, isTrue);
+    expect(find.byType(MyLogsScreen), findsNothing);
+  });
+
+  testWidgets('a session expiry without a callback shows the error and retry', (
+    tester,
+  ) async {
+    logger.myLogsError = SessionExpiredException();
+    await open(tester);
+
+    expect(find.text('Loading your logs…'), findsNothing);
+    expect(
+      find.text('Your session has expired. Sign in again.'),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsOneWidget);
+  });
 
   testWidgets('my logs are listed with their type, date and text', (
     tester,

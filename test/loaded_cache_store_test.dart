@@ -267,6 +267,33 @@ void main() {
     expect(store.allCaches().any((c) => c.geocode.startsWith('GC1-')), isFalse);
   });
 
+  test('remembered standalone caches are trimmed to the cache cap', () {
+    final store = LoadedCacheStore(maxCaches: 3);
+    for (var i = 0; i < 5; i++) {
+      store.remember(cache('GC$i'));
+    }
+    store.trim(keep: view, keepGeocode: 'GC4');
+
+    expect(store.cacheCount, lessThanOrEqualTo(3));
+    expect(store.allCaches().any((c) => c.geocode == 'GC4'), isTrue);
+    expect(store.allCaches().any((c) => c.geocode == 'GC0'), isFalse);
+  });
+
+  test('trim keeps a remembered copy newer than the area copy', () {
+    final store = LoadedCacheStore(maxCaches: 2);
+    store.storeComplete(box: view, caches: [cache('GC1')], now: at);
+    store.remember(cache('GC1').copyWith(userFound: true));
+    store.remember(cache('GC2'));
+    store.remember(cache('GC3'));
+    store.trim(keep: view);
+
+    expect(store.cacheCount, lessThanOrEqualTo(2));
+    expect(
+      store.allCaches().firstWhere((c) => c.geocode == 'GC1').userFound,
+      isTrue,
+    );
+  });
+
   test('updateCache changes every copy and remember adds a standalone pin', () {
     final store = LoadedCacheStore();
     store.storeComplete(box: view, caches: pins, now: at);

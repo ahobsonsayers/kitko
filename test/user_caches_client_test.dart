@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kitko/api/cache_details.dart';
 import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/auth/session_store.dart';
 import 'package:http/http.dart';
@@ -601,5 +602,108 @@ var serverParameters = {
       requests.where((request) => request.url.path == '/my/logs.aspx'),
       hasLength(1),
     );
+  });
+
+  test(
+    'a My Logs sign-in page is a session expiry on every HTML call',
+    () async {
+      final client = clientWith((_) async => pageResponse(signInPage));
+      final details = const CacheDetails(
+        geocode: 'GC9XKQ1',
+        userToken: 'tkn-1',
+      );
+
+      await expectLater(
+        client.lookupCode('GC9XKQ1'),
+        throwsA(isA<SessionExpiredException>()),
+      );
+      await expectLater(
+        client.loadCacheDetails('GC9XKQ1'),
+        throwsA(isA<SessionExpiredException>()),
+      );
+      await expectLater(
+        client.fetchMyLogs(details),
+        throwsA(isA<SessionExpiredException>()),
+      );
+      await expectLater(
+        client.loadLogs(details),
+        throwsA(isA<SessionExpiredException>()),
+      );
+      await expectLater(
+        client.loadGallery(
+          const CacheDetails(geocode: 'GC9XKQ1', galleryGuid: 'g1'),
+        ),
+        throwsA(isA<SessionExpiredException>()),
+      );
+      await expectLater(
+        client.lookupTrackable('TB1ABC'),
+        throwsA(isA<SessionExpiredException>()),
+      );
+    },
+  );
+
+  test('a refresh during a DNF lookup ignores stale results', () async {
+    final entered = Completer<void>();
+    final gate = Completer<void>();
+    var lookups = 0;
+    final client = clientWith((request) async {
+      if (request.url.path == '/my/logs.aspx') {
+        if (request.method == 'POST') return Response(dnfPage2, 200);
+        return Response(dnfPage1, 200);
+      }
+      if (request.url.path == '/geocache/GC100') {
+        lookups++;
+        if (lookups == 1) {
+          entered.complete();
+          await gate.future;
+        }
+        return dnfPage('GC100', 'First DNF', logType: 3);
+      }
+      if (request.url.path.startsWith('/geocache/')) {
+        return dnfPage(request.url.pathSegments.last, 'Other', logType: 3);
+      }
+      return Response(searchRaw, 200);
+    });
+
+    final first = client.dnfCaches(take: 1);
+    await entered.future;
+    final refreshed = await client.dnfCaches(take: 1);
+    gate.complete();
+    await first;
+    final next = await client.dnfCaches(skip: 1, take: 1);
+
+    final codes = [
+      ...refreshed.caches,
+      ...next.caches,
+    ].map((cache) => cache.geocode).toList();
+    expect(codes, hasLength(2));
+    expect(codes.toSet(), hasLength(2));
+  });
+
+  test('found and owned keep Premium-only rows without coordinates', () async {
+    final client = clientWith(
+      (_) async => Response(
+        jsonEncode({
+          'total': 1,
+          'results': [
+            {
+              'code': 'GCPREM',
+              'name': 'Locked',
+              'geocacheType': 2,
+              'premiumOnly': true,
+            },
+          ],
+        }),
+        200,
+      ),
+    );
+
+    final found = await client.foundCaches(username: 'TestCacher');
+    expect(found.caches.single.geocode, 'GCPREM');
+    expect(found.caches.single.hasCoordinates, isFalse);
+
+    final owned = await client.ownedCaches(username: 'TestCacher');
+    expect(owned.caches.single.geocode, 'GCPREM');
+    expect(owned.caches.single.hasCoordinates, isFalse);
   });
 }

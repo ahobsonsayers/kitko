@@ -185,13 +185,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     _token = null;
     _cachedProfile = null;
     _cards.clear();
-    _dnfPager = null;
-    _dnfHeaders = null;
-    _dnfEntries.clear();
-    _dnfResolved = 0;
-    _dnfKept.clear();
-    _dnfDates.clear();
-    _dnfExhausted = false;
+    _resetDnf();
     _foundLogs.clear();
     _foundDates.clear();
     _labDates = null;
@@ -240,9 +234,21 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   Map<String, String>? _dnfHeaders;
   final _dnfEntries = <_LogEntry>[];
   int _dnfResolved = 0;
+  int _dnfGeneration = 0;
   final _dnfKept = <Cache>[];
   final _dnfDates = <String, String>{};
   bool _dnfExhausted = false;
+
+  void _resetDnf() {
+    _dnfGeneration++;
+    _dnfPager = null;
+    _dnfHeaders = null;
+    _dnfEntries.clear();
+    _dnfResolved = 0;
+    _dnfKept.clear();
+    _dnfDates.clear();
+    _dnfExhausted = false;
+  }
 
   static const _dnfPageCap = 1000;
 
@@ -291,6 +297,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         take: take,
         skip: skip,
       ),
+      allowMissingPremiumCoordinates: true,
     );
     if (!includeLogDates) return page;
     if (skip == 0) {
@@ -482,6 +489,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       take: take,
       skip: skip,
     ),
+    allowMissingPremiumCoordinates: true,
   );
 
   /// The caches this user logged a Did Not Find on and has not found.
@@ -490,17 +498,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// codes and dates. Each code is then resolved through the JSON search to
   /// get its current status and position.
   Future<SearchPage> dnfCaches({int take = 50, int skip = 0}) async {
-    if (skip == 0) {
-      _dnfPager = null;
-      _dnfHeaders = null;
-      _dnfEntries.clear();
-      _dnfResolved = 0;
-      _dnfKept.clear();
-      _dnfDates.clear();
-      _dnfExhausted = false;
-    }
+    if (skip == 0) _resetDnf();
+    final generation = _dnfGeneration;
     final wanted = (skip + take).clamp(0, _dnfPageCap).toInt();
-    await _resolveDnfUntil(wanted);
+    await _resolveDnfUntil(wanted, generation);
+    if (generation != _dnfGeneration) {
+      return const SearchPage(caches: [], total: 0);
+    }
     final start = skip.clamp(0, _dnfKept.length).toInt();
     final end = (start + take).clamp(0, _dnfKept.length).toInt();
     final slice = _dnfKept.sublist(start, end);
@@ -513,26 +517,37 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     return SearchPage(caches: slice, total: total, logDates: dates);
   }
 
-  Future<void> _resolveDnfUntil(int wanted) async {
+  Future<void> _resolveDnfUntil(int wanted, int generation) async {
     while (_dnfKept.length < wanted) {
+      if (generation != _dnfGeneration) return;
       if (_dnfResolved < _dnfEntries.length) {
-        await _resolveDnfChunk(wanted - _dnfKept.length);
+        await _resolveDnfChunk(wanted - _dnfKept.length, generation);
         continue;
       }
       if (_dnfExhausted) return;
-      await _readDnfPage();
+      await _readDnfPage(generation);
     }
   }
 
-  Future<void> _readDnfPage() async {
-    final pager = _dnfPager ??= _UserLogsPager(this, lt: 3);
-    final headers = _dnfHeaders ??= await _htmlHeaders();
+  Future<void> _readDnfPage(int generation) async {
+    var pager = _dnfPager;
+    if (pager == null) {
+      if (generation != _dnfGeneration) return;
+      pager = _dnfPager = _UserLogsPager(this, lt: 3);
+    }
+    var headers = _dnfHeaders;
+    if (headers == null) {
+      headers = await _htmlHeaders();
+      if (generation != _dnfGeneration) return;
+      _dnfHeaders = headers;
+    }
     if (!pager.hasMore) {
       _dnfExhausted = true;
       return;
     }
     final before = pager.entries.length;
     await pager.readNext(headers);
+    if (generation != _dnfGeneration) return;
     for (var i = before; i < pager.entries.length; i++) {
       final entry = pager.entries[i];
       _dnfEntries.add(entry);
@@ -543,7 +558,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     }
   }
 
-  Future<void> _resolveDnfChunk(int maxEntries) async {
+  Future<void> _resolveDnfChunk(int maxEntries, int generation) async {
     const workers = 4;
     final count = math.min(
       math.min(workers, maxEntries),
@@ -565,6 +580,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         }
       }),
     );
+    if (generation != _dnfGeneration) return;
     for (final (_, cache) in answers) {
       if (!cache.userFound) _dnfKept.add(cache);
     }
@@ -603,6 +619,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   Future<SearchPage> _searchPage(
     Uri uri, {
     ({double lat, double lon})? distanceOrigin,
+    bool allowMissingPremiumCoordinates = false,
   }) async {
     var response = await _search(uri);
     // A cached token can go stale while the website session is still fine:
@@ -616,7 +633,12 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       }
     }
     _checkStatus(response);
-    return _parsePage(response.body, distanceOrigin: distanceOrigin);
+    if (_isSignInBody(response.body)) throw SessionExpiredException();
+    return _parsePage(
+      response.body,
+      distanceOrigin: distanceOrigin,
+      allowMissingPremiumCoordinates: allowMissingPremiumCoordinates,
+    );
   }
 
   Future<http.Response> _search(Uri uri) async {
@@ -874,9 +896,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         )
         .timeout(_timeout);
     _checkStatus(response);
-    return parseCacheLogs(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-    );
+    final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+    if (_isSignInBody(body)) throw SessionExpiredException();
+    return parseCacheLogs(body);
   }
 
   @override
@@ -1128,6 +1150,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
     final html = utf8.decode(response.bodyBytes, allowMalformed: true);
     final document = html_parser.parse(html);
+    if (_isSignInPage(document)) throw SessionExpiredException();
     final name =
         document.querySelector('#ctl00_ContentBody_CacheName')?.text.trim() ??
         document.querySelector('h1.heading-3')?.text.trim();
@@ -1228,12 +1251,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     }
     _checkStatus(response);
 
+    final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+    if (_isSignInBody(html)) throw SessionExpiredException();
     final CacheDetails details;
     try {
-      details = parseCacheDetails(
-        utf8.decode(response.bodyBytes, allowMalformed: true),
-        geocode: code,
-      );
+      details = parseCacheDetails(html, geocode: code);
     } on FormatException {
       throw CacheDetailsException('Could not read cache $code');
     }
@@ -1274,10 +1296,10 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         )
         .timeout(_timeout);
     _checkStatus(response);
+    final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+    if (_isSignInBody(body)) throw SessionExpiredException();
 
-    final logs = parseCacheLogs(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-    );
+    final logs = parseCacheLogs(body);
     if (logPage == 1) _rememberLogs(code, logs);
     return logs;
   }
@@ -1306,10 +1328,10 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         )
         .timeout(_timeout);
     _checkStatus(response);
+    final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+    if (_isSignInBody(body)) throw SessionExpiredException();
 
-    final photos = parseGallery(
-      utf8.decode(response.bodyBytes, allowMalformed: true),
-    );
+    final photos = parseGallery(body);
     _rememberGallery(code, photos);
     return photos;
   }
@@ -1344,6 +1366,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final document = html_parser.parse(
       utf8.decode(response.bodyBytes, allowMalformed: true),
     );
+    if (_isSignInPage(document)) throw SessionExpiredException();
     if (document.querySelector('#ctl00_ContentBody_ErrorMessageLabel') !=
         null) {
       throw TrackableLookupException('No trackable with code $normalized');
@@ -1492,6 +1515,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   SearchPage _parsePage(
     String body, {
     ({double lat, double lon})? distanceOrigin,
+    bool allowMissingPremiumCoordinates = false,
   }) {
     final Object? json;
     try {
@@ -1512,7 +1536,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       try {
         final cache = Cache.fromJson(
           entry,
-          allowMissingPremiumCoordinates: distanceOrigin != null,
+          allowMissingPremiumCoordinates:
+              distanceOrigin != null || allowMissingPremiumCoordinates,
         );
         // Duplicate geocodes would give the map duplicate widget keys.
         if (!seen.add(cache.geocode)) continue;
