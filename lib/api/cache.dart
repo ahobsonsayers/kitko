@@ -87,7 +87,7 @@ class Cache {
     bool allowMissingPremiumCoordinates = false,
   }) {
     final premiumOnly = json['premiumOnly'] == true;
-    final typeId = _typeId(json['geocacheType']);
+    final typeId = _int(json['geocacheType']);
     final rawName = json['name'];
     final rawCode = json['code'];
     final coords = json['postedCoordinates'];
@@ -111,17 +111,14 @@ class Cache {
       userFound: json['userFound'] == true,
       userDidNotFind: json['userDidNotFind'] == true,
       premiumOnly: premiumOnly,
-      favoritePoints: _favoritePoints(json['favoritePoints']),
+      favoritePoints: _int(json['favoritePoints']),
       difficulty: _rating(json['difficulty']),
       terrain: _rating(json['terrain']),
       status: _status(json['cacheStatus']),
     );
   }
 
-  static int? _typeId(Object? raw) =>
-      raw is num && raw.isFinite ? raw.toInt() : null;
-
-  static int? _favoritePoints(Object? raw) =>
+  static int? _int(Object? raw) =>
       raw is num && raw.isFinite ? raw.toInt() : null;
 
   static double? _rating(Object? raw) =>

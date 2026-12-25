@@ -8,10 +8,10 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_animations/flutter_map_animations.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 import '../api/cache.dart';
+import '../api/error_message.dart';
 import '../api/geocaching_client.dart';
 import '../theme/motion.dart';
 import '../theme/scroll_feel.dart';
@@ -748,25 +748,8 @@ class _MapScreenState extends State<MapScreen>
       } else {
         _coolDownQuietly(e.retryAfter);
       }
-    } on http.ClientException {
-      _searchFailed(
-        'No connection to geocaching.com — check your network',
-        showLoader: showLoader,
-      );
-    } on SearchFailedException catch (e) {
-      _searchFailed(
-        e.statusCode < 0
-            ? 'The website sent a reply we could not read — try again'
-            : 'The site answered with an error (HTTP ${e.statusCode}) — try again',
-        showLoader: showLoader,
-      );
-    } on TimeoutException {
-      _searchFailed(
-        'The request timed out after 20s — try again',
-        showLoader: showLoader,
-      );
-    } on Object {
-      _searchFailed('Something went wrong — try again', showLoader: showLoader);
+    } on Object catch (error) {
+      _searchFailed(requestErrorMessage(error), showLoader: showLoader);
     }
   }
 

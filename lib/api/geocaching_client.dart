@@ -871,9 +871,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   @override
-  Future<List<CacheLog>> fetchMyLogs(
+  Future<List<CacheLog>> fetchMyLogs(CacheDetails details, {int logPage = 1}) =>
+      _fetchLogbook(details, logPage: logPage, includeSp: true);
+
+  Future<List<CacheLog>> _fetchLogbook(
     CacheDetails details, {
-    int logPage = 1,
+    required int logPage,
+    bool includeSp = false,
   }) async {
     final token = details.userToken;
     if (token == null || token.isEmpty) {
@@ -889,7 +893,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
               'idx': '$logPage',
               'num': '25',
               'decrypt': 'false',
-              'sp': 'true',
+              if (includeSp) 'sp': 'true',
             },
           ),
           headers: await _headers(),
@@ -1278,28 +1282,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         return cached;
       }
     }
-    final token = page.userToken;
-    if (token == null || token.isEmpty) {
-      throw CacheDetailsException('Could not read the logs of ${page.geocode}');
-    }
-    final response = await _client
-        .get(
-          Uri.parse('$_base/seek/geocache.logbook').replace(
-            queryParameters: {
-              'tkn': token,
-              'idx': '$logPage',
-              'num': '25',
-              'decrypt': 'false',
-            },
-          ),
-          headers: await _headers(),
-        )
-        .timeout(_timeout);
-    _checkStatus(response);
-    final body = utf8.decode(response.bodyBytes, allowMalformed: true);
-    if (_isSignInBody(body)) throw SessionExpiredException();
-
-    final logs = parseCacheLogs(body);
+    final logs = await _fetchLogbook(page, logPage: logPage);
     if (logPage == 1) _rememberLogs(code, logs);
     return logs;
   }
@@ -1704,7 +1687,7 @@ class _UserLogsPager {
     final document = html_parser.parse(
       utf8.decode(response.bodyBytes, allowMalformed: true),
     );
-    if (_isSignIn(document)) throw SessionExpiredException();
+    if (_client._isSignInPage(document)) throw SessionExpiredException();
 
     final form = document.querySelector('#aspnetForm');
     if (form != null) {
@@ -1790,9 +1773,4 @@ class _UserLogsPager {
     }
     return null;
   }
-
-  bool _isSignIn(Document document) =>
-      document.querySelector('input[name=UsernameOrEmail]') != null ||
-      document.querySelector('#UsernameOrEmail') != null ||
-      document.querySelector('form[action*="signin"]') != null;
 }

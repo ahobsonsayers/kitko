@@ -102,6 +102,10 @@ class PlaceSearch {
 
     final street = text(properties['street']);
     final house = text(properties['housenumber']);
+    final city = text(properties['city']);
+    final county = text(properties['county']);
+    final state = text(properties['state']);
+    final country = text(properties['country']);
     String? streetLine;
     if (street != null) {
       streetLine = house == null ? street : '$house $street';
@@ -109,20 +113,14 @@ class PlaceSearch {
     final name =
         text(properties['name']) ??
         streetLine ??
-        text(properties['city']) ??
-        text(properties['county']) ??
-        text(properties['state']) ??
-        text(properties['country']);
+        city ??
+        county ??
+        state ??
+        country;
     if (name == null) return null;
 
     final parts = <String>[];
-    for (final part in [
-      streetLine,
-      text(properties['city']),
-      text(properties['county']),
-      text(properties['state']),
-      text(properties['country']),
-    ]) {
+    for (final part in [streetLine, city, county, state, country]) {
       if (part == null) continue;
       if (part.toLowerCase() == name.toLowerCase()) continue;
       if (parts.any((p) => p.toLowerCase() == part.toLowerCase())) continue;
