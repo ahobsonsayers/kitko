@@ -91,7 +91,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       Uri.parse('https://www.geocaching.com/geocache/${widget.cache.geocode}');
 
   static final Uri _membershipUrl = Uri.parse(
-    'https://www.geocaching.com/account/membership',
+    'https://payments.geocaching.com/',
   );
 
   Future<void> _openLogForm() async {

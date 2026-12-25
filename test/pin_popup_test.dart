@@ -2236,7 +2236,7 @@ void main() {
 
     expect(
       opened.single.toString(),
-      'https://www.geocaching.com/account/membership',
+      'https://payments.geocaching.com/',
     );
   });
 
