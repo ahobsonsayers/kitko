@@ -117,18 +117,12 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
 
   Future<void> _openMembership() => _openExternal(_membershipUrl);
 
-  Future<void> _openExternal(Uri url) async {
-    bool opened;
-    try {
-      opened = await widget.openUrl(url);
-    } on Exception {
-      opened = false;
-    }
-    if (opened || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Could not open geocaching.com')),
-    );
-  }
+  Future<void> _openExternal(Uri url) => _openOrReport(
+    context,
+    url,
+    widget.openUrl,
+    'Could not open geocaching.com',
+  );
 
   Future<void> _openCoordinates() => _openInMap(
     context,
@@ -1222,18 +1216,13 @@ class _Trackables extends StatelessWidget {
     );
   }
 
-  Future<void> _open(BuildContext context, CacheTrackable trackable) async {
-    bool opened;
-    try {
-      opened = await openUrl(Uri.parse(trackable.url));
-    } on Exception {
-      opened = false;
-    }
-    if (opened || !context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Could not open geocaching.com')),
-    );
-  }
+  Future<void> _open(BuildContext context, CacheTrackable trackable) =>
+      _openOrReport(
+        context,
+        Uri.parse(trackable.url),
+        openUrl,
+        'Could not open geocaching.com',
+      );
 }
 
 class _Fact extends StatelessWidget {
@@ -1746,16 +1735,22 @@ Future<void> _openInMap(
   BuildContext context,
   Uri link,
   Future<bool> Function(Uri) openUrl,
+) => _openOrReport(context, link, openUrl, 'No map app found');
+
+Future<void> _openOrReport(
+  BuildContext context,
+  Uri url,
+  Future<bool> Function(Uri) openUrl,
+  String failure,
 ) async {
   bool opened;
   try {
-    opened = await openUrl(link);
+    opened = await openUrl(url);
   } on Exception {
     opened = false;
   }
   if (opened || !context.mounted) return;
-  ScaffoldMessenger.of(context)
-      .showSnackBar(const SnackBar(content: Text('No map app found')));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure)));
 }
 
 class _DetailRow extends StatelessWidget {
