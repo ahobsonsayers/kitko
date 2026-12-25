@@ -1,9 +1,10 @@
-<h1 align="center">
-  <img src="assets/branding/logo_mark.svg" width="240" alt="Kitko"><br>
-  Kitko
-</h1>
+<p align="center">
+  <img src="assets/branding/logo_mark.svg" width="240" alt="Kitko">
+</p>
 
-<p align="center">An unofficial Android geocaching client: sign in to geocaching.com once, then explore nearby caches on a map, open their details, and log finds from your phone.</p>
+<h1>Kitko</h1>
+
+<p>An unofficial Android geocaching client: sign in to geocaching.com once, then explore nearby caches on a map, open their details, and log finds from your phone.</p>
 
 Kitko uses the real geocaching.com account and website session. It is not affiliated with or endorsed by Groundspeak, Inc.
 
