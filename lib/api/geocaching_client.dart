@@ -845,9 +845,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   /// One CSRF refresh and resend, as the site's stale-token answer needs.
   Future<http.Response> _writeWithFreshCsrf(
-    Future<http.Response> Function(String csrf) send,
-  ) async {
-    final response = await send(await _csrfToken(refresh: true));
+    Future<http.Response> Function(String csrf) send, {
+    bool refreshFirst = true,
+  }) async {
+    final first = await _csrfToken(refresh: refreshFirst);
+    final response = await send(first);
     if (response.statusCode != 403) return response;
     return send(await _csrfToken(refresh: true));
   }
@@ -1039,10 +1041,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       return http.Response.fromStream(streamed);
     }
 
-    var response = await send(await _csrfToken());
-    if (response.statusCode == 403) {
-      response = await send(await _csrfToken(refresh: true));
-    }
+    final response = await _writeWithFreshCsrf(send, refreshFirst: false);
     _checkStatus(response);
     if (_isSignInBody(response.body)) throw SessionExpiredException();
     final decoded = _decodeJsonOrNull(response.body);
@@ -1076,10 +1075,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         )
         .timeout(_timeout);
 
-    var response = await send(await _csrfToken());
-    if (response.statusCode == 403) {
-      response = await send(await _csrfToken(refresh: true));
-    }
+    final response = await _writeWithFreshCsrf(send, refreshFirst: false);
     _checkStatus(response);
     if (_isSignInBody(response.body)) throw SessionExpiredException();
     final decoded = _decodeJsonOrNull(response.body);
@@ -1406,12 +1402,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// A 200 is not proof on its own: an anonymous call is redirected to the
   /// sign-in page and comes back as 200 with HTML.
   static bool _isToken(String body) {
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(body);
-    } on FormatException {
-      return false;
-    }
+    final decoded = _decodeJsonOrNull(body);
     return decoded is Map<String, dynamic> &&
         decoded['access_token'] is String &&
         decoded['token_type'] is String;
@@ -1459,12 +1450,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       }
       throw SearchFailedException(response.statusCode);
     }
-    final Object? json;
-    try {
-      json = jsonDecode(response.body);
-    } on FormatException {
-      throw SearchFailedException(-1);
-    }
+    final json = _decodeJsonOrNull(response.body);
     if (json is! Map<String, dynamic>) {
       throw SearchFailedException(-1);
     }
@@ -1500,12 +1486,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     ({double lat, double lon})? distanceOrigin,
     bool allowMissingPremiumCoordinates = false,
   }) {
-    final Object? json;
-    try {
-      json = jsonDecode(body);
-    } on FormatException {
-      return const SearchPage(caches: [], total: 0);
-    }
+    final json = _decodeJsonOrNull(body);
     if (json is! Map<String, dynamic>) {
       return const SearchPage(caches: [], total: 0);
     }

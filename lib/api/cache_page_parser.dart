@@ -271,10 +271,7 @@ String resolveHtmlLinks(String html, Uri pageUrl) {
   }
   for (final image in fragment.querySelectorAll('img')) {
     var src = image.attributes['src'];
-    if (src == null || src.isEmpty) {
-      src = image.attributes['data-src'];
-      if (src != null && src.isNotEmpty) image.attributes['src'] = src;
-    }
+    if (src == null || src.isEmpty) src = image.attributes['data-src'];
     if (src != null && src.isNotEmpty) {
       image.attributes['src'] = pageUrl.resolve(src).toString();
     }
