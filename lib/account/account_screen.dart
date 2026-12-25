@@ -70,21 +70,15 @@ class AccountScreenState extends State<AccountScreen> {
       setState(() => _profileLoading = false);
       widget.onSessionExpired();
     } on Object catch (error) {
-      _profileFailed(
-        requestErrorMessage(
+      if (!mounted) return;
+      setState(() {
+        _profileError = requestErrorMessage(
           error,
           fallback: 'Could not load your profile — try again',
-        ),
-      );
+        );
+        _profileLoading = false;
+      });
     }
-  }
-
-  void _profileFailed(String message) {
-    if (!mounted) return;
-    setState(() {
-      _profileError = message;
-      _profileLoading = false;
-    });
   }
 
   /// Returns to the hub. False when the hub is already showing.

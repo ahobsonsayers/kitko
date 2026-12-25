@@ -1398,22 +1398,21 @@ class _MapScreenState extends State<MapScreen>
     if (selected == null) return;
     final updated = selected.cache.afterLog(typeId);
     if (identical(updated, selected.cache)) return;
-    _store.updateCache(updated);
-    setState(() {
-      _caches = _store.allCaches();
-      _selected = (cache: updated, meters: selected.meters);
-      _rebuildMarkers();
-    });
+    _updateSelectedCache(updated, selected.meters);
   }
 
   void _onLogState(bool found, bool dnf) {
     final selected = _selected;
     if (selected == null) return;
     final updated = selected.cache.withLogState(found: found, dnf: dnf);
+    _updateSelectedCache(updated, selected.meters);
+  }
+
+  void _updateSelectedCache(Cache updated, double? meters) {
     _store.updateCache(updated);
     setState(() {
       _caches = _store.allCaches();
-      _selected = (cache: updated, meters: selected.meters);
+      _selected = (cache: updated, meters: meters);
       _rebuildMarkers();
     });
   }

@@ -55,8 +55,7 @@ class CacheFilter {
 
   bool matches(Cache cache) {
     final selectedTypes = typeIds;
-    if (selectedTypes != null &&
-        (cache.typeId == null || !selectedTypes.contains(cache.typeId))) {
+    if (selectedTypes != null && !selectedTypes.contains(cache.typeId)) {
       return false;
     }
     if (!_inRange(cache.difficulty, minDifficulty, maxDifficulty)) return false;

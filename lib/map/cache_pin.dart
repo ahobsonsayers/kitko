@@ -424,12 +424,6 @@ class _PinPainter extends CustomPainter {
     }
   }
 
-  Paint _stroke(Color color, double width) => Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeJoin = StrokeJoin.round
-    ..color = color
-    ..strokeWidth = width;
-
   @override
   bool shouldRepaint(_PinPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.selected != selected;
@@ -442,20 +436,19 @@ class _PinOutlinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawPath(
-      _scaledPinPath(size),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeJoin = StrokeJoin.round
-        ..color = color
-        ..strokeWidth = 3,
-    );
+    canvas.drawPath(_scaledPinPath(size), _stroke(color, 3));
   }
 
   @override
   bool shouldRepaint(_PinOutlinePainter oldDelegate) =>
       oldDelegate.color != color;
 }
+
+Paint _stroke(Color color, double width) => Paint()
+  ..style = PaintingStyle.stroke
+  ..strokeJoin = StrokeJoin.round
+  ..color = color
+  ..strokeWidth = width;
 
 Path _scaledPinPath(Size size) => _pinShape.transform(
   Matrix4.diagonal3Values(

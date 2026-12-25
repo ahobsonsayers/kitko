@@ -181,7 +181,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   bool get _locked => _posting || _postedReference != null || _finishing;
 
-  bool get _isFindType => _typeId == 2 || _typeId == 10 || _typeId == 11;
+  bool get _isFindType => LogType.all[_typeId]?.isFind ?? false;
 
   bool get _canFavorite =>
       _isFindType &&
