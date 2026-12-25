@@ -24,7 +24,7 @@ permissions:
 jobs:
   create-release:
     name: Create release
-    uses: ahobsonsayers/github-workflows/.github/workflows/release.yaml@e44296c9620e7ce459a68ca3340359a2119fb087
+    uses: ahobsonsayers/github-workflows/.github/workflows/release.yaml@main
     with:
       commit: ${{ inputs.commit }}
       fallback-bump: ${{ inputs.fallback-bump }}
@@ -33,7 +33,7 @@ jobs:
   build:
     name: Build
     needs: [create-release]
-    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@e44296c9620e7ce459a68ca3340359a2119fb087
+    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@main
     with:
       app-name: kitko
       build-mode: release

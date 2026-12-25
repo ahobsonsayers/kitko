@@ -11,12 +11,12 @@ permissions:
 jobs:
   lint:
     name: Lint
-    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-lint.yaml@e44296c9620e7ce459a68ca3340359a2119fb087
+    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-lint.yaml@main
 
   build:
     name: Build
     needs: [lint]
-    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@e44296c9620e7ce459a68ca3340359a2119fb087
+    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@main
     with:
       app-name: kitko
       build-mode: debug
