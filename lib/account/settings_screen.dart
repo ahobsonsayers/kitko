@@ -40,12 +40,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // its own selection; the app's rebuild never reaches this widget's fields.
   late ThemeMode _mode = widget.themeMode;
 
-  @override
-  void didUpdateWidget(covariant SettingsScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.themeMode != widget.themeMode) _mode = widget.themeMode;
-  }
-
   void _pickTheme(ThemeMode mode) {
     setState(() => _mode = mode);
     widget.onThemeModeChanged(mode);
