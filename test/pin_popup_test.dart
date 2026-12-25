@@ -2234,10 +2234,7 @@ void main() {
     );
     await tapVisible(tester, find.byKey(const ValueKey('get-premium')));
 
-    expect(
-      opened.single.toString(),
-      'https://payments.geocaching.com/',
-    );
+    expect(opened.single.toString(), 'https://payments.geocaching.com/');
   });
 
   testWidgets('a failed Premium link shows the geocaching.com SnackBar', (
