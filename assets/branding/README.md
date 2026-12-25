@@ -91,9 +91,14 @@ and `LicenseRegistry` in `lib/main.dart`). The SVG uses
 
 ## App icon and welcome pin
 
-- **App icon:** circular, background is the app light-mode surface `#F7FBF1`,
-  logo centred at about 72% of the circle height. No baked white square. (The
-  Android launcher mipmaps are not wired to this yet.)
+- **App icon:** background is the app light-mode surface `#F7FBF1`, with the
+  logo centred. Android launcher icons are wired in `android/app/src/main/res`:
+  adaptive background `@color/ic_launcher_background` (`#F7FBF1`), adaptive
+  foreground mipmaps with the logo at 48% of the 108dp canvas (fits the 72dp
+  visible circle), and legacy square/round PNGs at 72% of the icon height.
+  Regenerate from `logo_mark.svg` if the mark changes; keep no baked white
+  square. The splash logo `drawable-xxhdpi/launch_logo.png` uses the same mark,
+  so the S stays hidden behind the box front there too.
 - **Welcome screen:** pin fill is `colorScheme.primary` — darker green in light
   mode, lighter green in dark mode. The welcome background is the theme surface
   (`#F7FBF1` in light mode). The pin contains `logo_mark.svg`.
@@ -101,6 +106,8 @@ and `LicenseRegistry` in `lib/main.dart`). The SVG uses
 ## Editing notes / things we learned the hard way
 
 - Keep one SVG only. Do not recreate `logo.svg` with a white background.
+- Preserve the SVG aspect ratio when exporting PNGs (do not pass both `-w` and
+  `-h` to `rsvg-convert`); the viewBox is 711 × 785, not square.
 - The lip bottom edge must stay equal to the box front width (569).
 - Do not make the lid narrower than the compass or match the lip sides to the
   lid side direction — it starts to look like a cap/toaster.
