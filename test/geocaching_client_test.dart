@@ -592,39 +592,27 @@ void main() {
     ),
   );
 
-  test('a 429 on search carries the server delay', () async {
-    final client = await clientAnsweringSearch(
-      () => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
+  test('Retry-After headers map to bounded waits', () async {
+    final past = HttpDate.format(
+      DateTime.now().subtract(const Duration(minutes: 5)),
     );
-    await expectLater(
-      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
-      isRateLimited(const Duration(seconds: 30)),
-    );
-  });
-
-  test('a 429 without Retry-After falls back to a minute', () async {
-    final client = await clientAnsweringSearch(() => Response(fixtureRaw, 429));
-    await expectLater(
-      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
-      isRateLimited(const Duration(seconds: 60)),
-    );
-  });
-
-  test('an absurd Retry-After is clamped to the allowed range', () async {
-    final huge = await clientAnsweringSearch(
-      () => Response(fixtureRaw, 429, headers: {'retry-after': '7200'}),
-    );
-    final zero = await clientAnsweringSearch(
-      () => Response(fixtureRaw, 429, headers: {'retry-after': '0'}),
-    );
-    await expectLater(
-      huge.searchViewport(lat: 51.45, lon: -2.59, box: box),
-      isRateLimited(const Duration(seconds: 120)),
-    );
-    await expectLater(
-      zero.searchViewport(lat: 51.45, lon: -2.59, box: box),
-      isRateLimited(const Duration(seconds: 5)),
-    );
+    for (final (headers, seconds) in <(Map<String, String>, int)>[
+      ({'retry-after': '30'}, 30),
+      (const {}, 60),
+      ({'retry-after': '7200'}, 120),
+      ({'retry-after': '0'}, 5),
+      ({'retry-after': 'soon'}, 60),
+      ({'retry-after': past}, 5),
+    ]) {
+      final client = await clientAnsweringSearch(
+        () => Response(fixtureRaw, 429, headers: headers),
+      );
+      await expectLater(
+        client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+        isRateLimited(Duration(seconds: seconds)),
+        reason: '$headers',
+      );
+    }
   });
 
   test('a Retry-After date is honoured', () async {
@@ -643,29 +631,6 @@ void main() {
           inInclusiveRange(35, 45),
         ),
       ),
-    );
-  });
-
-  test('a garbage Retry-After falls back to a minute', () async {
-    final client = await clientAnsweringSearch(
-      () => Response(fixtureRaw, 429, headers: {'retry-after': 'soon'}),
-    );
-    await expectLater(
-      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
-      isRateLimited(const Duration(seconds: 60)),
-    );
-  });
-
-  test('a Retry-After in the past waits the minimum', () async {
-    final when = HttpDate.format(
-      DateTime.now().subtract(const Duration(minutes: 5)),
-    );
-    final client = await clientAnsweringSearch(
-      () => Response(fixtureRaw, 429, headers: {'retry-after': when}),
-    );
-    await expectLater(
-      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
-      isRateLimited(const Duration(seconds: 5)),
     );
   });
 

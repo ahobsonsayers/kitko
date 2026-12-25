@@ -209,17 +209,54 @@ void main() {
     });
   }
 
-  test('a sign-in page instead of a log reply is a dead session', () async {
-    final client = writeClient(
-      create: (_) async =>
-          Response('<html><form action="/account/signin"></form></html>', 200),
-    );
+  for (final (name, pattern, action)
+      in <(String, String, Future<Object?> Function(GeocachingClient))>[
+        (
+          'a log reply',
+          'createGeocacheLog',
+          (client) => client.createLog(draft()),
+        ),
+        (
+          'a delete answer',
+          'deleteGeocacheLog',
+          (client) => client.deleteLog('GL1'),
+        ),
+        (
+          'an upload answer',
+          '/api/live/v1/logs/GL123/images',
+          (client) => client.uploadLogPhoto('GL123', Uint8List.fromList([1])),
+        ),
+        (
+          'a replace answer',
+          '/api/live/v1/images/GL123/g1/replace',
+          (client) => client.describeLogPhoto(
+            'GL123',
+            'g1',
+            name: 'Red Bug',
+            description: '',
+          ),
+        ),
+      ]) {
+    test('a sign-in page instead of $name is a dead session', () async {
+      final client = clientWith((request) async {
+        if (request.url.path == '/api/auth/csrf') {
+          return Response('{"csrfToken":"csrf-1"}', 200);
+        }
+        if (request.url.path.contains(pattern)) {
+          return Response(
+            '<html><form action="/account/signin"></form></html>',
+            200,
+          );
+        }
+        return Response('', 404);
+      });
 
-    await expectLater(
-      client.createLog(draft()),
-      throwsA(isA<SessionExpiredException>()),
-    );
-  });
+      await expectLater(
+        action(client),
+        throwsA(isA<SessionExpiredException>()),
+      );
+    });
+  }
 
   test('a 403 refreshes the CSRF once and retries', () async {
     var creates = 0;
@@ -563,26 +600,6 @@ void main() {
     );
   });
 
-  test('a sign-in page instead of a delete answer is a dead session', () async {
-    final client = clientWith((request) async {
-      if (request.url.path == '/api/auth/csrf') {
-        return Response('{"csrfToken":"csrf-1"}', 200);
-      }
-      if (request.url.path.contains('deleteGeocacheLog')) {
-        return Response(
-          '<html><form action="/account/signin"></form></html>',
-          200,
-        );
-      }
-      return Response('', 404);
-    });
-
-    await expectLater(
-      client.deleteLog('GL1'),
-      throwsA(isA<SessionExpiredException>()),
-    );
-  });
-
   test('a delete refusal keeps the site message', () async {
     final client = clientWith((request) async {
       if (request.url.path == '/api/auth/csrf') {
@@ -608,57 +625,6 @@ void main() {
       ),
     );
   });
-
-  test(
-    'a sign-in page instead of an upload answer is a dead session',
-    () async {
-      final client = clientWith((request) async {
-        if (request.url.path == '/api/auth/csrf') {
-          return Response('{"csrfToken":"csrf-1"}', 200);
-        }
-        if (request.url.path == '/api/live/v1/logs/GL123/images') {
-          return Response(
-            '<html><form action="/account/signin"></form></html>',
-            200,
-          );
-        }
-        return Response('', 404);
-      });
-
-      await expectLater(
-        client.uploadLogPhoto('GL123', Uint8List.fromList([1])),
-        throwsA(isA<SessionExpiredException>()),
-      );
-    },
-  );
-
-  test(
-    'a sign-in page instead of a replace answer is a dead session',
-    () async {
-      final client = clientWith((request) async {
-        if (request.url.path == '/api/auth/csrf') {
-          return Response('{"csrfToken":"csrf-1"}', 200);
-        }
-        if (request.url.path == '/api/live/v1/images/GL123/g1/replace') {
-          return Response(
-            '<html><form action="/account/signin"></form></html>',
-            200,
-          );
-        }
-        return Response('', 404);
-      });
-
-      await expectLater(
-        client.describeLogPhoto(
-          'GL123',
-          'g1',
-          name: 'Red Bug',
-          description: '',
-        ),
-        throwsA(isA<SessionExpiredException>()),
-      );
-    },
-  );
 
   test('requestErrorMessage returns the site message', () {
     expect(

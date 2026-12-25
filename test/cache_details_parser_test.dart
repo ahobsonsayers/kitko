@@ -71,22 +71,20 @@ void main() {
     expect(details.attributes.map((a) => a.negative), [false, true]);
   });
 
-  test('a size alt that names itself renders as one word', () {
-    final details = parse(
-      '<h1 id="ctl00_ContentBody_CacheName">C</h1>'
-      '<img src="/images/icons/container/small.png" alt="Size: small">',
-    );
+  test('a size reads from its alt text or icon file in sentence case', () {
+    for (final (image, size) in [
+      (
+        '<img src="/images/icons/container/small.png" alt="Size: small">',
+        'Small',
+      ),
+      ('<img src="/images/icons/container/not_chosen.png">', 'Not chosen'),
+    ]) {
+      final details = parse(
+        '<h1 id="ctl00_ContentBody_CacheName">C</h1>$image',
+      );
 
-    expect(details.size, 'Small');
-  });
-
-  test('a size taken from the icon file is sentence case', () {
-    final details = parse(
-      '<h1 id="ctl00_ContentBody_CacheName">C</h1>'
-      '<img src="/images/icons/container/not_chosen.png">',
-    );
-
-    expect(details.size, 'Not chosen');
+      expect(details.size, size, reason: image);
+    }
   });
 
   test('parses waypoints and trackables', () {

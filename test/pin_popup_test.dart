@@ -830,35 +830,25 @@ void main() {
     expect(actionIcon('code', Icons.copy), findsOneWidget);
   });
 
-  testWidgets('the row itself is not a tap target', (tester) async {
-    final urls = await pumpCardOpening(tester);
-    await expand(tester);
+  for (final (key, text) in [
+    ('code-row', 'Code'),
+    ('waypoint-0-Parking', 'Parking'),
+  ]) {
+    testWidgets('$key is not a tap target', (tester) async {
+      final urls = await pumpCardOpening(tester);
+      await expand(tester);
 
-    await tapVisible(
-      tester,
-      find.descendant(
-        of: find.byKey(const ValueKey('code-row')),
-        matching: find.text('Code'),
-      ),
-    );
+      await tapVisible(
+        tester,
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.text(text),
+        ),
+      );
 
-    expect(urls, isEmpty);
-  });
-
-  testWidgets('a waypoint name is not a tap target', (tester) async {
-    final urls = await pumpCardOpening(tester);
-    await expand(tester);
-
-    await tapVisible(
-      tester,
-      find.descendant(
-        of: find.byKey(const ValueKey('waypoint-0-Parking')),
-        matching: find.text('Parking'),
-      ),
-    );
-
-    expect(urls, isEmpty);
-  });
+      expect(urls, isEmpty);
+    });
+  }
 
   testWidgets('a missing map app says so', (tester) async {
     await pumpCardOpening(tester, opens: false);
@@ -1137,21 +1127,11 @@ void main() {
     });
   }
 
-  testWidgets('the page favourite count wins over the search result', (
-    tester,
-  ) async {
-    final loader = FakeDetailsLoader(page: _page);
-    await pumpCard(tester, cache: _countedCache, loader: loader);
-    await expand(tester);
-
-    expect(find.text('Favourites'), findsOneWidget);
-    expect(find.text('42'), findsOneWidget);
-    expect(find.text('12'), findsNothing);
-  });
-
-  testWidgets('favourites fall back to the search result', (tester) async {
-    final loader = FakeDetailsLoader(
-      page: const CacheDetails(
+  for (final (name, page, shown, hidden) in [
+    ('the page favourite count wins', _page, '42', '12'),
+    (
+      'favourites fall back to the search result',
+      const CacheDetails(
         geocode: 'GC9XKQ1',
         difficulty: 2,
         terrain: 3.5,
@@ -1159,13 +1139,20 @@ void main() {
         owner: 'MapFan',
         placedDate: '05/03/2019',
       ),
-    );
-    await pumpCard(tester, cache: _countedCache, loader: loader);
-    await expand(tester);
+      '12',
+      '42',
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      final loader = FakeDetailsLoader(page: page);
+      await pumpCard(tester, cache: _countedCache, loader: loader);
+      await expand(tester);
 
-    expect(find.text('Favourites'), findsOneWidget);
-    expect(find.text('12'), findsOneWidget);
-  });
+      expect(find.text('Favourites'), findsOneWidget);
+      expect(find.text(shown), findsOneWidget);
+      expect(find.text(hidden), findsNothing);
+    });
+  }
 
   testWidgets('a missing fact keeps its column', (tester) async {
     final loader = FakeDetailsLoader(
@@ -2588,23 +2575,25 @@ void main() {
     expect(find.byKey(const ValueKey('my-logs')), findsNothing);
   });
 
-  testWidgets('the card offers Log cache when the loader can post', (
-    tester,
-  ) async {
-    await pumpCard(tester, loader: _CardLogger(page: _page));
-    await expand(tester);
+  for (final (name, loader, count) in <(String, CacheDetailsLoader, int)>[
+    (
+      'the card offers Log cache when the loader can post',
+      _CardLogger(page: _page),
+      1,
+    ),
+    (
+      'the card hides Log cache when the loader cannot post',
+      FakeDetailsLoader(page: _page),
+      0,
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      await pumpCard(tester, loader: loader);
+      await expand(tester);
 
-    expect(find.byKey(const ValueKey('log-cache')), findsOneWidget);
-  });
-
-  testWidgets('the card hides Log cache when the loader cannot post', (
-    tester,
-  ) async {
-    await pumpCard(tester, loader: FakeDetailsLoader(page: _page));
-    await expand(tester);
-
-    expect(find.byKey(const ValueKey('log-cache')), findsNothing);
-  });
+      expect(find.byKey(const ValueKey('log-cache')), findsNWidgets(count));
+    });
+  }
 
   testWidgets('tapping Log cache opens the form', (tester) async {
     await pumpCard(tester, loader: _CardLogger(page: _page));

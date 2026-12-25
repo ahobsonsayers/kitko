@@ -44,17 +44,23 @@ void main() {
     expect(LogType.of(5)!.confirms, isTrue);
   });
 
-  test("the site's own name finds the type", () {
-    expect(LogType.fromName('Found it')?.id, 2);
-    expect(LogType.fromName("Didn't find it")?.id, 3);
-    expect(LogType.fromName('Write note')?.id, 4);
-    expect(LogType.fromName('Needs maintenance')?.id, 45);
-    expect(LogType.fromName('Something new'), isNull);
-  });
-
-  test("the site's new attention names find their types", () {
-    expect(LogType.fromName('Owner attention requested')?.id, 45);
-    expect(LogType.fromName('Reviewer attention requested')?.id, 7);
+  test('the site names find their types', () {
+    for (final (name, id) in <(String, int?)>[
+      ('Found it', 2),
+      ("Didn't find it", 3),
+      ('Write note', 4),
+      ('Needs maintenance', 45),
+      ('Owner attention requested', 45),
+      ('Reviewer attention requested', 7),
+      ('Needs Maintenance', 45),
+      ('Owner Maintenance', 46),
+      ('Webcam Photo Taken', 11),
+      ('Temporarily Disable Listing', 22),
+      ('Didn\u2019t find it', 3),
+      ('Something new', null),
+    ]) {
+      expect(LogType.fromName(name)?.id, id, reason: name);
+    }
   });
 
   test('the problem tile reads as the job', () {

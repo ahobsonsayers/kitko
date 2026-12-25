@@ -179,12 +179,20 @@ void main() {
     expect(find.text('Found it'), findsOneWidget);
   });
 
-  testWidgets('a failed fetch keeps the cache on screen', (tester) async {
+  testWidgets('a failed fetch shows Retry and Retry asks again', (
+    tester,
+  ) async {
     logger.formError = SearchFailedException(500);
     await open(tester);
 
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('SideTracked - New Malden'), findsOneWidget);
+    logger.formError = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Found it'), findsOneWidget);
+    expect(logger.formCalls, 2);
   });
 
   testWidgets('a dead session on open says it once and Sign in leaves', (
@@ -199,21 +207,6 @@ void main() {
 
     expect(sessionExpired, isTrue);
     expect(find.byType(LogCacheScreen), findsNothing);
-  });
-
-  testWidgets('a failed fetch shows Retry and Retry asks again', (
-    tester,
-  ) async {
-    logger.formError = SearchFailedException(500);
-    await open(tester);
-
-    expect(find.text('Retry'), findsOneWidget);
-    logger.formError = null;
-    await tester.tap(find.text('Retry'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Found it'), findsOneWidget);
-    expect(logger.formCalls, 2);
   });
 
   testWidgets('a page with no types offers only Close', (tester) async {
@@ -231,19 +224,17 @@ void main() {
     expect(find.byType(LogCacheScreen), findsNothing);
   });
 
-  testWidgets('Found it is selected by default', (tester) async {
-    logger.form = const LogFormInfo(logTypes: [2, 3, 4, 45]);
-    await open(tester);
+  for (final (name, types, label) in [
+    ('Found it', [2, 3, 4, 45], 'Post find'),
+    ('without Found it', [3, 4], 'Post DNF'),
+  ]) {
+    testWidgets('$name selects the matching default type', (tester) async {
+      logger.form = LogFormInfo(logTypes: types);
+      await open(tester);
 
-    expect(find.text('Post find'), findsOneWidget);
-  });
-
-  testWidgets('without Found it the first type is selected', (tester) async {
-    logger.form = const LogFormInfo(logTypes: [3, 4]);
-    await open(tester);
-
-    expect(find.text('Post DNF'), findsOneWidget);
-  });
+      expect(find.text(label), findsOneWidget);
+    });
+  }
 
   testWidgets('choosing a type changes the button', (tester) async {
     await open(tester);
@@ -642,28 +633,32 @@ void main() {
     expect(logger.inventoryCalls, 0);
   });
 
-  testWidgets('a page with no trackables loads the inventory', (tester) async {
-    logger.form = const LogFormInfo(logTypes: [2]);
-    logger.inventory = const [
-      InventoryTrackable(referenceCode: 'TB9', name: 'Bug 9'),
-    ];
-    await open(tester);
+  for (final (name, form, inventory, shown) in [
+    (
+      'an empty page',
+      const LogFormInfo(logTypes: [2]),
+      const [InventoryTrackable(referenceCode: 'TB9', name: 'Bug 9')],
+      'Bug 9',
+    ),
+    (
+      'more than twenty',
+      pageWithTrackables(20, total: 21),
+      [
+        for (var index = 0; index < 21; index++)
+          InventoryTrackable(referenceCode: 'TB$index', name: 'Bug $index'),
+      ],
+      'Bug 20',
+    ),
+  ]) {
+    testWidgets('$name loads the full inventory', (tester) async {
+      logger.form = form;
+      logger.inventory = inventory;
+      await open(tester);
 
-    expect(logger.inventoryCalls, 1);
-    expect(find.text('Bug 9', skipOffstage: false), findsOneWidget);
-  });
-
-  testWidgets('more than twenty loads the full inventory', (tester) async {
-    logger.form = pageWithTrackables(20, total: 21);
-    logger.inventory = [
-      for (var index = 0; index < 21; index++)
-        InventoryTrackable(referenceCode: 'TB$index', name: 'Bug $index'),
-    ];
-    await open(tester);
-
-    expect(logger.inventoryCalls, 1);
-    expect(find.text('Bug 20', skipOffstage: false), findsOneWidget);
-  });
+      expect(logger.inventoryCalls, 1);
+      expect(find.text(shown, skipOffstage: false), findsOneWidget);
+    });
+  }
 
   for (final (action, kind) in [
     ('Visit', TrackableActionKind.visit),
@@ -734,40 +729,43 @@ void main() {
     );
   });
 
-  testWidgets('a basic account has no favourite row', (tester) async {
-    logger.profileValue = const UserProfile(
-      username: 'TestCacher',
-      referenceCode: 'PR1',
-    );
-    await open(tester);
+  for (final (name, prepare) in <(String, Future<void> Function(WidgetTester))>[
+    (
+      'a basic account',
+      (tester) async {
+        logger.profileValue = const UserProfile(
+          username: 'TestCacher',
+          referenceCode: 'PR1',
+        );
+        await open(tester);
+      },
+    ),
+    (
+      'zero points',
+      (tester) async {
+        premium(points: 0);
+        await open(tester);
+      },
+    ),
+    (
+      'a note',
+      (tester) async {
+        premium();
+        await open(tester);
+        await tester.tap(find.text('Write note'));
+        await tester.pump();
+      },
+    ),
+  ]) {
+    testWidgets('$name hides the favourite row', (tester) async {
+      await prepare(tester);
 
-    expect(
-      find.text('Add a favourite point', skipOffstage: false),
-      findsNothing,
-    );
-  });
-
-  testWidgets('zero points hides the favourite row', (tester) async {
-    premium(points: 0);
-    await open(tester);
-
-    expect(
-      find.text('Add a favourite point', skipOffstage: false),
-      findsNothing,
-    );
-  });
-
-  testWidgets('a note hides the favourite row', (tester) async {
-    premium();
-    await open(tester);
-    await tester.tap(find.text('Write note'));
-    await tester.pump();
-
-    expect(
-      find.text('Add a favourite point', skipOffstage: false),
-      findsNothing,
-    );
-  });
+      expect(
+        find.text('Add a favourite point', skipOffstage: false),
+        findsNothing,
+      );
+    });
+  }
 
   testWidgets('the favourite switch reaches the draft', (tester) async {
     premium();

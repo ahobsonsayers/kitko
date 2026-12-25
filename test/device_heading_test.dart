@@ -16,7 +16,6 @@ void main() {
   setUp(FlutterCompass.resetEvents);
 
   tearDown(() {
-    FlutterCompass.resetEvents();
     messenger.setMockMethodCallHandler(methods, null);
     messenger.setMockStreamHandler(events, null);
   });
