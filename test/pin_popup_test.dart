@@ -1324,29 +1324,18 @@ void main() {
     expect(find.text('You did not find this'), findsNothing);
   });
 
-  testWidgets('the peek row marks a found cache without expanding', (
-    tester,
-  ) async {
-    await pumpCard(tester, cache: _foundCache);
+  for (final (cache, icon, color) in [
+    (_foundCache, PhosphorIconsFill.smiley, foundFaceColor),
+    (_dnfCache, PhosphorIconsFill.smileySad, dnfFaceColor),
+  ]) {
+    testWidgets('the peek row marks a ${cache.userFound ? 'found' : 'DNF'} '
+        'cache without expanding', (tester) async {
+      await pumpCard(tester, cache: cache);
 
-    expect(find.byType(StatusFace), findsOneWidget);
-    expect(
-      tester.widget<Icon>(find.byIcon(PhosphorIconsFill.smiley)).color,
-      foundFaceColor,
-    );
-  });
-
-  testWidgets('the peek row marks a DNF cache red without expanding', (
-    tester,
-  ) async {
-    await pumpCard(tester, cache: _dnfCache);
-
-    expect(find.byType(StatusFace), findsOneWidget);
-    expect(
-      tester.widget<Icon>(find.byIcon(PhosphorIconsFill.smileySad)).color,
-      dnfFaceColor,
-    );
-  });
+      expect(find.byType(StatusFace), findsOneWidget);
+      expect(tester.widget<Icon>(find.byIcon(icon)).color, color);
+    });
+  }
 
   testWidgets('a disabled cache warns under the title', (tester) async {
     final loader = FakeDetailsLoader(
@@ -1719,15 +1708,21 @@ void main() {
     expect(find.byKey(const ValueKey('trackable-1-Blue Bug')), findsOneWidget);
   });
 
-  testWidgets('waypoints explain themselves on request', (tester) async {
-    final loader = FakeDetailsLoader(page: _page);
-    await pumpCard(tester, loader: loader);
-    await expand(tester);
+  for (final (name, key, snippet) in [
+    ('waypoints', 'help-waypoints', 'A waypoint is an extra place'),
+    ('trackables', 'help-trackables', 'A trackable is a tag'),
+    ('attributes', 'help-attributes', 'Attributes are the site'),
+  ]) {
+    testWidgets('$name explain themselves on request', (tester) async {
+      final loader = FakeDetailsLoader(page: _page);
+      await pumpCard(tester, loader: loader);
+      await expand(tester);
 
-    await tapVisible(tester, find.byKey(const ValueKey('help-waypoints')));
+      await tapVisible(tester, find.byKey(ValueKey(key)));
 
-    expect(find.textContaining('A waypoint is an extra place'), findsOneWidget);
-  });
+      expect(find.textContaining(snippet), findsOneWidget);
+    });
+  }
 
   testWidgets('a trackable opens its page on geocaching.com', (tester) async {
     final opened = <Uri>[];
@@ -1750,16 +1745,6 @@ void main() {
       opened.single.toString(),
       'https://www.geocaching.com/track/details.aspx?tracker=TB1ABC',
     );
-  });
-
-  testWidgets('trackables explain themselves on request', (tester) async {
-    final loader = FakeDetailsLoader(page: _page);
-    await pumpCard(tester, loader: loader);
-    await expand(tester);
-
-    await tapVisible(tester, find.byKey(const ValueKey('help-trackables')));
-
-    expect(find.textContaining('A trackable is a tag'), findsOneWidget);
   });
 
   testWidgets('waypoint and trackable headers carry their icons', (
@@ -2348,16 +2333,6 @@ void main() {
     expect(find.text('1 / 1'), findsNothing);
   });
 
-  testWidgets('attributes explain themselves on request', (tester) async {
-    final loader = FakeDetailsLoader(page: _page);
-    await pumpCard(tester, loader: loader);
-    await expand(tester);
-
-    await tapVisible(tester, find.byKey(const ValueKey('help-attributes')));
-
-    expect(find.textContaining('Attributes are the site'), findsOneWidget);
-  });
-
   testWidgets('photo thumbnails are labelled for screen readers', (
     tester,
   ) async {
@@ -2413,55 +2388,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a description link with a non-web scheme is ignored', (
-    tester,
-  ) async {
-    final opened = <Uri>[];
-    final loader = FakeDetailsLoader(
-      page: const CacheDetails(
-        geocode: 'GC9XKQ1',
-        descriptionHtml: '<p><a href="javascript:alert(1)">open me</a></p>',
-      ),
-    );
-    await pumpCard(
-      tester,
-      loader: loader,
-      openUrl: (uri) async {
-        opened.add(uri);
-        return true;
-      },
-    );
-    await expand(tester);
+  for (final (name, href, expected) in [
+    ('ignores a non-web scheme', 'javascript:alert(1)', null),
+    (
+      'opens its absolute address',
+      '../seek/x',
+      'https://www.geocaching.com/seek/x',
+    ),
+  ]) {
+    testWidgets('a description link $name', (tester) async {
+      final opened = <Uri>[];
+      final loader = FakeDetailsLoader(
+        page: CacheDetails(
+          geocode: 'GC9XKQ1',
+          descriptionHtml: '<p><a href="$href">open me</a></p>',
+        ),
+      );
+      await pumpCard(
+        tester,
+        loader: loader,
+        openUrl: (uri) async {
+          opened.add(uri);
+          return true;
+        },
+      );
+      await expand(tester);
 
-    await tester.tapOnText(find.textRange.ofSubstring('open me'));
-    await tester.pumpAndSettle();
+      await tester.tapOnText(find.textRange.ofSubstring('open me'));
+      await tester.pumpAndSettle();
 
-    expect(opened, isEmpty);
-  });
-
-  testWidgets('a description link opens its absolute address', (tester) async {
-    final opened = <Uri>[];
-    final loader = FakeDetailsLoader(
-      page: const CacheDetails(
-        geocode: 'GC9XKQ1',
-        descriptionHtml: '<p><a href="../seek/x">open me</a></p>',
-      ),
-    );
-    await pumpCard(
-      tester,
-      loader: loader,
-      openUrl: (uri) async {
-        opened.add(uri);
-        return true;
-      },
-    );
-    await expand(tester);
-
-    await tester.tapOnText(find.textRange.ofSubstring('open me'));
-    await tester.pumpAndSettle();
-
-    expect(opened.single.toString(), 'https://www.geocaching.com/seek/x');
-  });
+      expect(
+        opened.map((uri) => uri.toString()).toList(),
+        expected == null ? isEmpty : [expected],
+      );
+    });
+  }
 
   testWidgets('a log picture opens the viewer at its own index', (
     tester,

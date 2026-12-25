@@ -17,29 +17,40 @@ void main() {
     lon: -2.59,
   );
 
+  Future<void> pumpList(
+    WidgetTester tester, {
+    required Future<SearchPage> Function(int) fetch,
+    ValueChanged<Cache>? onShowOnMap,
+    bool? isPremium,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: PagedCacheList(
+          fetch: fetch,
+          emptyText: 'Nothing',
+          mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
+          onShowOnMap: onShowOnMap ?? (_) {},
+          onSessionExpired: () {},
+          isPremium: isPremium,
+        ),
+      ),
+    ),
+  );
+
   testWidgets('loads the next page when the list nears its end', (
     tester,
   ) async {
     final skips = <int>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PagedCacheList(
-            fetch: (skip) async {
-              skips.add(skip);
-              final first = skip;
-              return SearchPage(
-                caches: [for (var n = first; n < first + 20; n++) cache(n)],
-                total: 40,
-              );
-            },
-            emptyText: 'Nothing',
-            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
-            onShowOnMap: (_) {},
-            onSessionExpired: () {},
-          ),
-        ),
-      ),
+    await pumpList(
+      tester,
+      fetch: (skip) async {
+        skips.add(skip);
+        final first = skip;
+        return SearchPage(
+          caches: [for (var n = first; n < first + 20; n++) cache(n)],
+          total: 40,
+        );
+      },
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -66,20 +77,10 @@ void main() {
       hasCoordinates: false,
       premiumOnly: true,
     );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PagedCacheList(
-            fetch: (skip) async =>
-                const SearchPage(caches: [premium], total: 1),
-            emptyText: 'Nothing',
-            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
-            onShowOnMap: (_) {},
-            onSessionExpired: () {},
-            isPremium: false,
-          ),
-        ),
-      ),
+    await pumpList(
+      tester,
+      fetch: (skip) async => const SearchPage(caches: [premium], total: 1),
+      isPremium: false,
     );
     await tester.pumpAndSettle();
 
@@ -90,25 +91,17 @@ void main() {
     tester,
   ) async {
     var shown = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PagedCacheList(
-            fetch: (skip) async => SearchPage(
-              caches: [
-                cache(1),
-                Cache.unresolved('GCX', name: 'Gone Cache'),
-              ],
-              total: 2,
-              logDates: {'GC1': '11/20/2026', 'GCX': '11/18/2026'},
-            ),
-            emptyText: 'Nothing',
-            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
-            onShowOnMap: (_) => shown++,
-            onSessionExpired: () {},
-          ),
-        ),
+    await pumpList(
+      tester,
+      fetch: (skip) async => SearchPage(
+        caches: [
+          cache(1),
+          Cache.unresolved('GCX', name: 'Gone Cache'),
+        ],
+        total: 2,
+        logDates: {'GC1': '11/20/2026', 'GCX': '11/18/2026'},
       ),
+      onShowOnMap: (_) => shown++,
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -127,21 +120,12 @@ void main() {
     tester,
   ) async {
     final skips = <int>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PagedCacheList(
-            fetch: (skip) async {
-              skips.add(skip);
-              return SearchPage(caches: [cache(1)], total: 1);
-            },
-            emptyText: 'Nothing',
-            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
-            onShowOnMap: (_) {},
-            onSessionExpired: () {},
-          ),
-        ),
-      ),
+    await pumpList(
+      tester,
+      fetch: (skip) async {
+        skips.add(skip);
+        return SearchPage(caches: [cache(1)], total: 1);
+      },
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -159,27 +143,18 @@ void main() {
   ) async {
     final skips = <int>[];
     final pending = Completer<SearchPage>();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PagedCacheList(
-            fetch: (skip) {
-              skips.add(skip);
-              if (skip == 20) return pending.future;
-              return Future.value(
-                SearchPage(
-                  caches: [for (var n = skip; n < skip + 20; n++) cache(n)],
-                  total: 60,
-                ),
-              );
-            },
-            emptyText: 'Nothing',
-            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
-            onShowOnMap: (_) {},
-            onSessionExpired: () {},
+    await pumpList(
+      tester,
+      fetch: (skip) {
+        skips.add(skip);
+        if (skip == 20) return pending.future;
+        return Future.value(
+          SearchPage(
+            caches: [for (var n = skip; n < skip + 20; n++) cache(n)],
+            total: 60,
           ),
-        ),
-      ),
+        );
+      },
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -201,21 +176,12 @@ void main() {
 
   testWidgets('an empty list can still be pulled to refresh', (tester) async {
     final skips = <int>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PagedCacheList(
-            fetch: (skip) async {
-              skips.add(skip);
-              return SearchPage(caches: const [], total: 0);
-            },
-            emptyText: 'Nothing',
-            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
-            onShowOnMap: (_) {},
-            onSessionExpired: () {},
-          ),
-        ),
-      ),
+    await pumpList(
+      tester,
+      fetch: (skip) async {
+        skips.add(skip);
+        return const SearchPage(caches: [], total: 0);
+      },
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -231,24 +197,15 @@ void main() {
 
   testWidgets('stops at the site cap when more pages exist', (tester) async {
     final skips = <int>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: PagedCacheList(
-            fetch: (skip) async {
-              skips.add(skip);
-              return SearchPage(
-                caches: [for (var n = skip; n < skip + 50; n++) cache(n)],
-                total: 5000,
-              );
-            },
-            emptyText: 'Nothing',
-            mapReference: MapReference()..centre = (lat: 51.45, lon: -2.59),
-            onShowOnMap: (_) {},
-            onSessionExpired: () {},
-          ),
-        ),
-      ),
+    await pumpList(
+      tester,
+      fetch: (skip) async {
+        skips.add(skip);
+        return SearchPage(
+          caches: [for (var n = skip; n < skip + 50; n++) cache(n)],
+          total: 5000,
+        );
+      },
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));

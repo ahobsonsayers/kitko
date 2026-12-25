@@ -90,33 +90,20 @@ void main() {
     expect(await search.search('nowhere'), isEmpty);
   });
 
-  test('a failed request is reported', () async {
-    final search = PlaceSearch(
-      client: MockClient((_) async => Response('busy', 429)),
-    );
-    expect(
-      () => search.search('Bristol'),
-      throwsA(isA<PlaceSearchException>()),
-    );
-  });
-
-  test('unreadable JSON is reported, not thrown raw', () async {
-    final search = PlaceSearch(
-      client: MockClient((_) async => Response('<html>', 200)),
-    );
-    expect(
-      () => search.search('Bristol'),
-      throwsA(isA<PlaceSearchException>()),
-    );
-  });
-
-  test('a reply without features is reported, not thrown raw', () async {
-    final search = PlaceSearch(
-      client: MockClient((_) async => Response('{"nope": true}', 200)),
-    );
-    expect(
-      () => search.search('Bristol'),
-      throwsA(isA<PlaceSearchException>()),
-    );
+  test('failed, unreadable, and featureless replies are reported', () async {
+    for (final (body, status) in [
+      ('busy', 429),
+      ('<html>', 200),
+      ('{"nope": true}', 200),
+    ]) {
+      final search = PlaceSearch(
+        client: MockClient((_) async => Response(body, status)),
+      );
+      await expectLater(
+        search.search('Bristol'),
+        throwsA(isA<PlaceSearchException>()),
+        reason: '$status $body',
+      );
+    }
   });
 }

@@ -490,43 +490,29 @@ void main() {
     expect(find.textContaining('HTTP 500'), findsOneWidget);
   });
 
-  testWidgets('a browser that fails is reported', (tester) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.contains('/track/details.aspx')) {
-          return Response(trackablePage, 200);
-        }
-        return Response('{"total": 0, "results": []}', 200);
-      },
-      openUrl: (_) async => throw Exception('no browser'),
-    );
+  for (final (name, openUrl) in <(String, Future<bool> Function(Uri))>[
+    ('fails', (_) async => throw Exception('no browser')),
+    ('refuses', (_) async => false),
+  ]) {
+    testWidgets('a browser that $name is reported', (tester) async {
+      await pump(
+        tester,
+        site: (request) async {
+          if (request.url.path.contains('/track/details.aspx')) {
+            return Response(trackablePage, 200);
+          }
+          return Response('{"total": 0, "results": []}', 200);
+        },
+        openUrl: openUrl,
+      );
 
-    await searchFor(tester, 'TB7VEQH');
-    await tester.tap(find.byKey(const ValueKey('search-trackable-TB7VEQH')));
-    await tester.pump();
+      await searchFor(tester, 'TB7VEQH');
+      await tester.tap(find.byKey(const ValueKey('search-trackable-TB7VEQH')));
+      await tester.pump();
 
-    expect(find.text('Could not open geocaching.com'), findsOneWidget);
-  });
-
-  testWidgets('a browser that refuses is reported', (tester) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.contains('/track/details.aspx')) {
-          return Response(trackablePage, 200);
-        }
-        return Response('{"total": 0, "results": []}', 200);
-      },
-      openUrl: (_) async => false,
-    );
-
-    await searchFor(tester, 'TB7VEQH');
-    await tester.tap(find.byKey(const ValueKey('search-trackable-TB7VEQH')));
-    await tester.pump();
-
-    expect(find.text('Could not open geocaching.com'), findsOneWidget);
-  });
+      expect(find.text('Could not open geocaching.com'), findsOneWidget);
+    });
+  }
 
   testWidgets('an incomplete code searches places only', (tester) async {
     await pump(

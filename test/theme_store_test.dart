@@ -17,18 +17,14 @@ void main() {
     }
   });
 
-  test('a value it does not know reads as system', () async {
-    SharedPreferences.setMockInitialValues({'theme.mode': 'darkk'});
-    expect(await const SharedPreferencesThemeStore().read(), ThemeMode.system);
-  });
-
-  test('an empty value reads as system', () async {
-    SharedPreferences.setMockInitialValues({'theme.mode': ''});
-    expect(await const SharedPreferencesThemeStore().read(), ThemeMode.system);
-  });
-
-  test('a value stored as a number reads as system', () async {
-    SharedPreferences.setMockInitialValues({'theme.mode': 7});
-    expect(await const SharedPreferencesThemeStore().read(), ThemeMode.system);
+  test('unknown, empty, and non-string values read as system', () async {
+    for (final value in ['darkk', '', 7]) {
+      SharedPreferences.setMockInitialValues({'theme.mode': value});
+      expect(
+        await const SharedPreferencesThemeStore().read(),
+        ThemeMode.system,
+        reason: '$value',
+      );
+    }
   });
 }

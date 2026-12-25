@@ -246,50 +246,28 @@ void main() {
     expect(none.favoritePoints, isNull);
   });
 
-  test('copyWith keeps the favourite points', () {
+  test('copyWith keeps the fields it does not change', () {
     const cache = Cache(
       geocode: 'GCFAV',
       name: 'Favourite',
-      typeId: 2,
-      typeName: 'Traditional Cache',
-      lat: 51,
-      lon: -2,
-      favoritePoints: 7,
-    );
-
-    expect(cache.copyWith(userFound: true).favoritePoints, 7);
-  });
-
-  test('copyWith keeps an estimated distance', () {
-    const cache = Cache(
-      geocode: 'GCPREM',
-      name: 'Members Only',
       typeId: 8,
       typeName: 'Unknown (Mystery)',
       lat: 0,
       lon: 0,
       hasCoordinates: false,
       premiumOnly: true,
+      favoritePoints: 7,
       estimatedDistanceMeters: 700,
-    );
-
-    expect(cache.copyWith(userFound: true).estimatedDistanceMeters, 700);
-  });
-
-  test('copyWith keeps difficulty, terrain and status', () {
-    const cache = Cache(
-      geocode: 'GCFILTER',
-      name: 'Filtered',
-      typeId: 2,
-      typeName: 'Traditional Cache',
-      lat: 51,
-      lon: -2,
       difficulty: 2.5,
       terrain: 3.0,
       status: CacheStatus.disabled,
     );
 
     final changed = cache.copyWith(userFound: true);
+    expect(changed.hasCoordinates, isFalse);
+    expect(changed.premiumOnly, isTrue);
+    expect(changed.favoritePoints, 7);
+    expect(changed.estimatedDistanceMeters, 700);
     expect(changed.difficulty, 2.5);
     expect(changed.terrain, 3.0);
     expect(changed.status, CacheStatus.disabled);

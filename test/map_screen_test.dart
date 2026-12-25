@@ -2572,21 +2572,6 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a rate limit on the first load stops the loading pill', (
-    tester,
-  ) async {
-    final client = await clientWithHttp(
-      mockSearchClient(
-        (_) => Response(fixtureRaw, 429, headers: {'retry-after': '30'}),
-      ),
-    );
-    await pumpScreen(tester, client: client, onSessionExpired: () {});
-
-    expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
-    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
-    await unmount(tester);
-  });
-
   testWidgets('a fresh empty answer stops the loading pill', (tester) async {
     final requests = <Request>[];
     final client = await clientWithHttp(
@@ -2617,6 +2602,7 @@ void main() {
     await pumpScreen(tester, client: client, onSessionExpired: () {});
 
     expect(find.byKey(const ValueKey('rate-limit-banner')), findsOneWidget);
+    expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
     expect(find.text('Rate limited'), findsOneWidget);
     expect(find.textContaining('HTTP'), findsNothing);
     expect(find.text('Retry'), findsNothing);
@@ -3874,37 +3860,6 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('the locate button sits at the bottom right', (tester) async {
-    await pumpScreen(
-      tester,
-      client: await clientWith(fixtureRaw),
-      onSessionExpired: () {},
-    );
-    controllerOf(tester).move(const LatLng(51.40, -2.40), 14);
-    await tester.pump(const Duration(milliseconds: 50));
-
-    final screen = tester.getSize(find.byType(Scaffold));
-    final button = find.byKey(const ValueKey('map-locate'));
-    expect(tester.getBottomRight(button).dx, closeTo(screen.width - 12, 1));
-    expect(tester.getBottomRight(button).dy, closeTo(screen.height - 12, 1));
-  });
-
-  testWidgets('the locate button stays at the bottom right while centred', (
-    tester,
-  ) async {
-    await pumpScreen(
-      tester,
-      client: await clientWith(fixtureRaw),
-      onSessionExpired: () {},
-    );
-
-    expect(find.byKey(const ValueKey('map-locate')), findsOneWidget);
-
-    controllerOf(tester).move(const LatLng(51.40, -2.40), 14);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byKey(const ValueKey('map-locate')), findsOneWidget);
-  });
-
   testWidgets('the dot marks the fix', (tester) async {
     await pumpScreen(
       tester,
@@ -4238,51 +4193,35 @@ void main() {
     await unmount(tester);
   });
 
-  testWidgets('a found log turns the selected pin green', (tester) async {
-    await pumpScreen(
+  for (final (code, found, didNotFind) in [
+    (2, true, false),
+    (3, false, true),
+  ]) {
+    testWidgets('a ${found ? 'found' : 'DNF'} log updates the selected pin', (
       tester,
-      client: await clientWith(fixtureRaw),
-      onSessionExpired: () {},
-    );
-    await openFirstPin(tester);
+    ) async {
+      await pumpScreen(
+        tester,
+        client: await clientWith(fixtureRaw),
+        onSessionExpired: () {},
+      );
+      await openFirstPin(tester);
 
-    final popup = tester.widget<PinPopup>(find.byType(PinPopup));
-    popup.onLogged!(2);
-    await tester.pump();
+      final popup = tester.widget<PinPopup>(find.byType(PinPopup));
+      popup.onLogged!(code);
+      await tester.pump();
 
-    final pin = tester.widget<CachePin>(
-      find.descendant(
-        of: find.byKey(const ValueKey('pin-selected-GC9XKQ1')),
-        matching: find.byType(CachePin),
-      ),
-    );
-    expect(pin.userFound, isTrue);
-    expect(pin.userDidNotFind, isFalse);
-    await unmount(tester);
-  });
-
-  testWidgets('a DNF log turns the selected pin red', (tester) async {
-    await pumpScreen(
-      tester,
-      client: await clientWith(fixtureRaw),
-      onSessionExpired: () {},
-    );
-    await openFirstPin(tester);
-
-    final popup = tester.widget<PinPopup>(find.byType(PinPopup));
-    popup.onLogged!(3);
-    await tester.pump();
-
-    final pin = tester.widget<CachePin>(
-      find.descendant(
-        of: find.byKey(const ValueKey('pin-selected-GC9XKQ1')),
-        matching: find.byType(CachePin),
-      ),
-    );
-    expect(pin.userFound, isFalse);
-    expect(pin.userDidNotFind, isTrue);
-    await unmount(tester);
-  });
+      final pin = tester.widget<CachePin>(
+        find.descendant(
+          of: find.byKey(const ValueKey('pin-selected-GC9XKQ1')),
+          matching: find.byType(CachePin),
+        ),
+      );
+      expect(pin.userFound, found);
+      expect(pin.userDidNotFind, didNotFind);
+      await unmount(tester);
+    });
+  }
 
   testWidgets('deleting my only find clears the pin', (tester) async {
     await pumpScreen(

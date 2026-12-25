@@ -26,16 +26,12 @@ void main() {
     expect(await store.read(), (lat: 48.86, lon: 2.35));
   });
 
-  test('a corrupt stored view is ignored', () async {
-    for (final raw in ['not json', '[]', '{"lat": "x", "lon": 0}', '{}']) {
-      SharedPreferences.setMockInitialValues({'map.view': raw});
-
-      expect(await SharedPreferencesMapViewStore().read(), isNull, reason: raw);
-    }
-  });
-
-  test('an impossible stored position is ignored', () async {
+  test('corrupt and impossible stored views are ignored', () async {
     for (final raw in [
+      'not json',
+      '[]',
+      '{"lat": "x", "lon": 0}',
+      '{}',
       '{"lat": 91, "lon": 0}',
       '{"lat": 0, "lon": 181}',
       '{"lat": "NaN", "lon": 0}',

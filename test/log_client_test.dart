@@ -192,36 +192,22 @@ void main() {
     ]);
   });
 
-  test('a sign-in page from the CSRF call is a dead session', () async {
-    final client = clientWith((request) async {
-      if (request.url.path == '/api/auth/csrf') {
-        return Response(
-          '<html><form action="/account/signin"></form></html>',
-          200,
-        );
-      }
-      return Response('', 200);
+  for (final (name, body) in [
+    ('form', '<html><form action="/account/signin"></form></html>'),
+    ('id', '<html><input id="UsernameOrEmail"></html>'),
+  ]) {
+    test('a $name sign-in page from the CSRF call is a dead session', () async {
+      final client = clientWith((request) async {
+        if (request.url.path == '/api/auth/csrf') return Response(body, 200);
+        return Response('', 200);
+      });
+
+      await expectLater(
+        client.createLog(draft()),
+        throwsA(isA<SessionExpiredException>()),
+      );
     });
-
-    await expectLater(
-      client.createLog(draft()),
-      throwsA(isA<SessionExpiredException>()),
-    );
-  });
-
-  test('an id-only sign-in page is a dead session too', () async {
-    final client = clientWith((request) async {
-      if (request.url.path == '/api/auth/csrf') {
-        return Response('<html><input id="UsernameOrEmail"></html>', 200);
-      }
-      return Response('', 200);
-    });
-
-    await expectLater(
-      client.createLog(draft()),
-      throwsA(isA<SessionExpiredException>()),
-    );
-  });
+  }
 
   test('a sign-in page instead of a log reply is a dead session', () async {
     final client = writeClient(

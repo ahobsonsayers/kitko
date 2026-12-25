@@ -172,19 +172,11 @@ void main() {
     await open(tester, settle: false);
 
     expect(find.text('Opening the log form…'), findsOneWidget);
+    expect(find.text('SideTracked - New Malden'), findsOneWidget);
 
     logger.formGate!.complete(logger.form);
     await tester.pumpAndSettle();
     expect(find.text('Found it'), findsOneWidget);
-  });
-
-  testWidgets('the loading state names the cache it is opening', (
-    tester,
-  ) async {
-    logger.formGate = Completer();
-    await open(tester, settle: false);
-
-    expect(find.text('SideTracked - New Malden'), findsOneWidget);
   });
 
   testWidgets('a failed fetch keeps the cache on screen', (tester) async {
@@ -673,39 +665,27 @@ void main() {
     expect(find.text('Bug 20', skipOffstage: false), findsOneWidget);
   });
 
-  testWidgets('a visit reaches the draft as type 75', (tester) async {
-    logger.form = pageWithTrackables(1);
-    await open(tester);
-    await reveal(tester, find.byKey(const ValueKey('trackable-TB0')));
-    await tester.tap(find.text('Do nothing'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Visit').last);
-    await tester.pumpAndSettle();
-    type(tester, 'TFTC');
-    await tester.pump();
+  for (final (action, kind) in [
+    ('Visit', TrackableActionKind.visit),
+    ('Drop', TrackableActionKind.drop),
+  ]) {
+    testWidgets('$action reaches the draft as ${kind.name}', (tester) async {
+      logger.form = pageWithTrackables(1);
+      await open(tester);
+      await reveal(tester, find.byKey(const ValueKey('trackable-TB0')));
+      await tester.tap(find.text('Do nothing'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action).last);
+      await tester.pumpAndSettle();
+      type(tester, 'TFTC');
+      await tester.pump();
 
-    await tester.tap(find.text('Post find'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Post find'));
+      await tester.pumpAndSettle();
 
-    expect(logger.lastDraft!.trackables.single.kind, TrackableActionKind.visit);
-  });
-
-  testWidgets('a drop reaches the draft as type 14', (tester) async {
-    logger.form = pageWithTrackables(1);
-    await open(tester);
-    await reveal(tester, find.byKey(const ValueKey('trackable-TB0')));
-    await tester.tap(find.text('Do nothing'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Drop').last);
-    await tester.pumpAndSettle();
-    type(tester, 'TFTC');
-    await tester.pump();
-
-    await tester.tap(find.text('Post find'));
-    await tester.pumpAndSettle();
-
-    expect(logger.lastDraft!.trackables.single.kind, TrackableActionKind.drop);
-  });
+      expect(logger.lastDraft!.trackables.single.kind, kind);
+    });
+  }
 
   testWidgets('a trackable dropdown names its trackable', (tester) async {
     logger.form = pageWithTrackables(1);

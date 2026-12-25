@@ -217,27 +217,24 @@ void main() {
     expect(find.textContaining('did not say'), findsNothing);
   });
 
-  testWidgets('a log whose date cannot be read offers delete only', (
-    tester,
-  ) async {
-    logger.myLogs = [log(date: 'not a date')];
-    await open(tester);
+  for (final (name, entry, message) in [
+    ('unreadable date', log(date: 'not a date'), 'cannot be read'),
+    ('unreadable type', log(type: 'Something new'), 'type cannot be read'),
+    (
+      'Update coordinates',
+      log(type: 'Update coordinates'),
+      'edited on the site',
+    ),
+  ]) {
+    testWidgets('a log with $name offers delete only', (tester) async {
+      logger.myLogs = [entry];
+      await open(tester);
 
-    expect(find.textContaining('cannot be read'), findsOneWidget);
-    expect(find.byKey(const ValueKey('edit-GL1')), findsNothing);
-    expect(find.byKey(const ValueKey('delete-GL1')), findsOneWidget);
-  });
-
-  testWidgets('a log whose type cannot be read offers delete only', (
-    tester,
-  ) async {
-    logger.myLogs = [log(type: 'Something new')];
-    await open(tester);
-
-    expect(find.textContaining('type cannot be read'), findsOneWidget);
-    expect(find.byKey(const ValueKey('edit-GL1')), findsNothing);
-    expect(find.byKey(const ValueKey('delete-GL1')), findsOneWidget);
-  });
+      expect(find.textContaining(message), findsOneWidget);
+      expect(find.byKey(const ValueKey('edit-GL1')), findsNothing);
+      expect(find.byKey(const ValueKey('delete-GL1')), findsOneWidget);
+    });
+  }
 
   testWidgets('a busy cache reads the next page of my logs', (tester) async {
     logger.myLogs = [
@@ -294,15 +291,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(states, [(false, false)]);
-  });
-
-  testWidgets('an Update coordinates log offers delete only', (tester) async {
-    logger.myLogs = [log(type: 'Update coordinates')];
-    await open(tester);
-
-    expect(find.textContaining('edited on the site'), findsOneWidget);
-    expect(find.byKey(const ValueKey('edit-GL1')), findsNothing);
-    expect(find.byKey(const ValueKey('delete-GL1')), findsOneWidget);
   });
 
   testWidgets('an empty list says so', (tester) async {
