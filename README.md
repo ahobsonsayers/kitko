@@ -14,13 +14,13 @@ Kitko uses the real geocaching.com account and website session. It is not affili
 
 ## Features
 
-- Sign in on the real geocaching.com website in a WebView, with the session kept in secure storage.
-- Map view built on OpenFreeMap vector tiles, with cache pins, clustering, filters, compass and locate controls.
-- Map / List switch for browsing loaded caches, plus place search.
-- Cache cards and details with descriptions, logs, images and Premium-only markers.
-- Account tab with your Found, Did Not Find (DNF) and owned cache lists.
-- Logging form for the log types the site offers, with rich text, dates, photos and trackables; logs can be edited.
-- Light, dark and system themes, with map attribution and open source licences in the app.
+- **Find caches around you.** Browse nearby caches on a map with type-coloured pins and clustering, or switch to a list of what is loaded.
+- **Narrow the search.** Filter by cache type, difficulty, terrain, status, found state and Premium-only, then search for a place name or a GC or trackable code.
+- **See what you are walking into.** Open a cache for its size, difficulty, terrain, owner, description, hint, recent logs, photos, waypoints, trackables and attributes.
+- **Log finds in the field.** Post Found it, Didn't find it, Write note or Report a problem with rich text, a date, photos, a favourite point and trackables. Edit your logs later from the cache.
+- **Keep track of your caching.** See your Found, Did Not Find and Owned caches in one place, and spot found caches on the map by their badge.
+- **Use your existing account.** Sign in with geocaching.com and keep using the same account for browsing and logging.
+- **Free and private.** No Premium membership is required. Premium-only caches stay clearly marked and locked for Basic accounts, and Kitko has no separate account, ads, analytics or tracking.
 
 ## Screenshots
 
