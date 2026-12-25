@@ -1,11 +1,18 @@
-# Kitko
+<p align="center">
+  <img src="assets/branding/logo_mark.svg" width="96" alt="Kitko">
+</p>
 
-<img src="assets/branding/logo_mark.svg" alt="Kitko" width="120" />
+<h1 align="center">Kitko</h1>
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Install with Obtainium](https://img.shields.io/badge/Install-with%20Obtainium-blue)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.arranhs.kitko%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fahobsonsayers%2Fkitko%22%2C%22author%22%3A%22ahobsonsayers%22%2C%22name%22%3A%22Kitko%22%7D)
+<p align="center">An unofficial Android geocaching client: sign in to geocaching.com once, then explore nearby caches on a map, open their details, and log finds from your phone.</p>
 
-An unofficial Android geocaching client: sign in to geocaching.com once, then explore nearby caches on a map, open their details, and log finds from your phone.
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.arranhs.kitko%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fahobsonsayers%2Fkitko%22%2C%22author%22%3A%22ahobsonsayers%22%2C%22name%22%3A%22Kitko%22%7D"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="80"></a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT license"></a>
+</p>
 
 Kitko uses the real geocaching.com account and website session. It is not affiliated with or endorsed by Groundspeak, Inc.
 
@@ -18,6 +25,15 @@ Kitko uses the real geocaching.com account and website session. It is not affili
 - Account tab with your Found, Did Not Find (DNF) and owned cache lists.
 - Logging form for the log types the site offers, with rich text, dates, photos and trackables; logs can be edited.
 - Light, dark and system themes, with map attribution and open source licences in the app.
+
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshots/map.png" width="200" alt="Map view">
+  <img src="assets/screenshots/cache-details.png" width="200" alt="Cache details">
+  <img src="assets/screenshots/cache-list.png" width="200" alt="Cache list">
+  <img src="assets/screenshots/log-form.png" width="200" alt="Log form">
+</p>
 
 ## Requirements
 
