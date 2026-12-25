@@ -4,8 +4,9 @@
 background. It is used by the welcome screen, the README and the pubspec asset.
 There is no second `logo.svg`.
 
-The mark is rendered at 1024 × 1024. `art` is translated `(0, -28.5)`; the
-visible art sits at roughly x 220–803, y 184–841 (583 × 657).
+The mark renders at 711 × 785. `art` is translated `(0, -28.5)`; the visible
+art sits at x 220–803, y 184–841 (583 × 657). The viewBox adds 64 padding on
+every side so the mark keeps breathing room when used as an icon.
 
 ## How it is built
 

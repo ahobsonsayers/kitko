@@ -180,8 +180,8 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 
 The logo is the one place outside the map allowed its own richer greens and
 gold. `assets/branding/logo_mark.svg` is the single source of truth (transparent,
-1024 viewBox, no background). The detailed construction and editing notes live
-in `assets/branding/README.md`.
+711×785 viewBox with 64 padding, no background). The detailed construction and
+editing notes live in `assets/branding/README.md`.
 
 - **Ink** `#1A3520`: outlines, ticks, dial letters and needle outline. Slightly
   deeper than `on-surface`.
