@@ -308,6 +308,7 @@ void main() {
         .colorScheme;
     expect(lightPin.color, lightScheme.primary);
 
+    await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(
       KitkoApp(
         sessionGateway: InMemorySecureStorage(),
@@ -315,6 +316,10 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(
+      Theme.of(tester.element(find.byType(WelcomeScreen))).brightness,
+      Brightness.dark,
+    );
     final darkPin = tester.widget<PinMark>(find.byType(PinMark));
     final darkScheme = Theme.of(tester.element(find.byType(PinMark)))
         .colorScheme;
