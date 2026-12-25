@@ -188,7 +188,7 @@ editing notes live in `assets/branding/README.md`.
 - **Kitko green gradient** `#8DAB37 → #89A336`: lid lip, box front and light
   diagonal stripes. Dark stripes `#35722C`; lid interior `#5B7C2E` / `#5C7D2D`;
   box support `#5D812E`; K fill `#A0C894`.
-- **Kitko gold** `#FCCF65 → #FBBF45 → #F5B039`: compass case rim. Chosen
+- **Kitko gold** `#FCCF65 → #FBBD45 → #F5B039`: compass case rim. Chosen
   brighter and less brown at the dark end than a default metallic gradient.
 - **Compass cream** `#FEF9E8 → #FBF3DD`: dial face, with shade `#E7DCBA` at 75%;
   needle white `#FEF7E3`, shade `#E9E0C2`, red `#F4473E` / `#DC3B32`.
