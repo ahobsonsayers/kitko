@@ -8,6 +8,7 @@ import 'map/map_reference.dart';
 import 'map/map_screen.dart';
 import 'map/map_view_store.dart';
 import 'search/place_search.dart';
+import 'search/search_history_store.dart';
 import 'search/search_screen.dart';
 
 /// The app after login: search, map and account in one bottom bar.
@@ -25,6 +26,7 @@ class HomeShell extends StatefulWidget {
     this.initialView,
     this.viewStore,
     this.placeSearch,
+    this.searchHistoryStore,
     this.themeMode = ThemeMode.system,
     required this.onThemeModeChanged,
   });
@@ -37,6 +39,7 @@ class HomeShell extends StatefulWidget {
   final MapView? initialView;
   final MapViewStore? viewStore;
   final PlaceSearch? placeSearch;
+  final SearchHistoryStore? searchHistoryStore;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
 
@@ -125,6 +128,7 @@ class _HomeShellState extends State<HomeShell> {
                     onShowPlace: _showPlaceOnMap,
                     onSessionExpired: widget.onSessionExpired,
                     placeSearch: widget.placeSearch,
+                    historyStore: widget.searchHistoryStore,
                   )
                 : const SizedBox.shrink(),
             MapScreen(

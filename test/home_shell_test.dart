@@ -10,6 +10,7 @@ import 'package:kitko/map/pin_popup.dart';
 import 'package:kitko/search/place_search.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/in_memory_secure_storage.dart';
 import 'support/mock_client.dart';
@@ -33,6 +34,7 @@ var serverParameters = {
   var loggedOut = false;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     requests = [];
     loggedOut = false;
   });

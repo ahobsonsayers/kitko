@@ -12,6 +12,7 @@ import 'package:kitko/main.dart';
 import 'package:kitko/main.dart' as app;
 import 'package:kitko/map/cache_pin.dart';
 import 'package:kitko/map/map_screen.dart';
+import 'package:kitko/search/search_history_store.dart';
 import 'package:kitko/theme/scroll_feel.dart';
 import 'package:kitko/theme/theme_store.dart';
 import 'package:http/http.dart';
@@ -72,6 +73,7 @@ void main() {
     final gateway = InMemorySecureStorage();
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'dead'});
+    await SharedPreferencesSearchHistoryStore().save(['Bristol']);
 
     final client = GeocachingClient(
       session,
@@ -106,6 +108,7 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 1));
     expect(find.text('STUB-LOGIN'), findsOneWidget);
     expect(gateway.data['gc_session_cookies'] ?? '', isEmpty);
+    expect(await SharedPreferencesSearchHistoryStore().read(), isEmpty);
 
     searchStatus = 200;
     await tester.tap(find.text('STUB-LOGIN'));
@@ -432,6 +435,7 @@ void main() {
     final gateway = InMemorySecureStorage();
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'tok'});
+    await SharedPreferencesSearchHistoryStore().save(['Bristol']);
     final client = _SpyClient(
       session,
       client: MockClient((request) async {
@@ -470,6 +474,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(client.resets, 1, reason: 'the next sign-in must start clean');
+    expect(await SharedPreferencesSearchHistoryStore().read(), isEmpty);
   });
 
   testWidgets('a theme change is not animated', (tester) async {

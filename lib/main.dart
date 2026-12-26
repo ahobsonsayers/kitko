@@ -11,6 +11,7 @@ import 'package:kitko/auth/welcome_screen.dart';
 import 'package:kitko/home_shell.dart';
 import 'package:kitko/map/map_screen.dart';
 import 'package:kitko/map/map_view_store.dart';
+import 'package:kitko/search/search_history_store.dart';
 import 'package:kitko/theme/app_theme.dart';
 import 'package:kitko/theme/scroll_feel.dart';
 import 'package:kitko/theme/theme_store.dart';
@@ -51,6 +52,7 @@ class KitkoApp extends StatefulWidget {
     this.mapLayer,
     this.viewStore,
     this.themeStore,
+    this.searchHistoryStore,
     this.initialThemeMode = ThemeMode.system,
   });
 
@@ -61,6 +63,7 @@ class KitkoApp extends StatefulWidget {
   final Widget? mapLayer;
   final MapViewStore? viewStore;
   final ThemeStore? themeStore;
+  final SearchHistoryStore? searchHistoryStore;
 
   /// Read before the first frame so a stored dark theme never flashes light.
   final ThemeMode initialThemeMode;
@@ -73,6 +76,7 @@ class _KitkoAppState extends State<KitkoApp> {
   late final SessionStore _session;
   late final GeocachingClient _client;
   late final ThemeStore _themeStore;
+  late final SearchHistoryStore _searchHistory;
   MapView? _initialView;
   late Future<bool> _hasSession;
   late ThemeMode _themeMode;
@@ -88,6 +92,8 @@ class _KitkoAppState extends State<KitkoApp> {
       _session,
     );
     _themeStore = widget.themeStore ?? const SharedPreferencesThemeStore();
+    _searchHistory =
+        widget.searchHistoryStore ?? SharedPreferencesSearchHistoryStore();
     _themeMode = widget.initialThemeMode;
     _hasSession = _start();
   }
@@ -116,6 +122,11 @@ class _KitkoAppState extends State<KitkoApp> {
         await _session.clear();
       } on Exception {
         // Storage failure must not block the re-login route.
+      }
+      try {
+        await _searchHistory.clear();
+      } on Exception {
+        // Same for the search history.
       }
       try {
         await WebviewCookieManager().clearCookies();
@@ -188,6 +199,7 @@ class _KitkoAppState extends State<KitkoApp> {
             mapLayer: widget.mapLayer,
             initialView: _initialView,
             viewStore: widget.viewStore,
+            searchHistoryStore: _searchHistory,
           );
         },
       ),
