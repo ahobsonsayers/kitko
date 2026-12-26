@@ -28,15 +28,21 @@ void main() {
     await session.saveUserAgent('TestUA/1.0');
   });
 
-  GeocachingClient clientWith(FutureOr<Response> Function(Request) answer) =>
-      GeocachingClient(
-        session,
-        client: MockClient((request) async {
-          requests.add(request);
-          if (request.url.path.contains('oauth/token')) return tokenResponse();
-          return answer(request);
-        }),
-      );
+  GeocachingClient clientWith(
+    FutureOr<Response> Function(Request) answer, {
+    FutureOr<Response> Function(Request)? token,
+    DateTime Function()? now,
+  }) => GeocachingClient(
+    session,
+    client: MockClient((request) async {
+      requests.add(request);
+      if (request.url.path.contains('oauth/token')) {
+        return token == null ? tokenResponse() : token(request);
+      }
+      return answer(request);
+    }),
+    now: now ?? DateTime.now,
+  );
 
   test('the log form reads the page', () async {
     final client = clientWith((_) async => Response(logPage, 200));
@@ -159,6 +165,35 @@ void main() {
     expect(body['logText'], '<p>TFTC</p>');
     expect(body['trackables'], isEmpty);
     expect(body.containsKey('usedFavoritePoint'), isFalse);
+  });
+
+  test('the token refreshes at 80% of its lifetime', () async {
+    var clock = DateTime(2026, 1, 1);
+    var tokens = 0;
+    final client = clientWith(
+      (_) async => Response('3', 200),
+      now: () => clock,
+      token: (_) {
+        tokens++;
+        return Response(
+          jsonEncode({
+            'access_token': 'at-$tokens',
+            'token_type': 'Bearer',
+            'expires_in': 100,
+          }),
+          200,
+        );
+      },
+    );
+
+    await client.loadFavoritePoints('PR1');
+    clock = clock.add(const Duration(seconds: 79));
+    await client.loadFavoritePoints('PR1');
+    expect(tokens, 1);
+
+    clock = clock.add(const Duration(seconds: 2));
+    await client.loadFavoritePoints('PR1');
+    expect(tokens, 2);
   });
 
   test('a favourite and trackable actions reach the body', () async {

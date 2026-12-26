@@ -130,6 +130,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     http.Client? client,
     this.probeTimeout = _defaultProbeTimeout,
     this.logDateTimeout = _defaultLogDateTimeout,
+    this.now = DateTime.now,
   }) : _client = client ?? http.Client();
 
   static const _base = 'https://www.geocaching.com';
@@ -173,7 +174,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// How long found dates may delay the found list.
   final Duration logDateTimeout;
 
+  /// Clock used for token expiry, injectable for tests.
+  final DateTime Function() now;
+
   String? _token;
+
+  /// When the cached bearer token stops being safe to reuse.
+  DateTime? _tokenExpiry;
 
   /// The account's profile, read once per session; the search row and the
   /// account hub must not read it twice.
@@ -182,7 +189,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// Forgets everything the current session earned: the token and every page
   /// parsed with it. A new sign-in must not read the previous user's pages.
   void resetSession() {
-    _token = null;
+    _clearToken();
     _cachedProfile = null;
     _cards.clear();
     _resetDnf();
@@ -625,10 +632,10 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     // A cached token can go stale while the website session is still fine:
     // refresh it once and retry before giving up.
     if (_authFailed(response.statusCode)) {
-      _token = null;
+      _clearToken();
       response = await _search(uri);
       if (_authFailed(response.statusCode)) {
-        _token = null;
+        _clearToken();
         throw SessionExpiredException();
       }
     }
@@ -852,6 +859,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final response = await send(first);
     if (response.statusCode != 403) return response;
     return send(await _csrfToken(refresh: true));
+  }
+
+  void _clearToken() {
+    _token = null;
+    _tokenExpiry = null;
   }
 
   /// A 200 is done, a 200 sign-in page is a dead session, anything else fails.
@@ -1434,7 +1446,12 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   Future<String> _authorization(Map<String, String> headers) async {
-    if (_token != null) return _token!;
+    final cached = _token;
+    final expiry = _tokenExpiry;
+    if (cached != null && (expiry == null || now().isBefore(expiry))) {
+      return cached;
+    }
+    _clearToken();
     final response = await _client
         .get(Uri.parse('$_base$_tokenPath'), headers: headers)
         .timeout(_timeout);
@@ -1442,7 +1459,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       if (response.statusCode == 429) {
         throw RateLimitedException(_retryAfter(response));
       }
-      _token = null;
+      _clearToken();
       // 401/403 = the session is dead; anything else is a server hiccup the
       // map can show, not a reason to log the user out.
       if (response.statusCode == 401 || response.statusCode == 403) {
@@ -1458,6 +1475,16 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final accessToken = json['access_token'];
     if (tokenType is! String || accessToken is! String) {
       throw SearchFailedException(-1);
+    }
+    final expiresIn = json['expires_in'];
+    if (expiresIn is num && expiresIn.isFinite) {
+      // Refresh before the site's lifetime ends, with headroom for clock drift.
+      final safeLife = Duration(
+        milliseconds: (expiresIn * 800).clamp(0, double.infinity).round(),
+      );
+      _tokenExpiry = now().add(safeLife);
+    } else {
+      _tokenExpiry = null;
     }
     _token = '$tokenType $accessToken';
     return _token!;
