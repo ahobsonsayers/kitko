@@ -131,7 +131,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     this.probeTimeout = _defaultProbeTimeout,
     this.logDateTimeout = _defaultLogDateTimeout,
     this.now = DateTime.now,
-  }) : _client = client ?? http.Client();
+  }) : _client = _CookieSavingClient(client ?? http.Client(), _session);
 
   static const _base = 'https://www.geocaching.com';
   static const _tokenPath = '/account/oauth/token';
@@ -1780,5 +1780,52 @@ class _UserLogsPager {
       if (match != null) return match.group(1);
     }
     return null;
+  }
+}
+
+/// Merges Set-Cookie replies into the stored session, so cookies the site
+/// issues mid-session (like the CSRF cookie) are sent on later requests.
+class _CookieSavingClient extends http.BaseClient {
+  _CookieSavingClient(this._inner, this._session);
+
+  final http.Client _inner;
+  final SessionStore _session;
+  Future<void> _cookieQueue = Future<void>.value();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final response = await _inner.send(request);
+    final headers = response.headersSplitValues['set-cookie'];
+    if (headers != null) await _saveCookies(headers);
+    return response;
+  }
+
+  @override
+  void close() => _inner.close();
+
+  Future<void> _saveCookies(List<String> headers) async {
+    final cookies = <String, String>{};
+    for (final header in headers) {
+      try {
+        final cookie = Cookie.fromSetCookieValue(header);
+        cookies[cookie.name] = cookie.value;
+      } on FormatException {
+        // Ignore a malformed cookie header and keep the response.
+      }
+    }
+    if (cookies.isEmpty) return;
+    final pending = _cookieQueue;
+    final next = pending.then((_) => _mergeCookies(cookies));
+    _cookieQueue = next;
+    await next;
+  }
+
+  Future<void> _mergeCookies(Map<String, String> cookies) async {
+    try {
+      final current = await _session.cookies();
+      await _session.save({...current, ...cookies});
+    } on Exception {
+      // A storage failure must not fail a response the site already sent.
+    }
   }
 }

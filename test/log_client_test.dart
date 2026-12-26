@@ -196,6 +196,99 @@ void main() {
     expect(tokens, 2);
   });
 
+  test('the CSRF cookie from the token reply is sent with the write', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response(
+          '{"csrfToken":"csrf-1"}',
+          200,
+          headers: {
+            'set-cookie':
+                '__Host-next-auth.csrf-token=csrf-1%7Chash; Path=/; Secure; '
+                'HttpOnly; SameSite=Lax,'
+                '__Secure-next-auth.callback-url=https%3A%2F%2Fwww.geocaching.com; '
+                'Path=/; HttpOnly; Secure; SameSite=Lax',
+          },
+        );
+      }
+      if (request.url.path.contains('createGeocacheLog')) {
+        return Response(
+          '[{"result":{"data":{"logReferenceCode":"GL123"}}}]',
+          200,
+        );
+      }
+      return Response('', 404);
+    });
+
+    expect(await client.createLog(draft()), 'GL123');
+    final create = requests.singleWhere(
+      (r) => r.url.path.contains('createGeocacheLog'),
+    );
+    expect(
+      create.headers['Cookie'],
+      contains('__Host-next-auth.csrf-token=csrf-1%7Chash'),
+    );
+  });
+
+  test('a failed cookie save keeps the response', () async {
+    final storage = RecordingSecureStorage();
+    final failingSession = SessionStore(storage);
+    await failingSession.save({'gspkauth': 'tok123'});
+    storage.failing = true;
+    final client = GeocachingClient(
+      failingSession,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        if (request.url.path == '/api/auth/csrf') {
+          return Response(
+            '{"csrfToken":"csrf-1"}',
+            200,
+            headers: {'set-cookie': 'csrf=1; Path=/'},
+          );
+        }
+        if (request.url.path.contains('createGeocacheLog')) {
+          return Response(
+            '[{"result":{"data":{"logReferenceCode":"GL123"}}}]',
+            200,
+          );
+        }
+        return Response('', 404);
+      }),
+    );
+
+    expect(await client.createLog(draft()), 'GL123');
+  });
+
+  test('parallel cookie replies keep every cookie', () async {
+    final storage = RecordingSecureStorage();
+    final sharedSession = SessionStore(storage);
+    await sharedSession.save({'gspkauth': 'tok123'});
+    storage.gate = Completer<void>();
+    final client = GeocachingClient(
+      sharedSession,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        if (request.url.path.contains('users/PR1/')) {
+          return Response('3', 200, headers: {'set-cookie': 'first=one'});
+        }
+        if (request.url.path.contains('users/PR2/')) {
+          return Response('3', 200, headers: {'set-cookie': 'second=two'});
+        }
+        return Response('', 404);
+      }),
+    );
+
+    final first = client.loadFavoritePoints('PR1');
+    final second = client.loadFavoritePoints('PR2');
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    storage.gate!.complete();
+    await Future.wait([first, second]);
+
+    final cookies = await sharedSession.cookies();
+    expect(cookies['first'], 'one');
+    expect(cookies['second'], 'two');
+  });
+
   test('a favourite and trackable actions reach the body', () async {
     final client = writeClient(
       create: (_) async =>
