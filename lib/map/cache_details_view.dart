@@ -17,6 +17,7 @@ import 'package:kitko/log/my_logs_screen.dart';
 import 'package:kitko/format/coordinates.dart';
 import 'package:kitko/format/date.dart';
 import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import 'cache_help.dart';
@@ -866,6 +867,8 @@ class _Description extends StatelessWidget {
     required this.openUrl,
   });
 
+  static const _imageIndexAttribute = 'data-kitko-image-index';
+
   final CacheDetails details;
   final Uri pageUrl;
   final Future<bool> Function(Uri url) openUrl;
@@ -875,6 +878,9 @@ class _Description extends StatelessWidget {
     final theme = Theme.of(context);
     final short = details.shortDescriptionHtml;
     final long = details.descriptionHtml;
+    final images = <CacheImage>[];
+    final shortHtml = _prepare(short, images);
+    final longHtml = _prepare(long, images);
     return Column(
       key: const ValueKey('description'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -894,20 +900,42 @@ class _Description extends StatelessWidget {
         if (short.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: _html(context, short, theme.textTheme.bodyMedium),
+            child: _html(
+              context,
+              shortHtml,
+              theme.textTheme.bodyMedium,
+              images,
+            ),
           ),
         if (long.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _html(context, long, theme.textTheme.bodyMedium),
+            child: _html(context, longHtml, theme.textTheme.bodyMedium, images),
           ),
       ],
     );
   }
 
-  Widget _html(BuildContext context, String html, TextStyle? style) {
+  String _prepare(String html, List<CacheImage> images) {
+    final fragment = html_parser.parseFragment(resolveHtmlLinks(html, pageUrl));
+    for (final element in fragment.querySelectorAll('img')) {
+      if (_linkOf(element) != null) continue;
+      final src = element.attributes['src'];
+      if (src == null || src.isEmpty) continue;
+      element.attributes[_imageIndexAttribute] = '${images.length}';
+      images.add(CacheImage(url: src, caption: element.attributes['alt']));
+    }
+    return fragment.outerHtml;
+  }
+
+  Widget _html(
+    BuildContext context,
+    String html,
+    TextStyle? style,
+    List<CacheImage> images,
+  ) {
     return HtmlWidget(
-      resolveHtmlLinks(html, pageUrl),
+      html,
       baseUrl: pageUrl,
       renderMode: RenderMode.column,
       textStyle: style,
@@ -917,11 +945,15 @@ class _Description extends StatelessWidget {
         return true;
       },
       customWidgetBuilder: (element) =>
-          element.localName == 'img' ? _image(context, element) : null,
+          element.localName == 'img' ? _image(context, element, images) : null,
     );
   }
 
-  Widget _image(BuildContext context, dom.Element element) {
+  Widget _image(
+    BuildContext context,
+    dom.Element element,
+    List<CacheImage> images,
+  ) {
     final src = element.attributes['src'];
     if (src == null || src.isEmpty) return const SizedBox.shrink();
     final caption = element.attributes['alt'];
@@ -944,11 +976,8 @@ class _Description extends StatelessWidget {
           if (link != null) {
             _openWebLink(link, openUrl);
           } else {
-            unawaited(
-              showCacheImages(context, [
-                CacheImage(url: src, caption: caption),
-              ]),
-            );
+            final index = int.parse(element.attributes[_imageIndexAttribute]!);
+            unawaited(showCacheImages(context, images, index: index));
           }
         },
         child: image,

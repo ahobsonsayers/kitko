@@ -2317,6 +2317,90 @@ void main() {
     expect(find.text('1 / 1'), findsNothing);
   });
 
+  testWidgets('description images across short and long swipe together', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        shortDescriptionHtml: '<p><img src="/images/a.jpg" alt="A"></p>',
+        descriptionHtml:
+            '<p><img src="/images/b.jpg" alt="B"></p>'
+            '<p><img src="/images/c.jpg" alt="C"></p>',
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    final picture = find.byKey(
+      const ValueKey(
+        'description-image-https://www.geocaching.com/images/b.jpg',
+      ),
+    );
+    await scrollTo(tester, picture);
+    await tapVisible(tester, picture);
+
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
+    await tester.pumpAndSettle();
+
+    expect(find.text('3 / 3'), findsOneWidget);
+  });
+
+  testWidgets('a linked description picture stays out of the strip', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        shortDescriptionHtml:
+            '<p><img src="/images/a.jpg" alt="A"></p>'
+            '<p><a href="https://example.com/check">'
+            '<img src="/images/x.jpg" alt="check"></a></p>',
+        descriptionHtml: '<p><img src="/images/b.jpg" alt="B"></p>',
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    final picture = find.byKey(
+      const ValueKey(
+        'description-image-https://www.geocaching.com/images/b.jpg',
+      ),
+    );
+    await scrollTo(tester, picture);
+    await tapVisible(tester, picture);
+
+    expect(find.text('2 / 2'), findsOneWidget);
+  });
+
+  testWidgets('a repeated description image URL opens at its own position', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        shortDescriptionHtml: '<p><img src="/images/x.jpg" alt="first"></p>',
+        descriptionHtml: '<p><img src="/images/x.jpg" alt="second"></p>',
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    final picture = find
+        .byKey(
+          const ValueKey(
+            'description-image-https://www.geocaching.com/images/x.jpg',
+          ),
+        )
+        .last;
+    await scrollTo(tester, picture);
+    await tapVisible(tester, picture);
+
+    expect(find.text('2 / 2'), findsOneWidget);
+  });
+
   testWidgets('photo thumbnails are labelled for screen readers', (
     tester,
   ) async {
