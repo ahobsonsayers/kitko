@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,6 +12,7 @@ import '../api/trackable.dart';
 import '../map/map_reference.dart';
 import '../widgets/cache_summary_tile.dart';
 import 'place_search.dart';
+import 'search_history_store.dart';
 
 /// Searches places, GC codes and TB codes with one box.
 ///
@@ -28,6 +30,7 @@ class SearchScreen extends StatefulWidget {
     required this.onSessionExpired,
     this.placeSearch,
     this.openUrl,
+    this.historyStore,
   });
 
   final GeocachingClient client;
@@ -42,6 +45,9 @@ class SearchScreen extends StatefulWidget {
   /// Injected by tests; opens geocaching.com in the browser otherwise.
   final Future<bool> Function(Uri)? openUrl;
 
+  /// Injected by tests; the screen owns a [SearchHistoryStore] otherwise.
+  final SearchHistoryStore? historyStore;
+
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
@@ -53,14 +59,25 @@ class _SearchScreenState extends State<SearchScreen> {
   static const _minPlaceLength = 3;
   static const _minLiveGcLength = 6;
   static const _minLiveTbLength = 7;
+  static const _teachingEmpty = _EmptySearch(
+    icon: PhosphorIconsFill.magnifyingGlass,
+    title: 'Search geocaching.com',
+    lines: ['A place, a cache code (GC…)', 'or a trackable code (TB…).'],
+    footnote: 'Results open on the map.',
+  );
 
   final _controller = TextEditingController();
   late final _placeSearch = widget.placeSearch ?? PlaceSearch();
+  late final _historyStore =
+      widget.historyStore ?? SharedPreferencesSearchHistoryStore();
 
   List<Cache> _caches = const [];
   List<Trackable> _trackables = const [];
   List<Place> _places = const [];
   List<String> _notices = const [];
+  List<String> _history = const [];
+  bool _historyTouched = false;
+  bool _historyCleared = false;
   bool _loading = false;
   bool _codeNoticePending = false;
   bool _searched = false;
@@ -79,7 +96,43 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _controller.addListener(_onTextChanged);
+    unawaited(_loadHistory());
     unawaited(_loadProfile());
+  }
+
+  Future<void> _loadHistory() async {
+    final List<String> loaded;
+    try {
+      loaded = await _historyStore.read();
+    } on Object {
+      return;
+    }
+    if (!mounted || _historyCleared) return;
+    if (!_historyTouched) {
+      setState(() => _history = loaded);
+      return;
+    }
+    final merged = [..._history];
+    for (final term in loaded) {
+      if (merged.length >= maxSearchHistory) break;
+      final lower = term.toLowerCase();
+      if (merged.any((existing) => existing.toLowerCase() == lower)) continue;
+      merged.add(term);
+    }
+    if (merged.length != _history.length) {
+      setState(() => _history = merged);
+      unawaited(_historyStore.save(merged));
+    }
+  }
+
+  void _remember(String raw) {
+    final term = raw.trim();
+    if (term.isEmpty) return;
+    final terms = rememberSearchTerm(_history, term);
+    if (listEquals(terms, _history)) return;
+    _historyTouched = true;
+    setState(() => _history = terms);
+    unawaited(_historyStore.save(terms));
   }
 
   /// Names the Premium mark on a row. A failed read leaves it unknown and
@@ -128,9 +181,18 @@ class _SearchScreenState extends State<SearchScreen> {
     return 'Place';
   }
 
+  String? get _helper {
+    if (_query.isNotEmpty) return _hint;
+    if (_history.isNotEmpty) {
+      return 'Search a place, GC or TB code. Results open on the map.';
+    }
+    return null;
+  }
+
   void _submit() {
     _debounce?.cancel();
     _cancelCodeNotice();
+    _remember(_query);
     _search(live: false);
   }
 
@@ -282,6 +344,21 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _clear() => _controller.clear();
 
+  void _rerun(String term) {
+    _controller.value = TextEditingValue(
+      text: term,
+      selection: TextSelection.collapsed(offset: term.length),
+    );
+    _submit();
+  }
+
+  void _clearHistory() {
+    _historyCleared = true;
+    _historyTouched = true;
+    setState(() => _history = const []);
+    unawaited(_historyStore.clear());
+  }
+
   void _clearResults() {
     _caches = const [];
     _trackables = const [];
@@ -292,7 +369,7 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final hint = _hint;
+    final helper = _helper;
     return Scaffold(
       appBar: AppBar(title: const Text('Search')),
       body: Column(
@@ -305,8 +382,8 @@ class _SearchScreenState extends State<SearchScreen> {
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
                 hintText: 'Place, GC or TB code',
-                helperText: hint,
-                helperMaxLines: hint == null ? null : 2,
+                helperText: helper,
+                helperMaxLines: helper == null ? null : 2,
                 prefixIcon: Icon(
                   isGcCode(_query)
                       ? Icons.tag
@@ -333,18 +410,18 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildBody(ThemeData theme) {
-    if (!_searched) {
-      return const _EmptySearch(
-        icon: PhosphorIconsFill.magnifyingGlass,
-        title: 'Search geocaching.com',
-        lines: ['A place, a cache code (GC…)', 'or a trackable code (TB…).'],
-        footnote: 'Results open on the map.',
-      );
+    if (_query.isEmpty) {
+      if (_history.isEmpty) return _teachingEmpty;
+      return ListView(children: _recentItems(theme, _history));
     }
 
+    final suggestions = suggestSearchTerms(_history, _query);
     final hasSections =
         _caches.isNotEmpty || _trackables.isNotEmpty || _places.isNotEmpty;
-    if (!hasSections && _notices.isEmpty) {
+    final hasResults =
+        suggestions.isNotEmpty || _notices.isNotEmpty || hasSections;
+    if (!hasResults) {
+      if (!_searched) return _teachingEmpty;
       if (_loading || _codeNoticePending) return const SizedBox.shrink();
       return _EmptySearch(
         icon: PhosphorIconsFill.magnifyingGlass,
@@ -355,6 +432,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
     return ListView(
       children: [
+        if (suggestions.isNotEmpty) ..._recentItems(theme, suggestions),
         for (final notice in _notices) _buildNotice(theme, notice),
         if (_caches.isNotEmpty) ...[
           _sectionHeader(theme, 'Caches'),
@@ -365,7 +443,10 @@ class _SearchScreenState extends State<SearchScreen> {
               distanceMeters: widget.mapReference.distanceTo(cache),
               showStatus: true,
               isPremium: _isPremium,
-              onTap: () => widget.onShowOnMap(cache),
+              onTap: () {
+                _remember(_lastQuery);
+                widget.onShowOnMap(cache);
+              },
             ),
         ],
         if (_trackables.isNotEmpty) ...[
@@ -379,6 +460,30 @@ class _SearchScreenState extends State<SearchScreen> {
         ],
       ],
     );
+  }
+
+  List<Widget> _recentItems(ThemeData theme, List<String> terms) {
+    final style = theme.textTheme.titleSmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+        child: Row(
+          children: [
+            Expanded(child: Text('Recent searches', style: style)),
+            TextButton(onPressed: _clearHistory, child: const Text('Clear')),
+          ],
+        ),
+      ),
+      for (final term in terms)
+        ListTile(
+          key: ValueKey('search-recent-$term'),
+          leading: const Icon(PhosphorIconsFill.clockCounterClockwise),
+          title: Text(term, maxLines: 1, overflow: TextOverflow.ellipsis),
+          onTap: () => _rerun(term),
+        ),
+    ];
   }
 
   Widget _buildNotice(ThemeData theme, String notice) {
@@ -426,7 +531,10 @@ class _SearchScreenState extends State<SearchScreen> {
       title: Text(trackable.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(facts, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: const Icon(Icons.open_in_new),
-      onTap: () => _openTrackable(trackable),
+      onTap: () {
+        _remember(_lastQuery);
+        _openTrackable(trackable);
+      },
     );
   }
 
@@ -436,7 +544,10 @@ class _SearchScreenState extends State<SearchScreen> {
       leading: const Icon(PhosphorIconsFill.mapPin),
       title: Text(place.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(place.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-      onTap: () => widget.onShowPlace(place),
+      onTap: () {
+        _remember(_lastQuery);
+        widget.onShowPlace(place);
+      },
     );
   }
 }

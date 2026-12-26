@@ -8,6 +8,7 @@ import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/auth/session_store.dart';
 import 'package:kitko/map/map_reference.dart';
 import 'package:kitko/search/place_search.dart';
+import 'package:kitko/search/search_history_store.dart';
 import 'package:kitko/search/search_screen.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
@@ -60,6 +61,7 @@ void main() {
     Future<Response> Function(Request)? site,
     Future<Response> Function(Request)? osm,
     Future<bool> Function(Uri)? openUrl,
+    SearchHistoryStore? historyStore,
   }) async {
     final session = SessionStore(InMemorySecureStorage());
     await session.save({'gspkauth': 'tok'});
@@ -91,6 +93,7 @@ void main() {
                 opened = uri;
                 return true;
               },
+          historyStore: historyStore ?? _MemoryHistoryStore(),
         ),
       ),
     );
@@ -107,6 +110,15 @@ void main() {
     await tester.enterText(find.byType(TextField), text);
     await tester.pump();
   }
+
+  Future<void> liveSearch(WidgetTester tester, String text) async {
+    await type(tester, text);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  Finder recent(String term) => find.byKey(ValueKey('search-recent-$term'));
 
   Map<String, Object> placeJson(
     String name, {
@@ -126,6 +138,15 @@ void main() {
     },
   };
 
+  Response placeResponse(String name) => Response(
+    jsonEncode({
+      'features': [placeJson(name)],
+    }),
+    200,
+  );
+
+  const helperLine = 'Search a place, GC or TB code. Results open on the map.';
+
   testWidgets('the hint names a GC code as soon as GC is typed', (
     tester,
   ) async {
@@ -142,6 +163,7 @@ void main() {
 
   testWidgets('the empty search teaches once', (tester) async {
     await pump(tester);
+    await tester.pump();
 
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.decoration?.hintText, 'Place, GC or TB code');
@@ -151,6 +173,8 @@ void main() {
     expect(find.text('A place, a cache code (GC…)'), findsOneWidget);
     expect(find.text('or a trackable code (TB…).'), findsOneWidget);
     expect(find.text('Results open on the map.'), findsOneWidget);
+    expect(find.text(helperLine), findsNothing);
+    expect(find.text('Recent searches'), findsNothing);
     expect(
       find.text('Place, GC code (cache) or TB code (trackable)'),
       findsNothing,
@@ -914,4 +938,299 @@ void main() {
       expect(find.widgetWithText(ListTile, 'Bristol'), findsNothing);
     },
   );
+
+  testWidgets('Enter saves the trimmed query even with no results', (
+    tester,
+  ) async {
+    final store = _MemoryHistoryStore();
+    await pump(tester, historyStore: store);
+
+    await searchFor(tester, '  zzz  ');
+
+    expect(store.terms, ['zzz']);
+  });
+
+  testWidgets('live typing does not save a term', (tester) async {
+    final store = _MemoryHistoryStore();
+    await pump(
+      tester,
+      historyStore: store,
+      osm: (_) async => placeResponse('Bristol'),
+    );
+
+    await liveSearch(tester, 'Bristol');
+
+    expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
+    expect(store.terms, isEmpty);
+  });
+
+  testWidgets('tapping a place row saves the query that produced it', (
+    tester,
+  ) async {
+    final store = _MemoryHistoryStore();
+    await pump(
+      tester,
+      historyStore: store,
+      osm: (_) async => placeResponse('Bristol'),
+    );
+
+    await liveSearch(tester, 'Bristol');
+    await tester.tap(find.widgetWithText(ListTile, 'Bristol'));
+    await tester.pump();
+
+    expect(store.terms, ['Bristol']);
+  });
+
+  testWidgets('tapping a cache row saves the query', (tester) async {
+    final store = _MemoryHistoryStore();
+    await pump(
+      tester,
+      historyStore: store,
+      site: (request) async {
+        if (request.url.path.startsWith('/geocache/')) {
+          return Response.bytes(utf8.encode(codePage), 200);
+        }
+        return Response('{"total": 0, "results": []}', 200);
+      },
+    );
+
+    await liveSearch(tester, 'GC9XKQ1');
+    expect(store.terms, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('search-GC9XKQ1')));
+    await tester.pump();
+
+    expect(store.terms, ['GC9XKQ1']);
+  });
+
+  testWidgets('tapping a trackable row saves the query', (tester) async {
+    final store = _MemoryHistoryStore();
+    await pump(
+      tester,
+      historyStore: store,
+      site: (request) async {
+        if (request.url.path.contains('/track/details.aspx')) {
+          return Response(trackablePage, 200);
+        }
+        return Response('{"total": 0, "results": []}', 200);
+      },
+    );
+
+    await liveSearch(tester, 'TB7VEQH');
+    expect(store.terms, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('search-trackable-TB7VEQH')));
+    await tester.pump();
+
+    expect(store.terms, ['TB7VEQH']);
+  });
+
+  testWidgets('a failed history read leaves search working', (tester) async {
+    final store = _MemoryHistoryStore()..readError = Exception('disk');
+    await pump(
+      tester,
+      historyStore: store,
+      osm: (_) async => placeResponse('Bristol'),
+    );
+
+    await searchFor(tester, 'Bristol');
+
+    expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
+  });
+
+  testWidgets('with history an empty field shows the help line and recents', (
+    tester,
+  ) async {
+    final store = _MemoryHistoryStore(['Bristol', 'GC9XKQ1']);
+    await pump(tester, historyStore: store);
+    await tester.pump();
+
+    expect(find.text(helperLine), findsOneWidget);
+    expect(find.text('Recent searches'), findsOneWidget);
+    expect(find.text('Clear'), findsOneWidget);
+    expect(recent('Bristol'), findsOneWidget);
+    expect(recent('GC9XKQ1'), findsOneWidget);
+    expect(find.text('Search geocaching.com'), findsNothing);
+  });
+
+  testWidgets(
+    'matching recents stay stacked above results while loading and after',
+    (tester) async {
+      final store = _MemoryHistoryStore(['Bristol', 'Clifton', 'Norwich']);
+      final place = Completer<Response>();
+      await pump(tester, historyStore: store, osm: (_) => place.future);
+      await tester.pump();
+
+      await type(tester, 'Bri');
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(find.text('Recent searches'), findsOneWidget);
+      expect(find.text('Clear'), findsOneWidget);
+      expect(recent('Bristol'), findsOneWidget);
+      expect(find.text('Clifton'), findsNothing);
+      expect(find.text('Norwich'), findsNothing);
+
+      place.complete(placeResponse('Bristol'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final recentRow = recent('Bristol');
+      final result = find.byKey(const ValueKey('search-place-51.45,-2.59'));
+      expect(recentRow, findsOneWidget);
+      expect(result, findsOneWidget);
+      expect(
+        tester.getTopLeft(recentRow).dy,
+        lessThan(tester.getTopLeft(result).dy),
+      );
+
+      await type(tester, 'zzz');
+      expect(find.text('Recent searches'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 600));
+    },
+  );
+
+  testWidgets('tapping a recent term fills the field and searches at once', (
+    tester,
+  ) async {
+    final store = _MemoryHistoryStore(['Bristol', 'Clifton']);
+    final searched = <String>[];
+    await pump(
+      tester,
+      historyStore: store,
+      osm: (request) async {
+        searched.add(request.url.queryParameters['q']!);
+        return Response('{"features": []}', 200);
+      },
+    );
+    await tester.pump();
+
+    await tester.tap(recent('Clifton'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(searched, ['Clifton']);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Clifton',
+    );
+    expect(store.terms, ['Clifton', 'Bristol']);
+  });
+
+  testWidgets('tapping a suggestion fills the field and searches at once', (
+    tester,
+  ) async {
+    final store = _MemoryHistoryStore(['Bristol']);
+    final searched = <String>[];
+    await pump(
+      tester,
+      historyStore: store,
+      osm: (request) async {
+        searched.add(request.url.queryParameters['q']!);
+        return Response('{"features": []}', 200);
+      },
+    );
+    await tester.pump();
+
+    await type(tester, 'bri');
+    await tester.tap(recent('Bristol'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(searched, ['Bristol']);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Bristol',
+    );
+    expect(store.terms, ['Bristol']);
+  });
+
+  testWidgets('Clear wipes history and returns to the empty state', (
+    tester,
+  ) async {
+    final store = _MemoryHistoryStore(['Bristol', 'Clifton']);
+    await pump(tester, historyStore: store);
+    await tester.pump();
+
+    await tester.tap(find.text('Clear'));
+    await tester.pump();
+
+    expect(store.terms, isEmpty);
+    expect(find.text('Recent searches'), findsNothing);
+    expect(find.text('Search geocaching.com'), findsOneWidget);
+    expect(find.text(helperLine), findsNothing);
+  });
+
+  testWidgets('a term saved before the history read returns is kept', (
+    tester,
+  ) async {
+    final store = _MemoryHistoryStore(['Clifton']);
+    final gate = Completer<void>();
+    store.readGate = gate;
+    await pump(tester, historyStore: store);
+
+    await searchFor(tester, 'Bristol');
+    gate.complete();
+    await tester.pump();
+    expect(store.terms, ['Bristol', 'Clifton']);
+
+    await type(tester, '');
+    await tester.pump();
+
+    final bristol = recent('Bristol');
+    final clifton = recent('Clifton');
+    expect(bristol, findsOneWidget);
+    expect(clifton, findsOneWidget);
+    expect(
+      tester.getTopLeft(bristol).dy,
+      lessThan(tester.getTopLeft(clifton).dy),
+    );
+  });
+
+  testWidgets('clearing before the read returns does not restore old terms', (
+    tester,
+  ) async {
+    final store = _MemoryHistoryStore(['Clifton']);
+    final gate = Completer<void>();
+    store.readGate = gate;
+    await pump(tester, historyStore: store);
+
+    await searchFor(tester, 'Bristol');
+    await type(tester, '');
+    await tester.pump();
+    await tester.tap(find.text('Clear'));
+    await tester.pump();
+
+    gate.complete();
+    await tester.pump();
+
+    expect(store.terms, isEmpty);
+    expect(recent('Clifton'), findsNothing);
+    expect(find.text('Search geocaching.com'), findsOneWidget);
+  });
+}
+
+class _MemoryHistoryStore implements SearchHistoryStore {
+  _MemoryHistoryStore([List<String> initial = const []]) : terms = [...initial];
+
+  List<String> terms;
+  Completer<void>? readGate;
+  Object? readError;
+
+  @override
+  Future<List<String>> read() async {
+    final snapshot = [...terms];
+    if (readGate case final gate?) await gate.future;
+    if (readError case final error?) throw error;
+    return snapshot;
+  }
+
+  @override
+  Future<void> save(List<String> terms) async {
+    this.terms = [...terms];
+  }
+
+  @override
+  Future<void> clear() async {
+    terms = [];
+  }
 }
