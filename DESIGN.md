@@ -320,8 +320,9 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
 ### Inputs / Fields
 
 - **Style:** Material `TextField` with an outline border, 16 dp page gutter, a type-aware prefix icon (tag for a GC code, travel icon for a TB code, magnifier otherwise) and a clear action once there is text.
-- **Hint:** the hint appears once, in the field. The helper line exists only while typing, to name what the text looks like (GC code, trackable code, place).
+- **Hint:** the hint appears once, in the field. The helper line exists only while typing, to name what the text looks like (GC code, trackable code, place), except an empty field with history shows `Search a place, GC or TB code. Results open on the map.` there.
 - **Empty state:** icon, title, one example, and where the results go. The same component serves the first visit ("Search geocaching.com") and no results.
+- **Search history:** saved on Enter and when a cache, trackable or place row is opened from its results. Newest first, 10 terms, trimmed, deduped ignoring case, persistent, and cleared on logout, session expiry or `Clear`. An empty field with history shows the `Recent searches` list with `Clear` as the body instead of the centered empty state. While typing, matching terms (case-insensitive contains, not the exact term) stay stacked above results while loading and after results land. Tapping a term fills the field and searches at once.
 - **Focus / Error:** Material defaults; error is a text notice row in `colorScheme.error`, not a red field.
 
 ### The log form
