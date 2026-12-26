@@ -855,10 +855,21 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     Future<http.Response> Function(String csrf) send, {
     bool refreshFirst = true,
   }) async {
-    final first = await _csrfToken(refresh: refreshFirst);
-    final response = await send(first);
-    if (response.statusCode != 403) return response;
-    return send(await _csrfToken(refresh: true));
+    Future<http.Response> attempt({required bool refresh}) async {
+      final csrf = await _csrfToken(refresh: refresh);
+      return send(csrf);
+    }
+
+    try {
+      final response = await attempt(refresh: refreshFirst);
+      if (response.statusCode != 403) return response;
+    } on SessionExpiredException {
+      // A stale bearer token can make the CSRF fetch answer 403.
+    }
+    // A 403 can mean a stale CSRF token or a stale bearer token. Refresh both.
+    _clearToken();
+    _csrf = null;
+    return attempt(refresh: true);
   }
 
   void _clearToken() {

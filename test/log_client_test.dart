@@ -386,30 +386,80 @@ void main() {
     });
   }
 
-  test('a 403 refreshes the CSRF once and retries', () async {
-    var creates = 0;
+  test('a 403 on the CSRF fetch refreshes the token and retries', () async {
+    var tokens = 0;
     var csrfCalls = 0;
-    final client = writeClient(
-      csrf: () {
-        csrfCalls++;
-        return Response('csrf-$csrfCalls', 200);
+    final client = clientWith(
+      (request) async {
+        if (request.url.path == '/api/auth/csrf') {
+          csrfCalls++;
+          if (request.headers['Authorization'] != 'Bearer at-2') {
+            return Response('', 403);
+          }
+          return Response('{"csrfToken":"csrf-$csrfCalls"}', 200);
+        }
+        if (request.url.path.contains('createGeocacheLog')) {
+          return Response(
+            '[{"result":{"data":{"logReferenceCode":"GL123"}}}]',
+            200,
+          );
+        }
+        return Response('', 404);
       },
-      create: (_) async {
-        creates++;
-        if (creates == 1) return Response('', 403);
-        return Response(
-          '[{"result":{"data":{"logReferenceCode":"GL123"}}}]',
-          200,
-        );
+      token: (_) {
+        tokens++;
+        return tokenResponse('at-$tokens');
       },
     );
 
     expect(await client.createLog(draft()), 'GL123');
+    expect(tokens, 2);
+    expect(csrfCalls, 2);
+    final create = requests.singleWhere(
+      (r) => r.url.path.contains('createGeocacheLog'),
+    );
+    expect(create.headers['Authorization'], 'Bearer at-2');
+    expect(create.headers['CSRF-Token'], 'csrf-2');
+  });
+
+  test('a 403 refreshes the token and CSRF once and retries', () async {
+    var tokens = 0;
+    var creates = 0;
+    var csrfCalls = 0;
+    final client = clientWith(
+      (request) async {
+        if (request.url.path == '/api/auth/csrf') {
+          csrfCalls++;
+          return Response('{"csrfToken":"csrf-$csrfCalls"}', 200);
+        }
+        if (request.url.path.contains('createGeocacheLog')) {
+          creates++;
+          if (creates == 1) return Response('', 403);
+          return Response(
+            '[{"result":{"data":{"logReferenceCode":"GL123"}}}]',
+            200,
+          );
+        }
+        return Response('', 404);
+      },
+      token: (_) {
+        tokens++;
+        return tokenResponse('at-$tokens');
+      },
+    );
+
+    expect(await client.createLog(draft()), 'GL123');
+    expect(tokens, 2);
     expect(csrfCalls, 2);
     expect(creates, 2);
+    final secondCsrf = requests
+        .where((r) => r.url.path == '/api/auth/csrf')
+        .last;
+    expect(secondCsrf.headers['Authorization'], 'Bearer at-2');
     final second = requests
         .where((r) => r.url.path.contains('createGeocacheLog'))
         .last;
+    expect(second.headers['Authorization'], 'Bearer at-2');
     expect(second.headers['CSRF-Token'], 'csrf-2');
   });
 
