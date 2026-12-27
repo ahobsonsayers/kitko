@@ -14,12 +14,13 @@ import '../widgets/cache_summary_tile.dart';
 import 'place_search.dart';
 import 'search_history_store.dart';
 
-/// Searches places, GC codes and TB codes with one box.
+/// Searches cache names, places, GC codes and TB codes with one box.
 ///
 /// A 600 ms pause runs the lookups in parallel: places from three characters,
-/// and a code lookup once the code is plausibly complete. Enter skips the
-/// pause and the length gates. A live code failure reports after 1.5 s of
-/// quiet; on Enter it reports at once.
+/// cache names for plain text from three characters, and a code lookup once
+/// the code is plausibly complete. Enter skips the pause and the length gates.
+/// A live code failure reports after 1.5 s of quiet; on Enter it reports at
+/// once.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
@@ -59,14 +60,17 @@ class _SearchScreenState extends State<SearchScreen> {
   static const _minPlaceLength = 3;
   static const _minLiveGcLength = 6;
   static const _minLiveTbLength = 7;
+  static const _namePageSize = 50;
+  static const _namePageCap = 1000;
   static const _teachingEmpty = _EmptySearch(
     icon: PhosphorIconsFill.magnifyingGlass,
     title: 'Search geocaching.com',
-    lines: ['A place, a cache code (GC…)', 'or a trackable code (TB…).'],
+    lines: ['A cache name, a place,', 'a GC code or a TB code.'],
     footnote: 'Results open on the map.',
   );
 
   final _controller = TextEditingController();
+  final _scroll = ScrollController();
   late final _placeSearch = widget.placeSearch ?? PlaceSearch();
   late final _historyStore =
       widget.historyStore ?? SharedPreferencesSearchHistoryStore();
@@ -81,6 +85,12 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _loading = false;
   bool _codeNoticePending = false;
   bool _searched = false;
+  ({double lat, double lon})? _nameOrigin;
+  int _nameSkip = 0;
+  int _nameTotal = 0;
+  bool _nameExhausted = true;
+  bool _loadingMoreNames = false;
+  String? _namePageError;
 
   /// The account tier names the Premium mark on a row; null until it lands.
   bool? _isPremium;
@@ -96,6 +106,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _controller.addListener(_onTextChanged);
+    _scroll.addListener(_onScroll);
     unawaited(_loadHistory());
     unawaited(_loadProfile());
   }
@@ -151,7 +162,9 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounce?.cancel();
     _codeNoticeTimer?.cancel();
     _controller.removeListener(_onTextChanged);
+    _scroll.removeListener(_onScroll);
     _controller.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -178,13 +191,13 @@ class _SearchScreenState extends State<SearchScreen> {
     final upper = _query.toUpperCase();
     if (upper.startsWith('GC')) return 'GC code';
     if (upper.startsWith('TB')) return 'Trackable code';
-    return 'Place';
+    return 'Cache names and places';
   }
 
   String? get _helper {
     if (_query.isNotEmpty) return _hint;
     if (_history.isNotEmpty) {
-      return 'Search a place, GC or TB code. Results open on the map.';
+      return 'Search a cache name, place, GC or TB code. Results open on the map.';
     }
     return null;
   }
@@ -203,27 +216,34 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
     if (live && query.length < _minPlaceLength) {
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _resetNamePaging();
+      });
       return;
     }
 
-    final lookupCache =
-        isGcCode(query) && (!live || query.length >= _minLiveGcLength);
-    final lookupTrackable =
-        isTrackableCode(query) && (!live || query.length >= _minLiveTbLength);
+    final isGc = isGcCode(query);
+    final isTb = isTrackableCode(query);
+    final lookupCache = isGc && (!live || query.length >= _minLiveGcLength);
+    final lookupTrackable = isTb && (!live || query.length >= _minLiveTbLength);
+    final nameQuery = !isGc && !isTb;
 
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     final seq = ++_seq;
     setState(() {
       _loading = true;
       _searched = true;
       _lastQuery = query;
       _notices = const [];
+      _resetNamePaging();
       if (!lookupCache) _caches = const [];
       if (!lookupTrackable) _trackables = const [];
     });
 
     await Future.wait([
       _lookupPlaces(query, seq),
+      if (nameQuery) _lookupNameCaches(query, seq),
       if (lookupCache) _lookupCache(query, seq, live: live),
       if (lookupTrackable) _lookupTrackable(query, seq, live: live),
     ]);
@@ -256,6 +276,102 @@ class _SearchScreenState extends State<SearchScreen> {
       if (!mounted || seq != _seq) return;
       setState(() => _places = const []);
       _notice(requestErrorMessage(error), seq);
+    }
+  }
+
+  void _onScroll() {
+    if (_scroll.position.extentAfter < 400) {
+      unawaited(_loadMoreNameCaches());
+    }
+  }
+
+  void _resetNamePaging() {
+    _nameOrigin = null;
+    _nameSkip = 0;
+    _nameTotal = 0;
+    _nameExhausted = true;
+    _loadingMoreNames = false;
+    _namePageError = null;
+  }
+
+  bool _namePageDone(SearchPage page) =>
+      page.caches.isEmpty ||
+      _nameSkip >= _nameTotal.clamp(0, _namePageCap).toInt();
+
+  Future<void> _lookupNameCaches(String query, int seq) async {
+    final origin = widget.mapReference.centre;
+    if (origin == null) {
+      _notice('Open the map first to search cache names', seq);
+      return;
+    }
+    _nameOrigin = origin;
+    try {
+      final page = await widget.client.searchByName(
+        query: query,
+        lat: origin.lat,
+        lon: origin.lon,
+        take: _namePageSize,
+      );
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _caches = page.caches;
+        _nameSkip = page.caches.length;
+        _nameTotal = page.total;
+        _nameExhausted = _namePageDone(page);
+      });
+    } on SessionExpiredException {
+      widget.onSessionExpired();
+    } on Object catch (error) {
+      if (!mounted || seq != _seq) return;
+      setState(() => _caches = const []);
+      _notice(requestErrorMessage(error), seq);
+    }
+  }
+
+  Future<void> _loadMoreNameCaches({bool retry = false}) async {
+    if (_nameExhausted || _loadingMoreNames) return;
+    if (_namePageError != null && !retry) return;
+    if (_query != _lastQuery) return;
+    final origin = _nameOrigin;
+    if (origin == null) return;
+    final seq = _seq;
+    final skip = _nameSkip;
+    final query = _lastQuery;
+    setState(() {
+      _loadingMoreNames = true;
+      _namePageError = null;
+    });
+    try {
+      final page = await widget.client.searchByName(
+        query: query,
+        lat: origin.lat,
+        lon: origin.lon,
+        take: _namePageSize,
+        skip: skip,
+      );
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        final seen = {for (final cache in _caches) cache.geocode};
+        final added = [
+          for (final cache in page.caches)
+            if (seen.add(cache.geocode)) cache,
+        ];
+        _caches = [..._caches, ...added];
+        _nameSkip += page.caches.length;
+        _nameTotal = page.total;
+        _nameExhausted = _namePageDone(page);
+        _loadingMoreNames = false;
+      });
+    } on SessionExpiredException {
+      if (!mounted || seq != _seq) return;
+      setState(() => _loadingMoreNames = false);
+      widget.onSessionExpired();
+    } on Object catch (error) {
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _loadingMoreNames = false;
+        _namePageError = requestErrorMessage(error);
+      });
     }
   }
 
@@ -364,6 +480,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _trackables = const [];
     _places = const [];
     _notices = const [];
+    _resetNamePaging();
   }
 
   @override
@@ -381,7 +498,7 @@ class _SearchScreenState extends State<SearchScreen> {
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
-                hintText: 'Place, GC or TB code',
+                hintText: 'Cache name, place or code',
                 helperText: helper,
                 helperMaxLines: helper == null ? null : 2,
                 prefixIcon: Icon(
@@ -426,11 +543,14 @@ class _SearchScreenState extends State<SearchScreen> {
       return _EmptySearch(
         icon: PhosphorIconsFill.magnifyingGlass,
         title: 'No results',
-        lines: ['Nothing matched “$_lastQuery”. Try a place name or a code.'],
+        lines: [
+          'Nothing matched “$_lastQuery”. Try a cache name, place or code.',
+        ],
       );
     }
 
     return ListView(
+      controller: _scroll,
       children: [
         if (suggestions.isNotEmpty) ..._recentItems(theme, suggestions),
         for (final notice in _notices) _buildNotice(theme, notice),
@@ -447,6 +567,26 @@ class _SearchScreenState extends State<SearchScreen> {
                 _remember(_lastQuery);
                 widget.onShowOnMap(cache);
               },
+            ),
+          if (_loadingMoreNames)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_namePageError case final error?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(child: Text(error)),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () =>
+                        unawaited(_loadMoreNameCaches(retry: true)),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
             ),
         ],
         if (_trackables.isNotEmpty) ...[
