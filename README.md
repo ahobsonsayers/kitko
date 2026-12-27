@@ -15,7 +15,7 @@ Kitko uses the real geocaching.com account and website session. It is not affili
 ## Features
 
 - **Find caches around you.** Browse nearby caches on a map with type-coloured pins and clustering, or switch to a list of what is loaded.
-- **Narrow the search.** Filter by cache type, difficulty, terrain, status, found state and Premium-only, then search for a place name or a GC or trackable code.
+- **Narrow the search.** Filter by cache type, difficulty, terrain, status, found state and Premium-only, then search for a cache name, a place name or a GC or trackable code.
 - **See what you are walking into.** Open a cache for its size, difficulty, terrain, owner, description, hint, recent logs, photos, waypoints, trackables and attributes.
 - **Log finds in the field.** Post Found it, Didn't find it, Write note or Report a problem with rich text, a date, photos, a favourite point and trackables. Edit your logs later from the cache.
 - **Keep track of your caching.** See your Found, Did Not Find and Owned caches in one place, and spot found caches on the map by their badge.
