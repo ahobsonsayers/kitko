@@ -284,6 +284,27 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     distanceOrigin: (lat: lat, lon: lon),
   );
 
+  /// Searches site caches by keyword around [lat],[lon], in the site's default
+  /// order, paged by [skip] and [take].
+  Future<SearchPage> searchByName({
+    required String query,
+    required double lat,
+    required double lon,
+    int take = 50,
+    int skip = 0,
+  }) => _searchPage(
+    _searchUri(
+      lat: lat,
+      lon: lon,
+      cn: query,
+      take: take,
+      skip: skip,
+      sort: null,
+      asc: null,
+    ),
+    allowMissingPremiumCoordinates: true,
+  );
+
   /// The caches this user found, newest first.
   ///
   /// The search result has no user log date, so [includeLogDates] reads the
@@ -598,27 +619,29 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     double? lat,
     double? lon,
     SearchBox? box,
+    String? cn,
     String? fb,
     String? hb,
     String? hf,
     bool sa = false,
     int take = 500,
     int skip = 0,
-    String sort = 'distance',
-    bool asc = true,
+    String? sort = 'distance',
+    bool? asc = true,
   }) => Uri.parse('$_base$_searchPath').replace(
     queryParameters: {
       if (lat != null && lon != null) 'origin': '$lat,$lon',
       if (box != null) 'box': box.queryValue,
       if (box != null) 'rad': _rad,
+      'cn': ?cn,
       'fb': ?fb,
       'hb': ?hb,
       'hf': ?hf,
       if (sa) 'sa': '1',
       'take': '$take',
       'skip': '$skip',
-      'sort': sort,
-      'asc': '$asc',
+      'sort': ?sort,
+      if (asc != null) 'asc': '$asc',
       'app': 'kitko',
     },
   );

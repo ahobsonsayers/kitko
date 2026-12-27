@@ -483,6 +483,57 @@ void main() {
     expect(page.capped, isTrue);
   });
 
+  test('searchByName sends cn and origin with no box or sort', () async {
+    final client = await clientWith(
+      body: jsonEncode({
+        'total': 120,
+        'results': [locatedRow('GCMATCH', 51.45)],
+      }),
+    );
+
+    final page = await client.searchByName(
+      query: 'church',
+      lat: 51.45,
+      lon: -2.59,
+      take: 50,
+      skip: 50,
+    );
+
+    final searchReq = requests[1];
+    expect(searchReq.url.queryParameters, {
+      'origin': '51.45,-2.59',
+      'cn': 'church',
+      'take': '50',
+      'skip': '50',
+      'app': 'kitko',
+    });
+    expect(searchReq.url.queryParameters, isNot(contains('box')));
+    expect(searchReq.url.queryParameters, isNot(contains('rad')));
+    expect(searchReq.url.queryParameters, isNot(contains('sort')));
+    expect(searchReq.url.queryParameters, isNot(contains('asc')));
+    expect(searchReq.url.queryParameters, isNot(contains('dorigin')));
+    expect(page.total, 120);
+    expect(page.caches.single.geocode, 'GCMATCH');
+  });
+
+  test('searchByName keeps a Premium row without coordinates', () async {
+    final client = await clientWith(
+      body: jsonEncode({
+        'total': 1,
+        'results': [premiumRow('GCPREM')],
+      }),
+    );
+
+    final page = await client.searchByName(
+      query: 'locked',
+      lat: 51.45,
+      lon: -2.59,
+    );
+
+    expect(page.caches.single.geocode, 'GCPREM');
+    expect(page.caches.single.hasCoordinates, isFalse);
+  });
+
   /// A client whose probe talks to [handler] instead of the live site.
   GeocachingClient probeClient(
     Future<Response> Function(Request) handler, {
