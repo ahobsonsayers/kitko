@@ -34,6 +34,10 @@ void main() {
     controller.dispose();
   });
 
+  test('plain log text decodes HTML entities and drops tags', () {
+    expect(plainLogText('<p>Tom &amp; Jerry &lt;3</p>'), 'Tom & Jerry <3');
+  });
+
   test('plain log text is sent without escaping or tags', () {
     final controller = QuillController.basic();
     controller.replaceText(

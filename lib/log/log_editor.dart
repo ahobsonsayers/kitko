@@ -3,13 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
+import 'package:kitko/api/cache_page_parser.dart';
 import 'package:markdown_quill/markdown_quill.dart';
 
 /// A log's HTML as one plain line, for lists and for matching.
-String plainLogText(String html) => html
-    .replaceAll(RegExp('<[^>]*>'), ' ')
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim();
+String plainLogText(String html) =>
+    htmlToPlainText(html).replaceAll(RegExp(r'\s+'), ' ').trim();
 
 /// The site's HTML as editor content, so an edit opens with the original text.
 ///

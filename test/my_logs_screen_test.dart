@@ -146,6 +146,13 @@ void main() {
     expect(find.textContaining('TFTC'), findsOneWidget);
   });
 
+  testWidgets('a log row shows decoded html text', (tester) async {
+    logger.myLogs = [log(text: '<p>Tom &amp; Jerry &lt;3</p>')];
+    await open(tester);
+
+    expect(find.textContaining('Tom & Jerry <3'), findsOneWidget);
+  });
+
   testWidgets('a day-first device writes the date its own way', (tester) async {
     tester.binding.platformDispatcher.localeTestValue = const Locale(
       'en',
