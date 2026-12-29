@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
+import 'package:string_search_algorithms/similarity.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/cache.dart';
@@ -61,12 +63,30 @@ class _SearchScreenState extends State<SearchScreen> {
   static const _minLiveGcLength = 6;
   static const _minLiveTbLength = 7;
   static const _namePageSize = 50;
+  static const _nameScanPageSize = 500;
   static const _namePageCap = 1000;
+  static const _nameLocalCap = 5000;
+  static const _localRadiusKm = 25;
+  static const _kmPerLatDegree = 111.32;
+  static const _resultsStep = 5;
+  static const _placeFetchLimit = 20;
+  static const _nameSimilarityCutoff = 0.6;
+  static const _localNameNote =
+      'Cache name search only covers caches within 25 km of the map centre';
+  static final _wordSplit = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+  static final _similarity = StringSimilarityEngine(
+    options: const SimilarityOptions(
+      normalization: NormalizationOptions(
+        toLowerCase: true,
+        removeSpecialChars: true,
+        removeAccents: true,
+      ),
+    ),
+  );
   static const _teachingEmpty = _EmptySearch(
     icon: PhosphorIconsFill.magnifyingGlass,
     title: 'Search geocaching.com',
     lines: ['A cache name, a place,', 'a GC code or a TB code.'],
-    footnote: 'Results open on the map.',
   );
 
   final _controller = TextEditingController();
@@ -86,14 +106,20 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _codeNoticePending = false;
   bool _searched = false;
   ({double lat, double lon})? _nameOrigin;
+  bool _nameLocal = false;
+  ({double lat, double lon})? _localAreaOrigin;
+  List<Cache>? _localAreaCaches;
   int _nameSkip = 0;
   int _nameTotal = 0;
   bool _nameExhausted = true;
   bool _loadingMoreNames = false;
   String? _namePageError;
+  int _visibleCaches = _resultsStep;
+  int _visiblePlaces = _resultsStep;
 
   /// The account tier names the Premium mark on a row; null until it lands.
   bool? _isPremium;
+  late final Future<bool> _premium;
 
   /// The term the results describe, not what the field holds now: typing
   /// afterwards must not change a line about the last search.
@@ -106,9 +132,8 @@ class _SearchScreenState extends State<SearchScreen> {
   void initState() {
     super.initState();
     _controller.addListener(_onTextChanged);
-    _scroll.addListener(_onScroll);
+    _premium = _loadProfile();
     unawaited(_loadHistory());
-    unawaited(_loadProfile());
   }
 
   Future<void> _loadHistory() async {
@@ -148,12 +173,14 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// Names the Premium mark on a row. A failed read leaves it unknown and
   /// must not delay the search.
-  Future<void> _loadProfile() async {
+  Future<bool> _loadProfile() async {
     try {
       final profile = await widget.client.profile();
       if (mounted) setState(() => _isPremium = profile.isPremium);
+      return profile.isPremium;
     } on Object {
       // The row falls back to the crown; the search itself reports failures.
+      return false;
     }
   }
 
@@ -162,7 +189,6 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounce?.cancel();
     _codeNoticeTimer?.cancel();
     _controller.removeListener(_onTextChanged);
-    _scroll.removeListener(_onScroll);
     _controller.dispose();
     _scroll.dispose();
     super.dispose();
@@ -185,22 +211,6 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   String get _query => _controller.text.trim();
-
-  String? get _hint {
-    if (_query.isEmpty) return null;
-    final upper = _query.toUpperCase();
-    if (upper.startsWith('GC')) return 'GC code';
-    if (upper.startsWith('TB')) return 'Trackable code';
-    return 'Cache names and places';
-  }
-
-  String? get _helper {
-    if (_query.isNotEmpty) return _hint;
-    if (_history.isNotEmpty) {
-      return 'Search a cache name, place, GC or TB code. Results open on the map.';
-    }
-    return null;
-  }
 
   void _submit() {
     _debounce?.cancel();
@@ -237,6 +247,7 @@ class _SearchScreenState extends State<SearchScreen> {
       _lastQuery = query;
       _notices = const [];
       _resetNamePaging();
+      _visiblePlaces = _resultsStep;
       if (!lookupCache) _caches = const [];
       if (!lookupTrackable) _trackables = const [];
     });
@@ -265,7 +276,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Future<void> _lookupPlaces(String query, int seq) async {
     try {
-      final places = await _placeSearch.search(query);
+      final places = await _placeSearch.search(query, limit: _placeFetchLimit);
       if (!mounted || seq != _seq) return;
       setState(() => _places = places);
     } on PlaceSearchException catch (error) {
@@ -279,24 +290,84 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  void _onScroll() {
-    if (_scroll.position.extentAfter < 400) {
-      unawaited(_loadMoreNameCaches());
-    }
-  }
-
   void _resetNamePaging() {
     _nameOrigin = null;
+    _nameLocal = false;
     _nameSkip = 0;
     _nameTotal = 0;
     _nameExhausted = true;
     _loadingMoreNames = false;
     _namePageError = null;
+    _visibleCaches = _resultsStep;
   }
 
-  bool _namePageDone(SearchPage page) =>
-      page.caches.isEmpty ||
-      _nameSkip >= _nameTotal.clamp(0, _namePageCap).toInt();
+  List<String> _words(String value) => value
+      .toLowerCase()
+      .split(_wordSplit)
+      .where((word) => word.isNotEmpty)
+      .toList(growable: false);
+
+  double _nameSimilarity(String query, List<String> queryWords, String name) {
+    final whole = _similarity.compare(
+      query,
+      name,
+      algorithm: SimilarityAlgorithm.composite,
+    );
+    final nameWords = _words(name);
+    if (queryWords.isEmpty || nameWords.isEmpty) return whole;
+    var total = 0.0;
+    for (final queryWord in queryWords) {
+      var best = 0.0;
+      for (final nameWord in nameWords) {
+        final score = _similarity.compare(
+          queryWord,
+          nameWord,
+          algorithm: SimilarityAlgorithm.composite,
+        );
+        if (score > best) best = score;
+      }
+      total += best;
+    }
+    return max(whole, total / queryWords.length);
+  }
+
+  bool _namePageDone(SearchPage page, int skip, int total, int cap) =>
+      page.caches.isEmpty || skip >= total.clamp(0, cap).toInt();
+
+  SearchBox _localBox(({double lat, double lon}) origin) {
+    final latDelta = _localRadiusKm / _kmPerLatDegree;
+    final lonDelta = latDelta / cos(origin.lat * pi / 180);
+    return SearchBox(
+      maxLat: min(90, origin.lat + latDelta),
+      minLon: origin.lon - lonDelta,
+      minLat: max(-90, origin.lat - latDelta),
+      maxLon: origin.lon + lonDelta,
+    );
+  }
+
+  Future<SearchPage> _fetchNamePage({
+    required String query,
+    required ({double lat, double lon}) origin,
+    required bool premium,
+    required int skip,
+  }) {
+    if (premium) {
+      return widget.client.searchByName(
+        query: query,
+        lat: origin.lat,
+        lon: origin.lon,
+        take: _namePageSize,
+        skip: skip,
+      );
+    }
+    return widget.client.searchViewport(
+      lat: origin.lat,
+      lon: origin.lon,
+      box: _localBox(origin),
+      take: _nameScanPageSize,
+      skip: skip,
+    );
+  }
 
   Future<void> _lookupNameCaches(String query, int seq) async {
     final origin = widget.mapReference.centre;
@@ -304,20 +375,81 @@ class _SearchScreenState extends State<SearchScreen> {
       _notice('Open the map first to search cache names', seq);
       return;
     }
+    final premium = await _premium;
+    if (!mounted || seq != _seq) return;
     _nameOrigin = origin;
     try {
-      final page = await widget.client.searchByName(
-        query: query,
-        lat: origin.lat,
-        lon: origin.lon,
-        take: _namePageSize,
-      );
-      if (!mounted || seq != _seq) return;
+      List<Cache> matched;
+      var skip = 0;
+      var total = 0;
+      var exhausted = false;
+      if (premium) {
+        final seen = <String>{};
+        final loaded = <Cache>[];
+        while (loaded.length < _resultsStep &&
+            !exhausted &&
+            skip < _namePageCap) {
+          final page = await _fetchNamePage(
+            query: query,
+            origin: origin,
+            premium: true,
+            skip: skip,
+          );
+          if (!mounted || seq != _seq) return;
+          for (final cache in page.caches) {
+            if (seen.add(cache.geocode)) loaded.add(cache);
+          }
+          skip += page.caches.length;
+          total = page.total;
+          exhausted = _namePageDone(page, skip, total, _namePageCap);
+        }
+        matched = loaded;
+      } else {
+        var rows = _localAreaCaches;
+        if (_localAreaOrigin != origin || rows == null) {
+          final scanned = <Cache>[];
+          final seen = <String>{};
+          while (!exhausted && skip < _nameLocalCap) {
+            final page = await _fetchNamePage(
+              query: query,
+              origin: origin,
+              premium: false,
+              skip: skip,
+            );
+            if (!mounted || seq != _seq) return;
+            for (final cache in page.caches) {
+              if (!seen.add(cache.geocode)) continue;
+              scanned.add(cache);
+            }
+            skip += page.caches.length;
+            total = page.total;
+            exhausted = _namePageDone(page, skip, total, _nameLocalCap);
+          }
+          _localAreaOrigin = origin;
+          _localAreaCaches = scanned;
+          rows = scanned;
+        }
+        final queryWords = _words(query);
+        final scored = <({Cache cache, double score, int order})>[];
+        for (final cache in rows) {
+          final score = _nameSimilarity(query, queryWords, cache.name);
+          if (score < _nameSimilarityCutoff) continue;
+          scored.add((cache: cache, score: score, order: scored.length));
+        }
+        scored.sort((a, b) {
+          final byScore = b.score.compareTo(a.score);
+          return byScore != 0 ? byScore : a.order.compareTo(b.order);
+        });
+        matched = [for (final row in scored) row.cache];
+        exhausted = true;
+      }
       setState(() {
-        _caches = page.caches;
-        _nameSkip = page.caches.length;
-        _nameTotal = page.total;
-        _nameExhausted = _namePageDone(page);
+        _nameLocal = !premium;
+        _caches = matched;
+        _nameSkip = skip;
+        _nameTotal = total;
+        _nameExhausted = exhausted;
+        _visibleCaches = _resultsStep;
       });
     } on SessionExpiredException {
       widget.onSessionExpired();
@@ -328,38 +460,56 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  Future<void> _loadMoreNameCaches({bool retry = false}) async {
-    if (_nameExhausted || _loadingMoreNames) return;
-    if (_namePageError != null && !retry) return;
+  Future<void> _loadMoreCaches({bool retry = false}) async {
     if (_query != _lastQuery) return;
+    if (_namePageError != null && !retry) return;
+    if (_visibleCaches < _caches.length) {
+      setState(() {
+        _visibleCaches = min(_visibleCaches + _resultsStep, _caches.length);
+      });
+      return;
+    }
+    if (_nameExhausted || _loadingMoreNames) return;
     final origin = _nameOrigin;
     if (origin == null) return;
     final seq = _seq;
-    final skip = _nameSkip;
     final query = _lastQuery;
+    final premium = !_nameLocal;
     setState(() {
       _loadingMoreNames = true;
       _namePageError = null;
     });
     try {
-      final page = await widget.client.searchByName(
-        query: query,
-        lat: origin.lat,
-        lon: origin.lon,
-        take: _namePageSize,
-        skip: skip,
-      );
+      while (_caches.length < _visibleCaches + _resultsStep &&
+          !_nameExhausted &&
+          _nameSkip < _namePageCap) {
+        final page = await _fetchNamePage(
+          query: query,
+          origin: origin,
+          premium: premium,
+          skip: _nameSkip,
+        );
+        if (!mounted || seq != _seq) return;
+        setState(() {
+          final seen = {for (final cache in _caches) cache.geocode};
+          final added = [
+            for (final cache in page.caches)
+              if (seen.add(cache.geocode)) cache,
+          ];
+          _caches = [..._caches, ...added];
+          _nameSkip += page.caches.length;
+          _nameTotal = page.total;
+          _nameExhausted = _namePageDone(
+            page,
+            _nameSkip,
+            _nameTotal,
+            _namePageCap,
+          );
+        });
+      }
       if (!mounted || seq != _seq) return;
       setState(() {
-        final seen = {for (final cache in _caches) cache.geocode};
-        final added = [
-          for (final cache in page.caches)
-            if (seen.add(cache.geocode)) cache,
-        ];
-        _caches = [..._caches, ...added];
-        _nameSkip += page.caches.length;
-        _nameTotal = page.total;
-        _nameExhausted = _namePageDone(page);
+        _visibleCaches = min(_visibleCaches + _resultsStep, _caches.length);
         _loadingMoreNames = false;
       });
     } on SessionExpiredException {
@@ -373,6 +523,12 @@ class _SearchScreenState extends State<SearchScreen> {
         _namePageError = requestErrorMessage(error);
       });
     }
+  }
+
+  void _showMorePlaces() {
+    setState(() {
+      _visiblePlaces = min(_visiblePlaces + _resultsStep, _places.length);
+    });
   }
 
   Future<void> _lookupCache(String query, int seq, {required bool live}) async {
@@ -481,12 +637,12 @@ class _SearchScreenState extends State<SearchScreen> {
     _places = const [];
     _notices = const [];
     _resetNamePaging();
+    _visiblePlaces = _resultsStep;
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final helper = _helper;
     return Scaffold(
       appBar: AppBar(title: const Text('Search')),
       body: Column(
@@ -498,9 +654,7 @@ class _SearchScreenState extends State<SearchScreen> {
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
-                hintText: 'Cache name, place or code',
-                helperText: helper,
-                helperMaxLines: helper == null ? null : 2,
+                hintText: 'Cache name, place, GC or TB code',
                 prefixIcon: Icon(
                   isGcCode(_query)
                       ? Icons.tag
@@ -545,6 +699,7 @@ class _SearchScreenState extends State<SearchScreen> {
         title: 'No results',
         lines: [
           'Nothing matched “$_lastQuery”. Try a cache name, place or code.',
+          if (_nameLocal) _localNameNote,
         ],
       );
     }
@@ -554,9 +709,10 @@ class _SearchScreenState extends State<SearchScreen> {
       children: [
         if (suggestions.isNotEmpty) ..._recentItems(theme, suggestions),
         for (final notice in _notices) _buildNotice(theme, notice),
+        if (_nameLocal) _buildLocalNote(theme),
         if (_caches.isNotEmpty) ...[
           _sectionHeader(theme, 'Caches'),
-          for (final cache in _caches)
+          for (final cache in _caches.take(_visibleCaches))
             CacheSummaryTile(
               key: ValueKey('search-${cache.geocode}'),
               cache: cache,
@@ -581,12 +737,16 @@ class _SearchScreenState extends State<SearchScreen> {
                   Expanded(child: Text(error)),
                   const SizedBox(width: 8),
                   TextButton(
-                    onPressed: () =>
-                        unawaited(_loadMoreNameCaches(retry: true)),
+                    onPressed: () => unawaited(_loadMoreCaches(retry: true)),
                     child: const Text('Retry'),
                   ),
                 ],
               ),
+            )
+          else if (_visibleCaches < _caches.length || !_nameExhausted)
+            _loadMoreButton(
+              key: const ValueKey('search-caches-more'),
+              onPressed: () => unawaited(_loadMoreCaches()),
             ),
         ],
         if (_trackables.isNotEmpty) ...[
@@ -596,9 +756,40 @@ class _SearchScreenState extends State<SearchScreen> {
         ],
         if (_places.isNotEmpty) ...[
           _sectionHeader(theme, 'Places'),
-          for (final place in _places) _buildPlace(place),
+          for (final place in _places.take(_visiblePlaces)) _buildPlace(place),
+          if (_places.length > _visiblePlaces)
+            _loadMoreButton(
+              key: const ValueKey('search-places-more'),
+              onPressed: _showMorePlaces,
+            ),
         ],
       ],
+    );
+  }
+
+  Widget _buildLocalNote(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Text(
+        _localNameNote,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
+  Widget _loadMoreButton({required Key key, required VoidCallback onPressed}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          key: key,
+          onPressed: onPressed,
+          child: const Text('Load more'),
+        ),
+      ),
     );
   }
 
@@ -698,13 +889,11 @@ class _EmptySearch extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.lines,
-    this.footnote,
   });
 
   final IconData icon;
   final String title;
   final List<String> lines;
-  final String? footnote;
 
   @override
   Widget build(BuildContext context) {
@@ -728,10 +917,6 @@ class _EmptySearch extends StatelessWidget {
             const SizedBox(height: 4),
             for (final line in lines)
               Text(line, textAlign: TextAlign.center, style: lineStyle),
-            if (footnote case final note?) ...[
-              const SizedBox(height: 8),
-              Text(note, textAlign: TextAlign.center, style: lineStyle),
-            ],
           ],
         ),
       ),

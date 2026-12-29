@@ -64,6 +64,7 @@ void main() {
     Future<bool> Function(Uri)? openUrl,
     SearchHistoryStore? historyStore,
     void Function(Cache)? onShowOnMap,
+    bool premium = true,
   }) async {
     final session = SessionStore(InMemorySecureStorage());
     await session.save({'gspkauth': 'tok'});
@@ -72,6 +73,18 @@ void main() {
       client: MockClient((request) async {
         requests.add(request);
         if (request.url.path.contains('oauth/token')) return tokenResponse();
+        if (request.url.path.contains('serverparameters')) {
+          return Response(
+            jsonEncode({
+              'user:info': {
+                'isLoggedIn': true,
+                'username': 'Cacher',
+                'userType': premium ? 'Premium' : 'Basic',
+              },
+            }),
+            200,
+          );
+        }
         if (site != null) return site(request);
         return Response('{"total": 0, "results": []}', 200);
       }),
@@ -121,6 +134,28 @@ void main() {
   }
 
   Finder recent(String term) => find.byKey(ValueKey('search-recent-$term'));
+
+  const localNameNote =
+      'Cache name search only covers caches within 25 km of the map centre';
+  Finder cachesMore() => find.byKey(const ValueKey('search-caches-more'));
+  Finder placesMore() => find.byKey(const ValueKey('search-places-more'));
+
+  void useTallScreen(WidgetTester tester) {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+  }
+
+  Future<void> tapLoadMore(WidgetTester tester, Finder button) async {
+    await tester.dragUntilVisible(
+      button,
+      find.byType(ListView),
+      const Offset(0, -200),
+    );
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump();
+  }
 
   Map<String, Object> placeJson(
     String name, {
@@ -172,52 +207,23 @@ void main() {
       cacheJson('GC${i.toString().padLeft(4, '0')}', 'Cache $i'),
   ];
 
-  const helperLine =
-      'Search a cache name, place, GC or TB code. Results open on the map.';
-
-  testWidgets('the hint names a GC code as soon as GC is typed', (
-    tester,
-  ) async {
-    await pump(tester);
-
-    await tester.enterText(find.byType(TextField), 'GC');
-    await tester.pump();
-    expect(find.text('GC code'), findsOneWidget);
-
-    await tester.enterText(find.byType(TextField), 'TB');
-    await tester.pump();
-    expect(find.text('Trackable code'), findsOneWidget);
-  });
-
   testWidgets('the empty search teaches once', (tester) async {
     await pump(tester);
     await tester.pump();
 
     final field = tester.widget<TextField>(find.byType(TextField));
-    expect(field.decoration?.hintText, 'Cache name, place or code');
+    expect(field.decoration?.hintText, 'Cache name, place, GC or TB code');
     expect(field.decoration?.helperText, isNull);
-    expect(find.text('Cache name, place or code'), findsOneWidget);
+    expect(find.text('Cache name, place, GC or TB code'), findsOneWidget);
     expect(find.text('Search geocaching.com'), findsOneWidget);
     expect(find.text('A cache name, a place,'), findsOneWidget);
     expect(find.text('a GC code or a TB code.'), findsOneWidget);
-    expect(find.text('Results open on the map.'), findsOneWidget);
-    expect(find.text(helperLine), findsNothing);
+    expect(find.text('Results open on the map.'), findsNothing);
     expect(find.text('Recent searches'), findsNothing);
     expect(
       find.text('Place, GC code (cache) or TB code (trackable)'),
       findsNothing,
     );
-  });
-
-  testWidgets('the hint says Cache names and places while typing a name', (
-    tester,
-  ) async {
-    await pump(tester);
-
-    await tester.enterText(find.byType(TextField), 'Bristol');
-    await tester.pump();
-
-    expect(find.text('Cache names and places'), findsOneWidget);
   });
 
   testWidgets('a plain name searches places and cache names', (tester) async {
@@ -246,11 +252,15 @@ void main() {
     );
     expect(nameReq.url.queryParameters, {
       'origin': '51.45,-2.59',
+      'dorigin': '51.45,-2.59',
       'cn': 'Bristol',
       'take': '50',
       'skip': '0',
+      'sort': 'distance',
+      'asc': 'true',
       'app': 'kitko',
     });
+    expect(find.text(localNameNote), findsNothing);
     expect(find.text('Church Micro'), findsOneWidget);
     final row = find.widgetWithText(ListTile, 'Bristol');
     expect(row, findsOneWidget);
@@ -316,21 +326,8 @@ void main() {
 ''';
     await pump(
       tester,
-      site: (request) async {
-        if (request.url.path.contains('serverparameters')) {
-          return Response(
-            jsonEncode({
-              'user:info': {
-                'isLoggedIn': true,
-                'username': 'Basic Cacher',
-                'userType': 'Basic',
-              },
-            }),
-            200,
-          );
-        }
-        return Response.bytes(utf8.encode(lockedPage), 200);
-      },
+      premium: false,
+      site: (request) async => Response.bytes(utf8.encode(lockedPage), 200),
     );
 
     await searchFor(tester, 'GC9XKQ2');
@@ -353,21 +350,7 @@ void main() {
 ''';
     await pump(
       tester,
-      site: (request) async {
-        if (request.url.path.contains('serverparameters')) {
-          return Response(
-            jsonEncode({
-              'user:info': {
-                'isLoggedIn': true,
-                'username': 'Premium Cacher',
-                'userType': 'Premium',
-              },
-            }),
-            200,
-          );
-        }
-        return Response.bytes(utf8.encode(page), 200);
-      },
+      site: (request) async => Response.bytes(utf8.encode(page), 200),
     );
 
     await searchFor(tester, 'GC9XKQ2');
@@ -780,18 +763,15 @@ void main() {
     expect(nameSearches, ['Bri']);
   });
 
-  testWidgets('scrolling near the end loads the next name page', (
+  testWidgets('five caches show first and Load more reveals the rest', (
     tester,
   ) async {
+    useTallScreen(tester);
     await pump(
       tester,
       site: (request) async {
         if (request.url.path == '/api/proxy/web/search/v2') {
-          final skip = int.parse(request.url.queryParameters['skip']!);
-          if (skip == 0) return cacheResponse(cacheRows(0, 50), total: 51);
-          if (skip == 50) {
-            return cacheResponse([cacheJson('GC0050', 'Cache 50')], total: 51);
-          }
+          return cacheResponse(cacheRows(0, 8), total: 8);
         }
         return Response('', 404);
       },
@@ -799,40 +779,133 @@ void main() {
     );
 
     await searchFor(tester, 'church');
+
+    for (var i = 0; i < 5; i++) {
+      expect(find.byKey(ValueKey('search-GC000$i')), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('search-GC0005')), findsNothing);
+    expect(cachesMore(), findsOneWidget);
+
     await tester.drag(find.byType(ListView), const Offset(0, -3000));
     await tester.pump();
-    await tester.pump();
+    expect(
+      requests.where(
+        (request) =>
+            request.url.path == '/api/proxy/web/search/v2' &&
+            request.url.queryParameters['skip'] != '0',
+      ),
+      isEmpty,
+      reason: 'scrolling never loads another name page',
+    );
+
+    await tapLoadMore(tester, cachesMore());
+    expect(cachesMore(), findsNothing);
+    expect(find.byKey(const ValueKey('search-GC0005')), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-GC0007')), findsOneWidget);
+    expect(
+      requests.where(
+        (request) =>
+            request.url.path == '/api/proxy/web/search/v2' &&
+            request.url.queryParameters['skip'] != '0',
+      ),
+      isEmpty,
+    );
+  });
+
+  testWidgets('five places show first and Load more reveals more', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    final osmRequests = <Request>[];
+    await pump(
+      tester,
+      osm: (request) async {
+        osmRequests.add(request);
+        return Response(
+          jsonEncode({
+            'features': [
+              for (var i = 0; i < 8; i++)
+                placeJson('Place $i', lat: '51.4$i', lon: '-2.5$i'),
+            ],
+          }),
+          200,
+        );
+      },
+    );
+
+    await searchFor(tester, 'church');
+
+    expect(osmRequests.single.url.queryParameters['limit'], '20');
+    for (var i = 0; i < 5; i++) {
+      expect(find.text('Place $i'), findsOneWidget);
+    }
+    expect(find.text('Place 5'), findsNothing);
+    expect(placesMore(), findsOneWidget);
+
+    await tapLoadMore(tester, placesMore());
+    expect(placesMore(), findsNothing);
+    expect(find.text('Place 5'), findsOneWidget);
+    expect(find.text('Place 7'), findsOneWidget);
+    expect(osmRequests, hasLength(1));
+  });
+
+  testWidgets('Load more fetches the next name page when loaded rows run out', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          final skip = int.parse(request.url.queryParameters['skip']!);
+          if (skip == 0) return cacheResponse(cacheRows(0, 5), total: 8);
+          if (skip == 5) return cacheResponse(cacheRows(5, 3), total: 8);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'church');
+    expect(find.text('Cache 5'), findsNothing);
+
+    await tapLoadMore(tester, cachesMore());
 
     final pageReq = requests.firstWhere(
-      (request) => request.url.queryParameters['skip'] == '50',
+      (request) =>
+          request.url.path == '/api/proxy/web/search/v2' &&
+          request.url.queryParameters['skip'] == '5',
     );
     expect(pageReq.url.queryParameters, {
       'origin': '51.45,-2.59',
+      'dorigin': '51.45,-2.59',
       'cn': 'church',
       'take': '50',
-      'skip': '50',
+      'skip': '5',
+      'sort': 'distance',
+      'asc': 'true',
       'app': 'kitko',
     });
-    await tester.drag(find.byType(ListView), const Offset(0, -800));
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('Cache 50'), findsOneWidget);
+    expect(cachesMore(), findsNothing);
+    expect(find.text('Cache 5'), findsOneWidget);
+    expect(find.text('Cache 7'), findsOneWidget);
   });
 
   testWidgets(
     'a page reply that repeats a geocode does not duplicate the row',
     (tester) async {
+      useTallScreen(tester);
       await pump(
         tester,
         site: (request) async {
           if (request.url.path == '/api/proxy/web/search/v2') {
             final skip = int.parse(request.url.queryParameters['skip']!);
-            if (skip == 0) return cacheResponse(cacheRows(0, 50), total: 51);
-            if (skip == 50) {
+            if (skip == 0) return cacheResponse(cacheRows(0, 5), total: 6);
+            if (skip == 5) {
               return cacheResponse([
-                cacheJson('GC0049', 'Cache 49'),
-                cacheJson('GC0050', 'Cache 50'),
-              ], total: 51);
+                cacheJson('GC0004', 'Cache 4'),
+                cacheJson('GC0005', 'Cache 5'),
+              ], total: 6);
             }
           }
           return Response('', 404);
@@ -841,24 +914,20 @@ void main() {
       );
 
       await searchFor(tester, 'church');
-      await tester.drag(find.byType(ListView), const Offset(0, -3000));
-      await tester.pump();
-      await tester.pump();
-      await tester.drag(find.byType(ListView), const Offset(0, -800));
-      await tester.pump();
-      await tester.pump();
+      await tapLoadMore(tester, cachesMore());
 
-      expect(find.text('Cache 50'), findsOneWidget);
-      expect(find.text('Cache 49'), findsOneWidget);
+      expect(find.text('Cache 4'), findsOneWidget);
+      expect(find.text('Cache 5'), findsOneWidget);
     },
   );
 
   testWidgets('paging stops at the site total', (tester) async {
+    useTallScreen(tester);
     await pump(
       tester,
       site: (request) async {
         if (request.url.path == '/api/proxy/web/search/v2') {
-          return cacheResponse(cacheRows(0, 50), total: 50);
+          return cacheResponse(cacheRows(0, 5), total: 5);
         }
         return Response('', 404);
       },
@@ -866,13 +935,13 @@ void main() {
     );
 
     await searchFor(tester, 'church');
-    await tester.drag(find.byType(ListView), const Offset(0, -3000));
-    await tester.pump();
-    await tester.pump();
 
+    expect(cachesMore(), findsNothing);
     expect(
       requests.where(
-        (request) => request.url.queryParameters.containsKey('cn'),
+        (request) =>
+            request.url.path == '/api/proxy/web/search/v2' &&
+            request.url.queryParameters.containsKey('cn'),
       ),
       hasLength(1),
     );
@@ -881,17 +950,18 @@ void main() {
   testWidgets('a later page failure keeps rows and Retry fetches the page', (
     tester,
   ) async {
+    useTallScreen(tester);
     var pageFetches = 0;
     await pump(
       tester,
       site: (request) async {
         if (request.url.path == '/api/proxy/web/search/v2') {
           final skip = int.parse(request.url.queryParameters['skip']!);
-          if (skip == 0) return cacheResponse(cacheRows(0, 50), total: 51);
-          if (skip == 50) {
+          if (skip == 0) return cacheResponse(cacheRows(0, 5), total: 6);
+          if (skip == 5) {
             pageFetches++;
             if (pageFetches == 1) return Response('', 500);
-            return cacheResponse([cacheJson('GC0050', 'Cache 50')], total: 51);
+            return cacheResponse([cacheJson('GC0005', 'Cache 5')], total: 6);
           }
         }
         return Response('', 404);
@@ -900,31 +970,25 @@ void main() {
     );
 
     await searchFor(tester, 'church');
-    await tester.drag(find.byType(ListView), const Offset(0, -3000));
-    await tester.pump();
-    await tester.pump();
+    await tapLoadMore(tester, cachesMore());
     expect(
-      requests.where((request) => request.url.queryParameters['skip'] == '50'),
+      requests.where((request) => request.url.queryParameters['skip'] == '5'),
       hasLength(1),
     );
-
-    await tester.drag(find.byType(ListView), const Offset(0, -800));
-    await tester.pump();
-    await tester.pump();
-    expect(find.textContaining('Cache '), findsWidgets);
+    expect(find.text('Cache 4'), findsOneWidget);
     expect(find.textContaining('HTTP 500'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+    expect(cachesMore(), findsNothing);
 
     await tester.tap(find.text('Retry'));
     await tester.pump();
     await tester.pump();
-    await tester.drag(find.byType(ListView), const Offset(0, -800));
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('Cache 50'), findsOneWidget);
+    expect(find.text('Cache 5'), findsOneWidget);
+    expect(cachesMore(), findsNothing);
   });
 
   testWidgets('a new query ignores a late page reply', (tester) async {
+    useTallScreen(tester);
     final bristolPage = Completer<Response>();
     await pump(
       tester,
@@ -938,21 +1002,19 @@ void main() {
             cacheResponse([cacheJson('GCNOR', 'Norwich Church')], total: 1),
           );
         }
-        if (params['skip'] == '50') return bristolPage.future;
-        return Future.value(cacheResponse(cacheRows(0, 50), total: 51));
+        if (params['skip'] == '5') return bristolPage.future;
+        return Future.value(cacheResponse(cacheRows(0, 5), total: 6));
       },
       osm: (_) async => Response('{"features": []}', 200),
     );
 
     await searchFor(tester, 'Bristol');
-    await tester.drag(find.byType(ListView), const Offset(0, -3000));
-    await tester.pump();
-    await tester.pump();
+    await tapLoadMore(tester, cachesMore());
     expect(
       requests.any(
         (request) =>
             request.url.queryParameters['cn'] == 'Bristol' &&
-            request.url.queryParameters['skip'] == '50',
+            request.url.queryParameters['skip'] == '5',
       ),
       isTrue,
     );
@@ -964,7 +1026,7 @@ void main() {
     expect(find.text('Norwich Church'), findsOneWidget);
 
     bristolPage.complete(
-      cacheResponse([cacheJson('GC0050', 'Bristol Extra')], total: 51),
+      cacheResponse([cacheJson('GC0005', 'Bristol Extra')], total: 6),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -975,6 +1037,7 @@ void main() {
   testWidgets('a short live edit clears a pending paging spinner', (
     tester,
   ) async {
+    useTallScreen(tester);
     final page2 = Completer<Response>();
     await pump(
       tester,
@@ -983,38 +1046,34 @@ void main() {
           return Future.value(Response('', 404));
         }
         final skip = request.url.queryParameters['skip'];
-        if (skip == '50') return page2.future;
-        return Future.value(cacheResponse(cacheRows(0, 50), total: 51));
+        if (skip == '5') return page2.future;
+        return Future.value(cacheResponse(cacheRows(0, 5), total: 6));
       },
       osm: (_) async => Response('{"features": []}', 200),
     );
 
     await searchFor(tester, 'church');
-    await tester.drag(find.byType(ListView), const Offset(0, -3000));
-    await tester.pump();
-    await tester.pump();
+    await tapLoadMore(tester, cachesMore());
     expect(
-      requests.any((request) => request.url.queryParameters['skip'] == '50'),
+      requests.any((request) => request.url.queryParameters['skip'] == '5'),
       isTrue,
     );
-    await tester.drag(find.byType(ListView), const Offset(0, -800));
-    await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
     await type(tester, 'ch');
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    page2.complete(cacheResponse([cacheJson('GC0050', 'Cache 50')], total: 51));
+    page2.complete(cacheResponse([cacheJson('GC0005', 'Cache 50')], total: 6));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.drag(find.byType(ListView), const Offset(0, -1000));
-    await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Cache 50'), findsNothing);
   });
 
   testWidgets('paging stops at the one thousand row cap', (tester) async {
+    useTallScreen(tester);
     final skips = <int>[];
     await pump(
       tester,
@@ -1022,7 +1081,7 @@ void main() {
         if (request.url.path == '/api/proxy/web/search/v2') {
           final skip = int.parse(request.url.queryParameters['skip']!);
           skips.add(skip);
-          return cacheResponse(cacheRows(skip, 50), total: 1001);
+          return cacheResponse(cacheRows(0, 50), total: 1001);
         }
         return Response('', 404);
       },
@@ -1030,17 +1089,257 @@ void main() {
     );
 
     await searchFor(tester, 'church');
-    while (!skips.contains(950) && skips.length < 25) {
-      await tester.drag(find.byType(ListView), const Offset(0, -100000));
-      await tester.pump();
-      await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await tapLoadMore(tester, cachesMore());
     }
     expect(skips.last, 950);
-
-    await tester.drag(find.byType(ListView), const Offset(0, -100000));
-    await tester.pump();
-    await tester.pump();
     expect(skips.contains(1000), isFalse);
+    expect(cachesMore(), findsNothing);
+  });
+
+  testWidgets('a Basic name search filters nearby caches by name', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    await pump(
+      tester,
+      premium: false,
+      site: (request) async {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          return cacheResponse([
+            cacheJson('GCSANKEY', 'Sankey Valley Stroll - Canal Side'),
+            cacheJson('GCOTHER', 'Unrelated Cache'),
+          ], total: 2);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley stroll');
+
+    expect(
+      requests.where(
+        (request) => request.url.queryParameters.containsKey('cn'),
+      ),
+      isEmpty,
+    );
+    final nearbyReq = requests.firstWhere(
+      (request) => request.url.path == '/api/proxy/web/search/v2',
+    );
+    final params = nearbyReq.url.queryParameters;
+    expect(params['origin'], '51.45,-2.59');
+    expect(params['rad'], '16000');
+    expect(params['take'], '500');
+    expect(params['skip'], '0');
+    expect(params['sort'], 'distance');
+    expect(params['asc'], 'true');
+    expect(params['app'], 'kitko');
+    expect(params.containsKey('cn'), isFalse);
+    expect(params.containsKey('dorigin'), isFalse);
+    final box = params['box']!.split(',').map(double.parse).toList();
+    expect(box[0], closeTo(51.6746, 0.0001));
+    expect(box[1], closeTo(-2.9504, 0.0001));
+    expect(box[2], closeTo(51.2254, 0.0001));
+    expect(box[3], closeTo(-2.2296, 0.0001));
+    expect(find.text('Sankey Valley Stroll - Canal Side'), findsOneWidget);
+    expect(find.text('Unrelated Cache'), findsNothing);
+    expect(find.text(localNameNote), findsOneWidget);
+  });
+
+  testWidgets('a Basic name search reuses the area until the map moves', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    await pump(
+      tester,
+      premium: false,
+      site: (request) async {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          return cacheResponse([
+            cacheJson('GCSANKEY', 'Sankey Valley Stroll - Canal Side'),
+          ], total: 1);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley stroll');
+    await searchFor(tester, 'sankey valley');
+
+    expect(
+      requests.where(
+        (request) => request.url.path == '/api/proxy/web/search/v2',
+      ),
+      hasLength(1),
+    );
+    expect(find.text('Sankey Valley Stroll - Canal Side'), findsOneWidget);
+
+    reference.centre = (lat: 52, lon: -2.59);
+    await searchFor(tester, 'sankey valley');
+
+    expect(
+      requests.where(
+        (request) => request.url.path == '/api/proxy/web/search/v2',
+      ),
+      hasLength(2),
+    );
+  });
+
+  testWidgets('a Basic name search matches misspelled names', (tester) async {
+    useTallScreen(tester);
+    await pump(
+      tester,
+      premium: false,
+      site: (request) async {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          return cacheResponse([
+            cacheJson('GCSANKEY', 'Sankey Valley Stroll - Canal Side'),
+            cacheJson('GCOTHER', 'Trucks and rodents'),
+          ], total: 2);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sanky valley strol');
+
+    expect(find.text('Sankey Valley Stroll - Canal Side'), findsOneWidget);
+    expect(find.text('Trucks and rodents'), findsNothing);
+  });
+
+  testWidgets('a Basic name search ranks the closest name first', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    await pump(
+      tester,
+      premium: false,
+      site: (request) async {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          return cacheResponse([
+            cacheJson('GCPART', 'Sankey Valley'),
+            cacheJson('GCEXACT', 'Sankey Valley Stroll - Canal Side'),
+            cacheJson('GCOTHER', 'Unrelated Cache'),
+          ], total: 3);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley stroll');
+
+    final exact = find.text('Sankey Valley Stroll - Canal Side');
+    final partial = find.text('Sankey Valley');
+    expect(exact, findsOneWidget);
+    expect(partial, findsOneWidget);
+    expect(find.text('Unrelated Cache'), findsNothing);
+    expect(
+      tester.getTopLeft(exact).dy,
+      lessThan(tester.getTopLeft(partial).dy),
+    );
+  });
+
+  testWidgets(
+    'a Basic name search scans later pages for five matches and shows five',
+    (tester) async {
+      useTallScreen(tester);
+      final nonMatching = cacheRows(0, 497);
+      final firstMatches = [
+        cacheJson('GCM001', 'Sankey Valley Stroll 0'),
+        cacheJson('GCM002', 'Sankey Valley Stroll 1'),
+        cacheJson('GCM003', 'Sankey Valley Stroll 2'),
+      ];
+      final secondMatches = [
+        for (var i = 3; i < 7; i++)
+          cacheJson('GCM00${i + 1}', 'Sankey Valley Stroll $i'),
+      ];
+      await pump(
+        tester,
+        premium: false,
+        site: (request) async {
+          if (request.url.path == '/api/proxy/web/search/v2') {
+            final skip = int.parse(request.url.queryParameters['skip']!);
+            if (skip == 0) {
+              return cacheResponse([
+                ...firstMatches,
+                ...nonMatching,
+              ], total: 600);
+            }
+            if (skip == 500) {
+              return cacheResponse([
+                ...secondMatches,
+                ...cacheRows(0, 96),
+              ], total: 600);
+            }
+          }
+          return Response('', 404);
+        },
+        osm: (_) async => Response('{"features": []}', 200),
+      );
+
+      await searchFor(tester, 'sankey valley stroll');
+
+      final searchReqs = requests
+          .where((request) => request.url.path == '/api/proxy/web/search/v2')
+          .toList();
+      expect(
+        searchReqs
+            .map((request) => request.url.queryParameters['skip'])
+            .toList(),
+        ['0', '500'],
+      );
+      expect(
+        searchReqs.any(
+          (request) => request.url.queryParameters.containsKey('cn'),
+        ),
+        isFalse,
+      );
+      for (var i = 0; i < 5; i++) {
+        expect(find.text('Sankey Valley Stroll $i'), findsOneWidget);
+      }
+      expect(find.text('Sankey Valley Stroll 5'), findsNothing);
+      expect(find.text(localNameNote), findsOneWidget);
+
+      await tapLoadMore(tester, cachesMore());
+      expect(find.text('Sankey Valley Stroll 5'), findsOneWidget);
+      expect(find.text('Sankey Valley Stroll 6'), findsOneWidget);
+      expect(cachesMore(), findsNothing);
+      expect(
+        requests
+            .where((request) => request.url.path == '/api/proxy/web/search/v2')
+            .length,
+        2,
+      );
+    },
+  );
+
+  testWidgets('a Basic name scan stops at the five thousand row cap', (
+    tester,
+  ) async {
+    final skips = <int>[];
+    await pump(
+      tester,
+      premium: false,
+      site: (request) async {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          final skip = int.parse(request.url.queryParameters['skip']!);
+          skips.add(skip);
+          return cacheResponse(cacheRows(0, 500), total: 9000);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley stroll');
+
+    expect(skips, [0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500]);
+    expect(find.text('No results'), findsOneWidget);
+    expect(find.text(localNameNote), findsOneWidget);
   });
 
   testWidgets('typing waits for the 600 ms pause, then searches once', (
@@ -1527,14 +1826,17 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
   });
 
-  testWidgets('with history an empty field shows the help line and recents', (
+  testWidgets('with history an empty field shows the hint and recents', (
     tester,
   ) async {
     final store = _MemoryHistoryStore(['Bristol', 'GC9XKQ1']);
     await pump(tester, historyStore: store);
     await tester.pump();
 
-    expect(find.text(helperLine), findsOneWidget);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.decoration?.hintText, 'Cache name, place, GC or TB code');
+    expect(field.decoration?.helperText, isNull);
+    expect(find.text('Results open on the map.'), findsNothing);
     expect(find.text('Recent searches'), findsOneWidget);
     expect(find.text('Clear'), findsOneWidget);
     expect(recent('Bristol'), findsOneWidget);
@@ -1646,7 +1948,8 @@ void main() {
     expect(store.terms, isEmpty);
     expect(find.text('Recent searches'), findsNothing);
     expect(find.text('Search geocaching.com'), findsOneWidget);
-    expect(find.text(helperLine), findsNothing);
+    expect(find.text('Cache name, place, GC or TB code'), findsOneWidget);
+    expect(find.text('Results open on the map.'), findsNothing);
   });
 
   testWidgets('a term saved before the history read returns is kept', (

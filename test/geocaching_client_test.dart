@@ -127,6 +127,23 @@ void main() {
     },
   );
 
+  test('searchViewport pages with skip', () async {
+    final client = await clientWith(
+      body: jsonEncode({'total': 1200, 'results': []}),
+    );
+
+    await client.searchViewport(
+      lat: 51.45,
+      lon: -2.59,
+      box: box,
+      take: 500,
+      skip: 500,
+    );
+
+    final searchReq = requests[1];
+    expect(searchReq.url.queryParameters['skip'], '500');
+  });
+
   test(
     'resetSession drops the token so the next request signs in again',
     () async {
@@ -483,7 +500,7 @@ void main() {
     expect(page.capped, isTrue);
   });
 
-  test('searchByName sends cn and origin with no box or sort', () async {
+  test('searchByName sends cn with distance origin and no box', () async {
     final client = await clientWith(
       body: jsonEncode({
         'total': 120,
@@ -502,16 +519,16 @@ void main() {
     final searchReq = requests[1];
     expect(searchReq.url.queryParameters, {
       'origin': '51.45,-2.59',
+      'dorigin': '51.45,-2.59',
       'cn': 'church',
       'take': '50',
       'skip': '50',
+      'sort': 'distance',
+      'asc': 'true',
       'app': 'kitko',
     });
     expect(searchReq.url.queryParameters, isNot(contains('box')));
     expect(searchReq.url.queryParameters, isNot(contains('rad')));
-    expect(searchReq.url.queryParameters, isNot(contains('sort')));
-    expect(searchReq.url.queryParameters, isNot(contains('asc')));
-    expect(searchReq.url.queryParameters, isNot(contains('dorigin')));
     expect(page.total, 120);
     expect(page.caches.single.geocode, 'GCMATCH');
   });

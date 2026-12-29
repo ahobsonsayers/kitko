@@ -279,13 +279,14 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     required double lon,
     required SearchBox box,
     int take = 500,
+    int skip = 0,
   }) => _searchPage(
-    _searchUri(lat: lat, lon: lon, box: box, take: take),
+    _searchUri(lat: lat, lon: lon, box: box, take: take, skip: skip),
     distanceOrigin: (lat: lat, lon: lon),
   );
 
-  /// Searches site caches by keyword around [lat],[lon], in the site's default
-  /// order, paged by [skip] and [take].
+  /// Searches site caches by keyword around [lat],[lon] in distance order,
+  /// paged by [skip] and [take]. Premium only on geocaching.com.
   Future<SearchPage> searchByName({
     required String query,
     required double lat,
@@ -299,8 +300,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       cn: query,
       take: take,
       skip: skip,
-      sort: null,
-      asc: null,
+      sort: 'distance',
+      asc: true,
     ),
     allowMissingPremiumCoordinates: true,
   );
@@ -631,6 +632,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }) => Uri.parse('$_base$_searchPath').replace(
     queryParameters: {
       if (lat != null && lon != null) 'origin': '$lat,$lon',
+      if (lat != null && lon != null && box == null && sort == 'distance')
+        'dorigin': '$lat,$lon',
       if (box != null) 'box': box.queryValue,
       if (box != null) 'rad': _rad,
       'cn': ?cn,
