@@ -641,7 +641,11 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           icon: PhosphorIconsFill.lightbulb,
           title: 'Hint',
           trailing: _hintShown
-              ? null
+              ? TextButton(
+                  key: const ValueKey('hint-hide'),
+                  onPressed: () => setState(() => _hintShown = false),
+                  child: const Text('Hide'),
+                )
               : TextButton(
                   key: const ValueKey('hint-show'),
                   onPressed: () => setState(() => _hintShown = true),

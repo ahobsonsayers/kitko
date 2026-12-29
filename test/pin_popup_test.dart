@@ -1538,18 +1538,32 @@ void main() {
     expect(find.text('No description on this cache.'), findsOneWidget);
   });
 
-  testWidgets('the hint stays hidden until asked', (tester) async {
+  testWidgets('the hint can be shown and hidden again', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, loader: loader);
     await expand(tester);
 
     expect(find.text('Under the bench by the gate'), findsNothing);
+    expect(find.byKey(const ValueKey('hint-hide')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('hint-show')));
     await tester.pumpAndSettle();
 
     expect(find.text('Under the bench by the gate'), findsOneWidget);
     expect(find.byKey(const ValueKey('hint-text')), findsOneWidget);
+    expect(find.byKey(const ValueKey('hint-hide')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('hint-hide')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Under the bench by the gate'), findsNothing);
+    expect(find.byKey(const ValueKey('hint-text')), findsNothing);
+    expect(find.byKey(const ValueKey('hint-show')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('hint-show')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Under the bench by the gate'), findsOneWidget);
   });
 
   testWidgets('attributes are chips with icons and labels', (tester) async {
