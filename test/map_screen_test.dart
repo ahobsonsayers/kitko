@@ -21,6 +21,7 @@ import 'package:kitko/map/map_screen.dart';
 import 'package:kitko/map/map_view_store.dart';
 import 'package:kitko/map/pin_popup.dart';
 import 'package:kitko/map/user_dot.dart';
+import 'package:kitko/theme/app_theme.dart';
 import 'package:kitko/widgets/cache_summary_tile.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
@@ -99,9 +100,11 @@ void main() {
     MapFocusController? focus,
     Stream<double?> Function()? heading,
     LoadedCacheStore? cacheStore,
+    ThemeData? theme,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: theme,
         home: MapScreen(
           client: client,
           onSessionExpired: onSessionExpired,
@@ -4153,6 +4156,20 @@ void main() {
     expect(find.byKey(const ValueKey('loading-pill')), findsNothing);
     // The credit is not the loader: it stays while the card is up.
     expect(find.byType(MapCredit), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('map credit ink follows the app theme', (tester) async {
+    usePhone(tester);
+    await pumpScreen(
+      tester,
+      client: await clientWith(fixtureRaw),
+      onSessionExpired: () {},
+      theme: buildAppTheme(Brightness.dark),
+    );
+
+    final mark = tester.widget<Icon>(find.byIcon(Icons.copyright));
+    expect(mark.color, buildAppTheme(Brightness.dark).colorScheme.onSurface);
     await unmount(tester);
   });
 

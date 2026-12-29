@@ -36,18 +36,20 @@ vt.Style emptyStyle({VoidCallback? onDispose}) => vt.Style(
   providers: vt.TileProviders({'test': _DisposeRecordingProvider(onDispose)}),
 );
 
-Widget mapWith(Widget layer) => MaterialApp(
-  home: FlutterMap(
-    options: const MapOptions(initialCenter: LatLng(0, 0)),
-    children: [layer],
-  ),
-);
+Widget mapWith(Widget layer, {Brightness brightness = Brightness.light}) =>
+    MaterialApp(
+      theme: ThemeData(brightness: brightness),
+      home: FlutterMap(
+        options: const MapOptions(initialCenter: LatLng(0, 0)),
+        children: [layer],
+      ),
+    );
 
 void main() {
   testWidgets('the layer is blank until the style arrives', (tester) async {
     final style = Completer<vt.Style>();
     await tester.pumpWidget(
-      mapWith(VectorMapLayer(loadStyle: () => style.future)),
+      mapWith(VectorMapLayer(loadStyle: (_) => style.future)),
     );
 
     expect(find.byKey(const ValueKey('vector-map-layer')), findsNothing);
@@ -63,7 +65,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       mapWith(
-        VectorMapLayer(loadStyle: () async => throw StateError('offline')),
+        VectorMapLayer(loadStyle: (_) async => throw StateError('offline')),
       ),
     );
     await tester.pump();
@@ -79,7 +81,7 @@ void main() {
     await tester.pumpWidget(
       mapWith(
         VectorMapLayer(
-          loadStyle: () async => emptyStyle(onDispose: () => disposed = true),
+          loadStyle: (_) async => emptyStyle(onDispose: () => disposed = true),
         ),
       ),
     );
@@ -97,7 +99,7 @@ void main() {
     var disposed = false;
     final style = Completer<vt.Style>();
     await tester.pumpWidget(
-      mapWith(VectorMapLayer(loadStyle: () => style.future)),
+      mapWith(VectorMapLayer(loadStyle: (_) => style.future)),
     );
     await tester.pumpWidget(const SizedBox());
 
@@ -106,5 +108,77 @@ void main() {
 
     expect(disposed, isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the map follows the app brightness', (tester) async {
+    final seen = <Brightness>[];
+    await tester.pumpWidget(
+      mapWith(
+        VectorMapLayer(
+          loadStyle: (brightness) async {
+            seen.add(brightness);
+            return emptyStyle();
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(seen, [Brightness.light]);
+
+    await tester.pumpWidget(
+      mapWith(
+        VectorMapLayer(
+          loadStyle: (brightness) async {
+            seen.add(brightness);
+            return emptyStyle();
+          },
+        ),
+        brightness: Brightness.dark,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(seen, [Brightness.light, Brightness.dark]);
+  });
+
+  testWidgets('the previous style is disposed when the theme swaps', (
+    tester,
+  ) async {
+    var firstDisposed = false;
+    var secondDisposed = false;
+    await tester.pumpWidget(
+      mapWith(
+        VectorMapLayer(
+          loadStyle: (brightness) async => brightness == Brightness.light
+              ? emptyStyle(onDispose: () => firstDisposed = true)
+              : emptyStyle(onDispose: () => secondDisposed = true),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(firstDisposed, isFalse);
+
+    await tester.pumpWidget(
+      mapWith(
+        VectorMapLayer(
+          loadStyle: (brightness) async => brightness == Brightness.light
+              ? emptyStyle(onDispose: () => firstDisposed = true)
+              : emptyStyle(onDispose: () => secondDisposed = true),
+        ),
+        brightness: Brightness.dark,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(firstDisposed, isTrue);
+    expect(secondDisposed, isFalse);
+  });
+
+  test('map style follows brightness', () {
+    expect(
+      mapStyleUri(Brightness.light),
+      'https://tiles.openfreemap.org/styles/bright',
+    );
+    expect(mapStyleUri(Brightness.dark), 'asset://assets/styles/dark.json');
   });
 }
