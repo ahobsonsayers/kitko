@@ -1,26 +1,71 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 import 'package:kitko/api/cache_page_parser.dart';
 import 'package:markdown_quill/markdown_quill.dart';
+
+const _blockTags = {'p', 'div', 'li', 'ul', 'ol', 'blockquote', 'pre', 'code'};
+
+final _headingTag = RegExp(r'^h[1-6]$');
 
 /// A log's HTML as one plain line, for lists and for matching.
 String plainLogText(String html) =>
     htmlToPlainText(html).replaceAll(RegExp(r'\s+'), ' ').trim();
+
+bool _isBlockElement(String? name) =>
+    name != null && (_blockTags.contains(name) || _headingTag.hasMatch(name));
+
+/// Wraps top-level inline and text runs so every block is separated.
+String _wrapInlineHtml(String html) {
+  final fragment = html_parser.parseFragment(html);
+  final output = StringBuffer();
+  final inline = StringBuffer();
+
+  void flushInline() {
+    final content = inline.toString().trim();
+    if (content.isNotEmpty) output.write('<p>$content</p>');
+    inline.clear();
+  }
+
+  for (final node in fragment.nodes) {
+    if (node is dom.Element && _isBlockElement(node.localName)) {
+      flushInline();
+      output.write(node.outerHtml);
+      continue;
+    }
+    if (node is dom.Text) {
+      inline.write(const HtmlEscape().convert(node.data));
+    } else if (node is dom.Element) {
+      inline.write(node.outerHtml);
+    }
+  }
+  flushInline();
+  return output.toString();
+}
 
 /// The site's HTML as editor content, so an edit opens with the original text.
 ///
 /// A tag the converter cannot read falls back to the plain text, never to an
 /// empty editor that would save over the log.
 List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) {
+  final blocks = _wrapInlineHtml(html);
+  // HtmlToDelta joins lines without a space, so keep word breaks first.
+  final singleLine = blocks
+      .replaceAll(RegExp(r'>\s*\n\s*<'), '><')
+      .replaceAll(RegExp(r'\s*\n\s*'), ' ');
   final List<Map<String, dynamic>> json;
   try {
-    json = HtmlToDelta().convert(html).toJson();
+    json = HtmlToDelta(isBlockValidator: _isBlockElement)
+        .convert(singleLine)
+        .toJson();
   } on Object {
     return [
-      {'insert': '${plainLogText(html)}\n'},
+      {'insert': '${plainLogText(singleLine)}\n'},
     ];
   }
   // A log with no text is legal, and quill refuses an empty document.

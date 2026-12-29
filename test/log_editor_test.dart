@@ -154,6 +154,39 @@ void main() {
     expect(text, contains('thanks'));
   });
 
+  test('site paragraphs stay separate in the editor', () {
+    final json = logDeltaJsonFromHtml('<p>Found it</p><p>TFTC</p>');
+    final text = Document.fromJson(json).toPlainText().trim();
+
+    expect(text, 'Found it\nTFTC');
+  });
+
+  test('site blocks do not add blank paragraphs', () {
+    for (final (html, expected) in [
+      ('<p>Intro</p><ul><li>One</li></ul>', 'Intro\nOne'),
+      ('<p>A</p><div>B</div>', 'A\nB'),
+      ('<div>A</div><div>B</div>', 'A\nB'),
+      ('<p>Found it</p>\nTFTC', 'Found it\nTFTC'),
+      ('<p>Found</p><span>more</span>', 'Found\nmore'),
+      ('<div>A</div>\nB', 'A\nB'),
+    ]) {
+      final json = logDeltaJsonFromHtml(html);
+      final text = Document.fromJson(json).toPlainText().trim();
+      expect(text, expected, reason: html);
+    }
+  });
+
+  test('newlines between site tags do not add spaces', () {
+    for (final (html, expected) in [
+      ('<p>A</p>\n<p>B</p>', 'A\nB'),
+      ('<p>A</p>\n<ul><li>B</li></ul>', 'A\nB'),
+    ]) {
+      final json = logDeltaJsonFromHtml(html);
+      final text = Document.fromJson(json).toPlainText().trim();
+      expect(text, expected, reason: html);
+    }
+  });
+
   test('an empty log still makes a document', () {
     final json = logDeltaJsonFromHtml('');
     expect(json, isNotEmpty);
