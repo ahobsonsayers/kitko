@@ -1642,6 +1642,27 @@ void main() {
     expect(button.left, grid.left);
   });
 
+  testWidgets('the log editor scrolls above the keyboard when it opens', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(824, 1830);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await open(tester);
+    await tester.tap(find.byType(QuillEditor));
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 620);
+    await tester.pumpAndSettle();
+
+    final editor = tester.getRect(find.byType(LogEditor));
+    final button = tester.getRect(
+      find.widgetWithText(FilledButton, 'Post find'),
+    );
+
+    expect(editor.bottom, lessThanOrEqualTo(button.top));
+    expect(editor.top, greaterThanOrEqualTo(56));
+  });
+
   testWidgets('the post button stays above the keyboard', (tester) async {
     tester.view.physicalSize = const Size(824, 1830);
     tester.view.devicePixelRatio = 2;

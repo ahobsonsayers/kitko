@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
@@ -61,7 +63,7 @@ class LogEditor extends StatefulWidget {
   LogEditorState createState() => LogEditorState();
 }
 
-class LogEditorState extends State<LogEditor> {
+class LogEditorState extends State<LogEditor> with WidgetsBindingObserver {
   final _focus = FocusNode();
 
   bool get hasFocus => _focus.hasFocus;
@@ -73,8 +75,38 @@ class LogEditorState extends State<LogEditor> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.controller.readOnly = !widget.enabled;
     widget.controller.addListener(_notify);
+    _focus.addListener(_scheduleReveal);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _focus.removeListener(_scheduleReveal);
+    widget.controller.removeListener(_notify);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() => _scheduleReveal();
+
+  /// Keeps the whole composer above the keyboard and its action bar.
+  void _scheduleReveal() {
+    if (!_focus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_focus.hasFocus) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          context,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    });
   }
 
   @override
@@ -85,13 +117,6 @@ class LogEditorState extends State<LogEditor> {
       widget.controller.addListener(_notify);
     }
     widget.controller.readOnly = !widget.enabled;
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_notify);
-    _focus.dispose();
-    super.dispose();
   }
 
   @override
