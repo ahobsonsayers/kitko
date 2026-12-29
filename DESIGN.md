@@ -309,8 +309,8 @@ Material 3 components, untouched, plus a hand-drawn map layer. The feel: native 
   in the device's own date order (`05/03/2026`), one line of text, and Edit and
   Delete. Delete asks once. Edit opens
   the log form filled with that log and labelled `Save changes`; photos are
-  hidden and kept as they are, and a log whose date cannot be read offers Delete
-  only.
+  shown and can be added, removed or recaptioned, and a log whose date cannot be
+  read offers Delete only.
 - **Body rhythm:** The body opens with the `Log cache` button from the first frame: a full-width filled button above Code and Coordinates, because logging is what the card exists to serve. It never waits for the page fetch. While that fetch runs, the space below the divider is a skeleton of fact cells and text bars, never a spinner row, so nothing shifts when the content lands. Code and Coordinates follow as rows you can act on. Each value is a tonal pill with the external-link icon at its end: the code opens the cache on the site, the coordinates open the pair in a map app. A plain copy button sits beside each pill, outside it, and holds a check for a moment after a copy. The row itself is not a tap target. Waypoints follow the same rule: the waypoint's coordinate pill opens the map app and a copy button sits beside it. Facts follow as the two-column grid, Size and Favourites first, then Difficulty and Terrain, then Owner and Placed. A fact the page does not carry leaves its own cell empty, so its partner never moves, and Favourites falls back to the count the search result already holds. A pair with neither fact is dropped. Description text always reads at the card's own body style: inline `font-size` declarations are dropped from the cached HTML, so a description that pasted 10 px or 24 px text reads like every other one, while bold, italic, colour, links and images survive. Every section after the first is opened by a full-bleed 1 dp hairline (`outlineVariant`) with 8 dp above it and the header's 16 dp below; each section's count rides in its header (`Photos · 12`, `Logs · 510 total`), never on a line of its own.
 
 ### Dialogs
@@ -361,17 +361,19 @@ needs the keyboard and a pinned action, and the map must not sit under it.
   `As the owner` label, after the main tiles, in the site's order.
 - **Date:** a 56 dp row, Material date picker, 2000 to today. A past day is
   noon; today keeps the current time.
-- **Log text:** a formatting row (bold, italic, underline, strikethrough, two
-  lists, link) over an outlined 12 dp editor at least 180 dp tall, Body style,
+- **Log text:** a formatting row (bold, italic, strikethrough, two lists, link)
+  over an outlined 12 dp editor at least 180 dp tall, Body style,
   with the app's own Quiet Ink placeholder `Tell your story`, replaced by the
   site's guidance when the selected type reports a problem. The editor grows;
   the page scrolls.
 - **Favourite:** one switch row, only for a find on a Premium or Charter account
   with points left. Quiet Ink heart, the balance in the helper.
 - **Photos:** the count sits in the section header (`Photos · 3`). 96 dp square
-  tiles, 12 dp corners, a remove button and a pencil
+  tiles, 12 dp corners, a remove button with a 48 dp target and a pencil
   badge for a named photo, and an outlined `Add photo` tile. The source sheet
-  offers camera and gallery. Ten is the limit.
+  offers camera and gallery. Ten is the limit. Editing a log shows its existing
+  photos too: new ones upload after saving, changed captions save to the
+  existing photo, and removed ones are deleted.
 - **Trackables:** one row per trackable carried: Quiet Ink tag, name, code, and
   a dropdown for Do nothing, Visit or Drop. The first twenty come from the log
   page; the rest load on demand. A failure leaves the section out and never
