@@ -136,6 +136,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   static const _base = 'https://www.geocaching.com';
   static const _tokenPath = '/account/oauth/token';
   static const _searchPath = '/api/proxy/web/search/v2';
+  static const _jsonAccept = 'application/json, text/javascript, */*; q=0.01';
 
   /// Fallback for a login WebView that reported no User-Agent: still a
   /// named, attributable client, never dart:io's default.
@@ -148,6 +149,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   /// A request that never gets an answer must not leave the map spinning.
   static const _timeout = Duration(seconds: 20);
+
+  /// Uploading a photo also waits on the site's own image processing.
+  static const _photoTimeout = Duration(seconds: 60);
 
   /// Retry-After fallback when the site sends none.
   static const _defaultRetryAfter = Duration(seconds: 60);
@@ -864,8 +868,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   @override
   Future<String> createLog(LogDraft draft) async {
     final response = await _writeWithFreshCsrf((csrf) => _postLog(draft, csrf));
-    if (response.statusCode != 200) _throwWriteFailure(response);
-    if (_isSignInBody(response.body)) throw SessionExpiredException();
+    _checkWrite(response);
     final body = _decodeJsonOrNull(response.body);
     final reference = _logReference(body);
     if (reference != null) return reference;
@@ -903,9 +906,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     _tokenExpiry = null;
   }
 
-  /// A 200 is done, a 200 sign-in page is a dead session, anything else fails.
+  /// A 2xx is done, a 2xx sign-in page is a dead session, anything else fails.
   void _checkWrite(http.Response response) {
-    if (response.statusCode != 200) _throwWriteFailure(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _throwWriteFailure(response);
+    }
     if (_isSignInBody(response.body)) throw SessionExpiredException();
   }
 
@@ -1042,7 +1047,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           headers: {
             ...await _writeHeaders(),
             'Content-Type': 'application/json',
-            'Accept': 'application/json',
+            'Accept': _jsonAccept,
             'CSRF-Token': csrf,
           },
           body: jsonEncode(body),
@@ -1077,7 +1082,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         'POST',
         Uri.parse('$_base/api/live/v1/logs/$logReferenceCode/images'),
       );
-      request.headers.addAll({...await _writeHeaders(), 'CSRF-Token': csrf});
+      request.headers.addAll({
+        ...await _writeHeaders(),
+        'Accept': _jsonAccept,
+        'CSRF-Token': csrf,
+      });
       request.files.add(
         http.MultipartFile.fromBytes(
           'image',
@@ -1086,17 +1095,16 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           contentType: MediaType('image', 'jpeg'),
         ),
       );
-      final streamed = await _client.send(request).timeout(_timeout);
-      return http.Response.fromStream(streamed);
+      final streamed = await _client.send(request).timeout(_photoTimeout);
+      return http.Response.fromStream(streamed).timeout(_photoTimeout);
     }
 
-    final response = await _writeWithFreshCsrf(send, refreshFirst: false);
-    _checkStatus(response);
-    if (_isSignInBody(response.body)) throw SessionExpiredException();
+    final response = await _writeWithFreshCsrf(send);
+    _checkWrite(response);
     final decoded = _decodeJsonOrNull(response.body);
     final guid = decoded is Map ? decoded['guid'] : null;
     final url = decoded is Map ? decoded['url'] : null;
-    if (guid is! String || guid.isEmpty || url is! String || url.isEmpty) {
+    if (guid is! String || guid.isEmpty || url is! String) {
       throw const LogPostException('The photo did not upload.');
     }
     return guid;
@@ -1116,22 +1124,48 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     Future<http.Response> send(String csrf) async => _client
         .put(
           uri,
-          headers: {...await _writeHeaders(), 'CSRF-Token': csrf},
+          headers: {
+            ...await _writeHeaders(),
+            'Accept': _jsonAccept,
+            'CSRF-Token': csrf,
+          },
           body: {
             if (name.isNotEmpty) 'name': name,
             if (description.isNotEmpty) 'description': description,
           },
         )
-        .timeout(_timeout);
+        .timeout(_photoTimeout);
 
     final response = await _writeWithFreshCsrf(send, refreshFirst: false);
-    _checkStatus(response);
-    if (_isSignInBody(response.body)) throw SessionExpiredException();
+    _checkWrite(response);
     final decoded = _decodeJsonOrNull(response.body);
     final url = decoded is Map ? decoded['url'] : null;
-    if (url is! String || url.isEmpty) {
+    if (url is! String) {
       throw const LogPostException('The photo details did not save.');
     }
+  }
+
+  @override
+  Future<void> deleteLogPhoto(String logReferenceCode, String guid) async {
+    final response = await _writeWithFreshCsrf(
+      (csrf) => _deleteLogPhoto(logReferenceCode, guid, csrf),
+    );
+    _checkWrite(response);
+  }
+
+  Future<http.Response> _deleteLogPhoto(
+    String logReferenceCode,
+    String guid,
+    String csrf,
+  ) {
+    final body = {
+      '0': {'refCode': logReferenceCode, 'guid': guid},
+    };
+    return _postJson(
+      Uri.parse('$_base/api/live/v1/trpc/web.images.delete?batch=1'),
+      body,
+      csrf,
+    );
   }
 
   static Object? _decodeJsonOrNull(String body) {

@@ -43,6 +43,7 @@ class FakeCacheLogger implements CacheLogger {
   int? failUploadOnCall;
   Completer<void>? uploadGate;
   Object? describeError;
+  Object? deletePhotoError;
 
   int formCalls = 0;
   int profileCalls = 0;
@@ -57,11 +58,16 @@ class FakeCacheLogger implements CacheLogger {
   String? lastDeletedCode;
   int uploadCalls = 0;
   int describeCalls = 0;
+  int deletePhotoCalls = 0;
 
   LogDraft? lastDraft;
   Uint8List? lastPhoto;
+  String? lastUploadedCode;
   String? describedName;
   String? describedDescription;
+  String? deletedPhotoCode;
+  String? deletedPhotoGuid;
+  final calls = <String>[];
 
   @override
   Future<LogFormInfo> loadLogForm(String geocode) async {
@@ -119,6 +125,7 @@ class FakeCacheLogger implements CacheLogger {
 
   @override
   Future<void> updateLog(String code, LogDraft draft) async {
+    calls.add('update');
     updateCalls++;
     lastUpdateCode = code;
     lastUpdateDraft = draft;
@@ -145,7 +152,9 @@ class FakeCacheLogger implements CacheLogger {
     String logReferenceCode,
     Uint8List bytes,
   ) async {
+    calls.add('upload');
     uploadCalls++;
+    lastUploadedCode = logReferenceCode;
     lastPhoto = bytes;
     final at = failUploadOnCall;
     if (at != null && at == uploadCalls) throw uploadError!;
@@ -162,10 +171,21 @@ class FakeCacheLogger implements CacheLogger {
     required String name,
     required String description,
   }) async {
+    calls.add('describe');
     describeCalls++;
     describedName = name;
     describedDescription = description;
     final error = describeError;
+    if (error != null) throw error;
+  }
+
+  @override
+  Future<void> deleteLogPhoto(String logReferenceCode, String guid) async {
+    calls.add('delete');
+    deletePhotoCalls++;
+    deletedPhotoCode = logReferenceCode;
+    deletedPhotoGuid = guid;
+    final error = deletePhotoError;
     if (error != null) throw error;
   }
 }

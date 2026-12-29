@@ -40,4 +40,7 @@ abstract interface class CacheLogger {
     required String name,
     required String description,
   });
+
+  /// Deletes one of the log's photos by its guid.
+  Future<void> deleteLogPhoto(String logReferenceCode, String guid);
 }

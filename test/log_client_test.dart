@@ -520,18 +520,53 @@ void main() {
       (r) => r.url.path == '/api/live/v1/logs/GL123/images',
     );
     expect(upload.headers['CSRF-Token'], 'csrf-1');
+    expect(upload.headers['Accept'], contains('application/json'));
     final raw = String.fromCharCodes(upload.bodyBytes);
     expect(raw, contains('name="image"'));
     expect(raw, contains('filename="log.jpg"'));
     expect(raw, contains('content-type: image/jpeg'));
   });
 
-  test('an upload after create reuses the CSRF token', () async {
+  test('an upload answered with any 2xx success returns the guid', () async {
+    final picture = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path == '/api/live/v1/logs/GL123/images') {
+        return Response('{"guid":"g1","url":"https://img.example/1.jpg"}', 201);
+      }
+      return Response('', 404);
+    });
+
+    expect(
+      await picture.uploadLogPhoto('GL123', Uint8List.fromList([1])),
+      'g1',
+    );
+  });
+
+  test('an upload with a guid and a non-null url succeeds', () async {
+    final picture = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path == '/api/live/v1/logs/GL123/images') {
+        return Response('{"guid":"g1","url":"","success":true}', 200);
+      }
+      return Response('', 404);
+    });
+
+    expect(
+      await picture.uploadLogPhoto('GL123', Uint8List.fromList([1])),
+      'g1',
+    );
+  });
+
+  test('an upload fetches its own CSRF token', () async {
     var csrfCalls = 0;
     final client = clientWith((request) async {
       if (request.url.path == '/api/auth/csrf') {
         csrfCalls++;
-        return Response('{"csrfToken":"csrf-1"}', 200);
+        return Response('{"csrfToken":"csrf-$csrfCalls"}', 200);
       }
       if (request.url.path.contains('createGeocacheLog')) {
         return Response(
@@ -548,7 +583,7 @@ void main() {
     await client.createLog(draft());
     await client.uploadLogPhoto('GL1', Uint8List.fromList([1]));
 
-    expect(csrfCalls, 1);
+    expect(csrfCalls, 2);
   });
 
   test('describeLogPhoto sends the name and description', () async {
@@ -573,8 +608,52 @@ void main() {
       (r) => r.url.path == '/api/live/v1/images/GL123/g1/replace',
     );
     expect(put.headers['CSRF-Token'], 'csrf-1');
+    expect(put.headers['Accept'], contains('application/json'));
     expect(put.body, contains('name=Red+Bug'));
     expect(put.body, contains('description=On+the+trail'));
+  });
+
+  test('a replace answered with 201 succeeds', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path == '/api/live/v1/images/GL123/g1/replace') {
+        return Response('{"url":"https://img.example/1.jpg"}', 201);
+      }
+      return Response('', 404);
+    });
+
+    await client.describeLogPhoto(
+      'GL123',
+      'g1',
+      name: 'Red Bug',
+      description: '',
+    );
+  });
+
+  test('deleteLogPhoto sends the log code and guid', () async {
+    final client = clientWith((request) async {
+      if (request.url.path == '/api/auth/csrf') {
+        return Response('{"csrfToken":"csrf-1"}', 200);
+      }
+      if (request.url.path == '/api/live/v1/trpc/web.images.delete') {
+        return Response('[{"result":{"data":{}}}]', 200);
+      }
+      return Response('', 404);
+    });
+
+    await client.deleteLogPhoto('GL123', 'g1');
+
+    final delete = requests.singleWhere(
+      (r) => r.url.path == '/api/live/v1/trpc/web.images.delete',
+    );
+    expect(delete.headers['CSRF-Token'], 'csrf-1');
+    expect(delete.url.queryParameters['batch'], '1');
+    final body = jsonDecode(delete.body) as Map<String, dynamic>;
+    expect(body, {
+      '0': {'refCode': 'GL123', 'guid': 'g1'},
+    });
   });
 
   test('a 403 on the upload refreshes the CSRF once and retries', () async {

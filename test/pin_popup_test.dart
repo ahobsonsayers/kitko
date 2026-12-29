@@ -2810,4 +2810,7 @@ class _CardLogger extends FakeDetailsLoader implements CacheLogger {
     required String name,
     required String description,
   }) async {}
+
+  @override
+  Future<void> deleteLogPhoto(String logReferenceCode, String guid) async {}
 }
