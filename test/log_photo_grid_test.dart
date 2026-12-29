@@ -77,6 +77,44 @@ void main() {
     expect(removals, [0]);
   });
 
+  testWidgets('the remove target is 48 dp and reaches to the tile corner', (
+    tester,
+  ) async {
+    final edits = <int>[];
+    final removals = <int>[];
+    await tester.pumpWidget(
+      host(grid(onEdit: edits.add, onRemove: removals.add)),
+    );
+
+    final target = find.byKey(const ValueKey('remove-photo-0'));
+    final size = tester.getSize(target);
+    expect(size.width, greaterThanOrEqualTo(48));
+    expect(size.height, greaterThanOrEqualTo(48));
+
+    final tile = tester.getRect(find.byKey(const ValueKey('photo-0')));
+    await tester.tapAt(tile.topLeft + const Offset(52, 8));
+    await tester.pump();
+
+    expect(edits, isEmpty);
+    expect(removals, [0]);
+  });
+
+  testWidgets('a photo with an empty url shows a placeholder', (tester) async {
+    await tester.pumpWidget(
+      host(
+        LogPhotoGrid(
+          photos: const [LogPhotoTile(url: '')],
+          onAdd: () {},
+          onEdit: (_) {},
+          onRemove: (_) {},
+          atLimit: false,
+        ),
+      ),
+    );
+
+    expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+  });
+
   testWidgets('the tenth photo disables Add', (tester) async {
     var adds = 0;
     await tester.pumpWidget(

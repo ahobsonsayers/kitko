@@ -120,7 +120,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   _DraftPhoto? _uploading;
   int _failedPhotos = 0;
   int _failedCaptions = 0;
-  bool _photoFailure = false;
+  int _failedDeletes = 0;
+  final _deletedPhotoGuids = <String>{};
 
   late final LogDraftStore _draftStore;
   Timer? _draftTimer;
@@ -136,6 +137,16 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       _editor.document = Document.fromJson(logDeltaJsonFromHtml(editing.html));
       _date = editing.date;
       _favorite = editing.favorite;
+      for (final photo in editing.photos) {
+        _photos.add(
+          _DraftPhoto.existing(
+            guid: photo.guid,
+            url: photo.url,
+            name: photo.name,
+            description: photo.description,
+          ),
+        );
+      }
     }
     _draftStore = widget.draftStore ?? SharedPreferencesLogDraftStore();
     WidgetsBinding.instance.addObserver(this);
@@ -161,6 +172,21 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   List<LogType> get _types =>
       _info == null ? const [] : LogType.selectable(_info!.logTypes);
 
+  bool get _photosChanged {
+    final original = widget.editing?.photos ?? const <LogEditPhoto>[];
+    if (_photos.length != original.length) return true;
+    for (var index = 0; index < _photos.length; index++) {
+      final current = _photos[index];
+      final old = original[index];
+      if (current.guid != old.guid ||
+          current.name != old.name ||
+          current.description != old.description) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   bool get _dirty {
     final text = _editor.document.toPlainText().trim().isNotEmpty;
     final typeChanged = _defaultTypeId != null && _typeId != _defaultTypeId;
@@ -171,7 +197,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       (kind) => kind != TrackableActionKind.none,
     );
     return text ||
-        _photos.isNotEmpty ||
+        _photosChanged ||
         typeChanged ||
         dateChanged ||
         _favorite ||
@@ -181,6 +207,9 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   static bool _isToday(DateTime date) => _sameDay(date, DateTime.now());
 
   bool get _locked => _posting || _postedReference != null || _finishing;
+
+  bool get _photoFailure =>
+      _failedPhotos > 0 || _failedCaptions > 0 || _failedDeletes > 0;
 
   bool get _isFindType => LogType.all[_typeId]?.isFind ?? false;
 
@@ -211,6 +240,12 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         ? 'Posting…'
         : 'Posting photos ${done + 1} of ${_photos.length}…';
   }
+
+  /// The guids of the original photos still on the form, sent with the edit.
+  List<String> get _keptPhotoGuids => [
+    for (final photo in _photos)
+      if (photo.guid != null) photo.guid!,
+  ];
 
   String get _dateLabel {
     final date = formatDate(_date);
@@ -495,9 +530,20 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     );
     if (source == null || !mounted) return;
     final picker = widget.picker ?? const DeviceLogPhotoPicker();
-    final bytes = await picker.pick(source);
-    if (bytes == null || !mounted) return;
-    setState(() => _photos.add(_DraftPhoto(bytes)));
+    final Uint8List? bytes;
+    try {
+      bytes = await picker.pick(source);
+    } on Object {
+      if (!mounted) return;
+      setState(() => _error = 'That photo could not be read.');
+      return;
+    }
+    final picked = bytes;
+    if (picked == null || !mounted) return;
+    setState(() {
+      _error = null;
+      _photos.add(_DraftPhoto(picked));
+    });
     _saveDraftSoon();
   }
 
@@ -522,16 +568,26 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     _saveDraftSoon();
   }
 
-  Future<void> _uploadPhotos(int typeId) async {
+  /// The title c:geo gives a photo: its name, or its default numbered title.
+  String _photoTitle(int index) {
+    final name = _photos[index].name;
+    if (name.trim().isNotEmpty) return name;
+    return _photos.length <= 1 ? 'Image' : 'Image ${index + 1}';
+  }
+
+  /// Uploads new photos, saves changed captions, then deletes removed photos,
+  /// in the same order c:geo uses after a log create or edit.
+  Future<void> _syncPhotos(int typeId) async {
     var failed = 0;
     var captions = 0;
-    for (final photo in _photos) {
+    var deletes = 0;
+    for (final (index, photo) in _photos.indexed) {
       if (!photo.uploaded) {
         setState(() => _uploading = photo);
         try {
           photo.guid = await widget.logger.uploadLogPhoto(
             _postedReference!,
-            photo.bytes,
+            photo.bytes!,
           );
           photo.uploaded = true;
         } on SessionExpiredException {
@@ -539,34 +595,59 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           return;
         } on Object {
           failed++;
-          continue;
+          break;
         }
       }
       final guid = photo.guid;
-      final hasDetails = photo.name.isNotEmpty || photo.description.isNotEmpty;
-      if (!hasDetails || photo.described || guid == null) continue;
+      if (guid == null) continue;
+      final title = _photoTitle(index);
+      final needsDescribe =
+          title != photo.originalName ||
+          photo.description != photo.originalDescription;
+      if (!needsDescribe) continue;
       try {
         await widget.logger.describeLogPhoto(
           _postedReference!,
           guid,
-          name: photo.name,
+          name: title,
           description: photo.description,
         );
-        photo.described = true;
+        photo.originalName = title;
+        photo.originalDescription = photo.description;
       } on SessionExpiredException {
         _sessionExpiredDuringUpload();
         return;
       } on Object {
         captions++;
+        break;
       }
     }
+
+    if (failed == 0 && captions == 0) {
+      final original = widget.editing?.photos ?? const <LogEditPhoto>[];
+      for (final photo in original) {
+        final kept = _photos.any((current) => current.guid == photo.guid);
+        if (kept || _deletedPhotoGuids.contains(photo.guid)) continue;
+        try {
+          await widget.logger.deleteLogPhoto(_postedReference!, photo.guid);
+          _deletedPhotoGuids.add(photo.guid);
+        } on SessionExpiredException {
+          _sessionExpiredDuringUpload();
+          return;
+        } on Object {
+          deletes++;
+          break;
+        }
+      }
+    }
+
     if (!mounted) return;
     setState(() {
       _posting = false;
       _uploading = null;
       _failedPhotos = failed;
       _failedCaptions = captions;
-      _photoFailure = _failedPhotos > 0 || _failedCaptions > 0;
+      _failedDeletes = deletes;
     });
     if (!_photoFailure) _finish(typeId);
   }
@@ -578,7 +659,6 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       _posting = false;
       _uploading = null;
       _sessionExpired = true;
-      _photoFailure = false;
     });
   }
 
@@ -588,18 +668,17 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     setState(() {
       _failedPhotos = 0;
       _failedCaptions = 0;
-      _photoFailure = false;
+      _failedDeletes = 0;
       _posting = true;
       _error = null;
     });
     try {
-      await _uploadPhotos(typeId);
+      await _syncPhotos(typeId);
     } on Object {
       if (!mounted) return;
       setState(() {
         _posting = false;
-        _photoFailure = true;
-        if (_failedPhotos == 0) _failedPhotos = 1;
+        if (!_photoFailure) _failedPhotos = 1;
       });
     }
   }
@@ -619,6 +698,19 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     if (picked == null || !mounted) return;
     setState(() => _date = logDateFor(picked, DateTime.now()));
     _saveDraftSoon();
+  }
+
+  /// Applies the edit's photo changes, then finishes.
+  Future<void> _syncEditPhotos(int typeId) async {
+    if (_photos.isEmpty && widget.editing!.photos.isEmpty) {
+      _finish(typeId);
+      return;
+    }
+    setState(() {
+      _postedReference = widget.editing!.code;
+      _postedTypeId = typeId;
+    });
+    await _syncPhotos(typeId);
   }
 
   Future<void> _post() async {
@@ -656,11 +748,11 @@ class _LogCacheScreenState extends State<LogCacheScreen>
             date: _date,
             markdown: logMarkdownFrom(_editor),
             favorite: _favorite && _canFavorite,
-            imageGuids: widget.editing!.imageGuids,
+            imageGuids: _keptPhotoGuids,
           ),
         );
         if (!mounted) return;
-        _finish(typeId);
+        await _syncEditPhotos(typeId);
         return;
       }
       final trackables = <TrackableAction>[];
@@ -691,7 +783,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       });
       _draftTimer?.cancel();
       unawaited(_draftStore.clear(widget.cache.geocode));
-      await _uploadPhotos(typeId);
+      await _syncPhotos(typeId);
     } on TimeoutException {
       _unknownResult(typeId);
     } on http.ClientException {
@@ -727,8 +819,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       if (_postedReference != null) {
         setState(() {
           _posting = false;
-          _photoFailure = true;
-          if (_failedPhotos == 0) _failedPhotos = 1;
+          if (!_photoFailure) _failedPhotos = 1;
         });
         return;
       }
@@ -780,7 +871,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         final mine = logs.where((log) => log.code == widget.editing!.code);
         if (mine.isNotEmpty && _matchesEdit(mine.first, typeId)) {
           if (!mounted) return;
-          _finish(typeId);
+          await _syncEditPhotos(typeId);
           return;
         }
       } on Object {
@@ -1182,42 +1273,42 @@ class _LogCacheScreenState extends State<LogCacheScreen>
               title: const Text('Add a favourite point'),
               subtitle: Text(_favoriteSubtitle),
             ),
-          if (!_isEdit) ...[
-            const SizedBox(height: 24),
-            Text(
-              _photos.isEmpty ? 'Photos' : 'Photos · ${_photos.length}',
-              style: style,
-            ),
-            const SizedBox(height: 8),
-            LogPhotoGrid(
-              photos: [
-                for (final photo in _photos)
-                  LogPhotoTile(
-                    bytes: photo.bytes,
-                    name: photo.name,
-                    description: photo.description,
-                  ),
-              ],
-              onAdd: _locked ? null : () => unawaited(_addPhoto()),
-              onEdit: (index) => unawaited(_editPhoto(index)),
-              onRemove: _removePhoto,
-              atLimit: _photos.length >= 10,
-            ),
-            if (_trackables.isNotEmpty ||
-                _loadingTrackables ||
-                _trackablesError != null) ...[
-              const SizedBox(height: 24),
-              Text('Trackables', style: style),
-              const SizedBox(height: 8),
-              LogTrackables(
-                trackables: _trackables,
-                actions: _actions,
-                onChanged: _setTrackable,
-                loading: _loadingTrackables,
-                error: _trackablesError,
-                onRetry: () => unawaited(_loadAllTrackables()),
-              ),
+          const SizedBox(height: 24),
+          Text(
+            _photos.isEmpty ? 'Photos' : 'Photos · ${_photos.length}',
+            style: style,
+          ),
+          const SizedBox(height: 8),
+          LogPhotoGrid(
+            photos: [
+              for (final photo in _photos)
+                LogPhotoTile(
+                  bytes: photo.bytes,
+                  url: photo.url,
+                  name: photo.name,
+                  description: photo.description,
+                ),
             ],
+            onAdd: _locked ? null : () => unawaited(_addPhoto()),
+            onEdit: (index) => unawaited(_editPhoto(index)),
+            onRemove: _removePhoto,
+            atLimit: _photos.length >= 10,
+          ),
+          if (!_isEdit &&
+              (_trackables.isNotEmpty ||
+                  _loadingTrackables ||
+                  _trackablesError != null)) ...[
+            const SizedBox(height: 24),
+            Text('Trackables', style: style),
+            const SizedBox(height: 8),
+            LogTrackables(
+              trackables: _trackables,
+              actions: _actions,
+              onChanged: _setTrackable,
+              loading: _loadingTrackables,
+              error: _trackablesError,
+              onRetry: () => unawaited(_loadAllTrackables()),
+            ),
           ],
         ],
       ),
@@ -1440,12 +1531,14 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           '$_failedPhotos ${_failedPhotos == 1 ? 'photo' : 'photos'} did not upload.',
         if (_failedCaptions > 0)
           '$_failedCaptions ${_failedCaptions == 1 ? "photo's details" : "photos' details"} did not save.',
+        if (_failedDeletes > 0)
+          '$_failedDeletes ${_failedDeletes == 1 ? 'photo' : 'photos'} could not be removed.',
       ];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Log posted. ${parts.join(' ')}',
+            '${_isEdit ? 'Log saved.' : 'Log posted.'} ${parts.join(' ')}',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -1555,12 +1648,30 @@ class _PhotoDetailsDialogState extends State<_PhotoDetailsDialog> {
 }
 
 class _DraftPhoto {
-  _DraftPhoto(this.bytes);
+  _DraftPhoto(Uint8List this.bytes)
+    : url = null,
+      name = '',
+      description = '',
+      originalName = '',
+      originalDescription = '',
+      uploaded = false;
 
-  final Uint8List bytes;
-  String name = '';
-  String description = '';
+  _DraftPhoto.existing({
+    required this.guid,
+    required this.url,
+    this.name = '',
+    this.description = '',
+  }) : bytes = null,
+       originalName = name,
+       originalDescription = description,
+       uploaded = true;
+
+  final Uint8List? bytes;
+  final String? url;
+  String name;
+  String description;
+  String originalName;
+  String originalDescription;
   String? guid;
-  bool uploaded = false;
-  bool described = false;
+  bool uploaded;
 }

@@ -1,16 +1,19 @@
 import 'dart:typed_data';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 /// One picture in the log form, with the details the site keeps for it.
 class LogPhotoTile {
   const LogPhotoTile({
-    required this.bytes,
+    this.bytes,
+    this.url,
     this.name = '',
     this.description = '',
-  });
+  }) : assert(bytes != null || url != null);
 
-  final Uint8List bytes;
+  final Uint8List? bytes;
+  final String? url;
   final String name;
   final String description;
 }
@@ -95,11 +98,23 @@ class _PhotoTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.memory(
-              photo.bytes,
-              fit: BoxFit.cover,
-              cacheWidth: cacheWidth,
-            ),
+            if (photo.bytes != null)
+              Image.memory(
+                photo.bytes!,
+                fit: BoxFit.cover,
+                cacheWidth: cacheWidth,
+              )
+            else if (photo.url!.isNotEmpty)
+              CachedNetworkImage(
+                imageUrl: photo.url!,
+                fit: BoxFit.cover,
+                memCacheWidth: cacheWidth,
+                placeholder: (context, url) => const SizedBox.shrink(),
+                errorWidget: (context, url, error) =>
+                    const Icon(Icons.broken_image_outlined),
+              )
+            else
+              const Center(child: Icon(Icons.broken_image_outlined)),
             Material(
               color: Colors.transparent,
               child: Semantics(
@@ -109,8 +124,8 @@ class _PhotoTile extends StatelessWidget {
               ),
             ),
             Positioned(
-              top: 4,
-              right: 4,
+              top: 0,
+              right: 0,
               child: _CircleButton(
                 key: ValueKey('remove-photo-$index'),
                 tooltip: 'Remove photo',
@@ -155,18 +170,39 @@ class _CircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 32 dp on purpose: a 48 dp target would cover the middle of a 96 dp
-    // tile, which is the edit action. The tile itself is the edit target.
+    // The target is the Material minimum, while the drawn circle stays 32 dp
+    // at the tile corner so the middle of the tile remains the edit action.
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: Theme.of(context).colorScheme.surface,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(width: 32, height: 32, child: Icon(icon, size: 18)),
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Material(
+                    color: Theme.of(context).colorScheme.surface,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Icon(icon, size: 18),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

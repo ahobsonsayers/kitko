@@ -202,11 +202,11 @@ void main() {
     expect(first.author, 'Finder1');
     expect(first.date, '05/03/2026');
     expect(first.text, 'Nice walk<br/>thanks');
-    expect(
-      first.images.first.url,
-      'https://imgcdn.geocaching.com/cache/log/large/a.jpg',
-    );
-    expect(first.images.first.caption, 'the gate');
+    final picture = first.images.first;
+    expect(picture.url, 'https://imgcdn.geocaching.com/cache/log/large/a.jpg');
+    expect(picture.caption, 'the gate');
+    expect(picture.guid, 'img-1-0');
+    expect(picture.description, 'by the path');
   });
 
   test('a log carries its code, its favourite and its image ids', () {
@@ -218,6 +218,18 @@ void main() {
     expect(logs[1].code, 'GL2');
     expect(logs[1].favorite, isFalse);
     expect(logs[3].imageGuids, isEmpty);
+  });
+
+  test('a guid-only log image is kept for edit without a display tile', () {
+    final logs = parseCacheLogs('''
+      {"status":"success","data":[
+        {"LogID":1,"LogType":"Found it","UserName":"A","Visited":"01/01/2026",
+         "LogText":"x","Images":[{"ImageGuid":"img-only","ImageID":0}]}
+      ]}
+    ''');
+
+    expect(logs.single.images, isEmpty);
+    expect(logs.single.imageGuids, ['img-only']);
   });
 
   test('a non-success logbook answer is an error', () {

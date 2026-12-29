@@ -518,6 +518,36 @@ void main() {
     expect(picker.lastSource, LogPhotoSource.gallery);
   });
 
+  testWidgets('a photo with no caption gets the c:geo default title', (
+    tester,
+  ) async {
+    await open(tester);
+    await addPhoto(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.describeCalls, 1);
+    expect(logger.describedName, 'Image');
+    expect(logger.describedDescription, '');
+    expect(result, 2);
+  });
+
+  testWidgets('a second uncaptioned photo is titled Image 2', (tester) async {
+    await open(tester);
+    await addPhoto(tester);
+    await addPhoto(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.describeCalls, 2);
+    expect(logger.describedName, 'Image 2');
+    expect(result, 2);
+  });
+
   testWidgets('a caption is saved on the photo', (tester) async {
     await open(tester);
     await addPhoto(tester);
@@ -1093,13 +1123,26 @@ void main() {
     logger.formGate!.complete(logger.form);
   });
 
-  final sampleEdit = LogEditTarget(
+  LogEditTarget editTarget({
+    List<LogEditPhoto> photos = const [],
+    String html = '<p>TFTC</p>',
+  }) => LogEditTarget(
     code: 'GL1',
     typeId: 3,
     date: DateTime(2026, 12, 1, 12),
-    html: '<p>TFTC</p>',
+    html: html,
     favorite: false,
-    imageGuids: ['img-1-0'],
+    photos: photos,
+  );
+
+  final sampleEdit = editTarget(
+    photos: const [
+      LogEditPhoto(
+        guid: 'img-1-0',
+        url: 'https://example.test/photo.jpg',
+        name: 'Image',
+      ),
+    ],
   );
 
   testWidgets('edit mode prefills the log and saves changes', (tester) async {
@@ -1111,6 +1154,8 @@ void main() {
       find.textContaining('TFTC', findRichText: true, skipOffstage: false),
       findsOneWidget,
     );
+    await reveal(tester, find.byKey(const ValueKey('photo-0')));
+    expect(find.byKey(const ValueKey('photo-0')), findsOneWidget);
 
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
@@ -1119,7 +1164,194 @@ void main() {
     expect(logger.createCalls, 0);
     expect(logger.lastUpdateCode, 'GL1');
     expect(logger.lastUpdateDraft!.imageGuids, ['img-1-0']);
+    expect(logger.uploadCalls, 0);
+    expect(logger.describeCalls, 0);
+    expect(logger.deletePhotoCalls, 0);
     expect(store.clears, 0);
+  });
+
+  testWidgets('edit mode removes an existing photo on save', (tester) async {
+    await open(
+      tester,
+      editing: editTarget(
+        photos: const [
+          LogEditPhoto(guid: 'g1', url: 'https://example.test/1.jpg'),
+          LogEditPhoto(guid: 'g2', url: 'https://example.test/2.jpg'),
+        ],
+      ),
+    );
+
+    await reveal(tester, find.byKey(const ValueKey('remove-photo-0')));
+    await tester.tap(find.byKey(const ValueKey('remove-photo-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.lastUpdateDraft!.imageGuids, ['g2']);
+    expect(logger.uploadCalls, 0);
+    expect(logger.deletePhotoCalls, 1);
+    expect(logger.deletedPhotoCode, 'GL1');
+    expect(logger.deletedPhotoGuid, 'g1');
+    expect(result, 3);
+  });
+
+  testWidgets('edit mode uploads a newly added photo after saving', (
+    tester,
+  ) async {
+    logger.uploadedGuid = 'g9';
+    await open(tester, editing: sampleEdit);
+    await addPhoto(tester);
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.lastUpdateDraft!.imageGuids, ['img-1-0']);
+    expect(logger.uploadCalls, 1);
+    expect(logger.lastUploadedCode, 'GL1');
+    expect(logger.deletePhotoCalls, 0);
+    expect(result, 3);
+  });
+
+  testWidgets('edit mode saves a changed caption on an existing photo', (
+    tester,
+  ) async {
+    await open(tester, editing: sampleEdit);
+    await reveal(tester, find.byKey(const ValueKey('photo-0')));
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'The view');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.uploadCalls, 0);
+    expect(logger.describeCalls, 1);
+    expect(logger.describedName, 'The view');
+    expect(logger.lastUpdateDraft!.imageGuids, ['img-1-0']);
+    expect(result, 3);
+  });
+
+  testWidgets('edit photo changes run in c:geo order', (tester) async {
+    logger.uploadedGuid = 'g9';
+    await open(
+      tester,
+      editing: editTarget(
+        photos: const [
+          LogEditPhoto(
+            guid: 'g1',
+            url: 'https://example.test/1.jpg',
+            name: 'One',
+          ),
+          LogEditPhoto(
+            guid: 'g2',
+            url: 'https://example.test/2.jpg',
+            name: 'Two',
+          ),
+        ],
+      ),
+    );
+    await reveal(tester, find.byKey(const ValueKey('remove-photo-1')));
+    await tester.tap(find.byKey(const ValueKey('remove-photo-1')));
+    await tester.pumpAndSettle();
+    await addPhoto(tester);
+    await tester.tap(find.byKey(const ValueKey('photo-1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'New photo');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.calls, ['update', 'upload', 'describe', 'delete']);
+    expect(result, 3);
+  });
+
+  testWidgets('a failed photo upload does not delete removed photos', (
+    tester,
+  ) async {
+    logger.uploadError = Exception('no');
+    await open(tester, editing: sampleEdit);
+    await reveal(tester, find.byKey(const ValueKey('remove-photo-0')));
+    await tester.tap(find.byKey(const ValueKey('remove-photo-0')));
+    await tester.pumpAndSettle();
+    await addPhoto(tester);
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.uploadCalls, 1);
+    expect(logger.deletePhotoCalls, 0);
+    expect(find.textContaining('did not upload'), findsOneWidget);
+
+    logger.uploadError = null;
+    await tester.tap(find.text('Retry photos'));
+    await tester.pumpAndSettle();
+
+    expect(logger.uploadCalls, 2);
+    expect(logger.deletePhotoCalls, 1);
+    expect(result, 3);
+  });
+
+  testWidgets('reverting a caption change does not save the photo again', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      editing: editTarget(
+        photos: const [
+          LogEditPhoto(
+            guid: 'g1',
+            url: 'https://example.test/photo.jpg',
+            name: 'The gate',
+          ),
+        ],
+      ),
+    );
+    await reveal(tester, find.byKey(const ValueKey('photo-0')));
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'Changed');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'The gate');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.describeCalls, 0);
+    expect(result, 3);
+  });
+
+  testWidgets('a failed photo delete can be retried', (tester) async {
+    logger.deletePhotoError = const LogPostException('No');
+    await open(tester, editing: sampleEdit);
+    await reveal(tester, find.byKey(const ValueKey('remove-photo-0')));
+    await tester.tap(find.byKey(const ValueKey('remove-photo-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('could not be removed'), findsOneWidget);
+    expect(logger.updateCalls, 1);
+    expect(result, isNull);
+
+    logger.deletePhotoError = null;
+    await tester.tap(find.text('Retry photos'));
+    await tester.pumpAndSettle();
+
+    expect(logger.deletePhotoCalls, 2);
+    expect(result, 3);
   });
 
   testWidgets('discarding an edit keeps a pending draft', (tester) async {
@@ -1181,6 +1413,38 @@ void main() {
 
     expect(logger.updateCalls, 1);
     expect(result, 3);
+  });
+
+  testWidgets('a landed edit matches text with HTML entities', (tester) async {
+    logger.updateError = TimeoutException('slow');
+    logger.myLogs = [
+      CacheLog(
+        type: "Didn't find it",
+        author: 'TestCacher',
+        date: '2026-12-01',
+        text: '<p>Tom &amp; Jerry</p>',
+        code: 'GL1',
+      ),
+    ];
+    await open(
+      tester,
+      editing: editTarget(html: '<p>Tom &amp; Jerry</p>'),
+      details: const CacheDetails(geocode: 'GC12345', userToken: 'tkn-1'),
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(result, 3);
+  });
+
+  testWidgets('an unreadable photo is not added', (tester) async {
+    picker.error = const FormatException('bad');
+    await open(tester);
+    await addPhoto(tester);
+
+    expect(find.byKey(const ValueKey('photo-0')), findsNothing);
+    expect(find.text('That photo could not be read.'), findsOneWidget);
   });
 
   testWidgets('editing a future-dated log can open the picker', (tester) async {
@@ -1708,6 +1972,7 @@ class _FakePicker implements LogPhotoPicker {
   _FakePicker(this.bytes);
 
   Uint8List? bytes;
+  Object? error;
   LogPhotoSource? lastSource;
   int calls = 0;
 
@@ -1715,6 +1980,8 @@ class _FakePicker implements LogPhotoPicker {
   Future<Uint8List?> pick(LogPhotoSource source) async {
     calls++;
     lastSource = source;
+    final error = this.error;
+    if (error != null) throw error;
     return bytes;
   }
 }

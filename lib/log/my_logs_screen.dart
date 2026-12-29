@@ -122,7 +122,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
             date: logDateFor(date, DateTime.now()),
             html: log.text,
             favorite: log.favorite,
-            imageGuids: log.imageGuids,
+            photos: _photosOf(log),
           ),
         ),
       ),
@@ -131,6 +131,27 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
     widget.onChanged?.call();
     _reportPending = true;
     await _load();
+  }
+
+  List<LogEditPhoto> _photosOf(CacheLog log) {
+    final photos = <LogEditPhoto>[];
+    final seen = <String>{};
+    for (final image in log.images) {
+      final guid = image.guid;
+      if (guid == null || !seen.add(guid)) continue;
+      photos.add(
+        LogEditPhoto(
+          guid: guid,
+          url: image.url,
+          name: image.caption ?? '',
+          description: image.description ?? '',
+        ),
+      );
+    }
+    for (final guid in log.imageGuids) {
+      if (seen.add(guid)) photos.add(LogEditPhoto(guid: guid, url: ''));
+    }
+    return photos;
   }
 
   Future<void> _delete(CacheLog log) async {

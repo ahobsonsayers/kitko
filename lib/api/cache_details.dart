@@ -96,10 +96,19 @@ class CacheTrackable {
 }
 
 class CacheImage {
-  const CacheImage({required this.url, this.caption});
+  const CacheImage({
+    required this.url,
+    this.caption,
+    this.guid,
+    this.description,
+  });
 
   final String url;
   final String? caption;
+
+  /// The site's image id on a log image, absent on gallery and description images.
+  final String? guid;
+  final String? description;
 }
 
 class CacheLog {

@@ -333,14 +333,20 @@ List<CacheLog> parseCacheLogs(String body) {
       for (final image in rawImages) {
         if (image is! Map<String, dynamic>) continue;
         final guid = image['ImageGuid'];
-        if (guid is String && guid.isNotEmpty) imageGuids.add(guid);
+        final imageGuid = guid is String && guid.isNotEmpty ? guid : null;
+        if (imageGuid != null) imageGuids.add(imageGuid);
         final file = image['FileName'];
         if (file is! String || file.isEmpty) continue;
-        final caption = image['Name'];
+        final name = image['Name'];
+        final description = image['Descr'];
         images.add(
           CacheImage(
             url: 'https://imgcdn.geocaching.com/cache/log/large/$file',
-            caption: caption is String && caption.isNotEmpty ? caption : null,
+            caption: name is String && name.isNotEmpty ? name : null,
+            guid: imageGuid,
+            description: description is String && description.isNotEmpty
+                ? description
+                : null,
           ),
         );
       }

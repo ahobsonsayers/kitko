@@ -33,6 +33,8 @@ void main() {
     String date = '05/03/2026',
     String text = 'TFTC',
     bool favorite = false,
+    List<CacheImage> images = const [],
+    List<String> imageGuids = const [],
   }) => CacheLog(
     type: type,
     author: 'TestCacher',
@@ -40,6 +42,8 @@ void main() {
     text: text,
     code: code,
     favorite: favorite,
+    images: images,
+    imageGuids: imageGuids,
   );
 
   setUp(() {
@@ -314,6 +318,61 @@ void main() {
     expect(logger.lastUpdateCode, 'GL1');
     expect(logger.lastUpdateDraft!.typeId, 2);
     expect(changes, 1);
+  });
+
+  testWidgets('editing a log with photos shows them and their details', (
+    tester,
+  ) async {
+    logger.myLogs = [
+      log(
+        images: const [
+          CacheImage(
+            url: 'https://example.test/1.jpg',
+            caption: 'The gate',
+            guid: 'g1',
+            description: 'By the path',
+          ),
+        ],
+      ),
+    ];
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('photo-0')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(TextField, 'The gate'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'By the path'), findsOneWidget);
+  });
+
+  testWidgets('editing keeps a guid-only photo id', (tester) async {
+    logger.myLogs = [
+      log(imageGuids: const ['img-only']),
+    ];
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('photo-0')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('photo-0')), findsOneWidget);
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastUpdateDraft!.imageGuids, ['img-only']);
   });
 
   Future<void> openFromHost(
