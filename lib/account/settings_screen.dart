@@ -117,7 +117,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListTile(
             leading: const Icon(Icons.gavel_outlined),
             title: const Text('Licences & copyright'),
-            subtitle: const Text('Map data and open source licences'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => showLicences(context),
           ),

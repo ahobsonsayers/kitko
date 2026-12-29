@@ -34,9 +34,6 @@ class LicencesScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.gavel_outlined),
             title: const Text('Open source licences'),
-            subtitle: const Text(
-              'Flutter and every package the app is built on',
-            ),
             trailing: const Icon(Icons.chevron_right),
             onTap: () =>
                 showLicensePage(context: context, applicationName: 'Kitko'),

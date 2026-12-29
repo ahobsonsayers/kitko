@@ -50,6 +50,7 @@ void main() {
     );
 
     expect(logout.dy, lessThan(licences.dy));
+    expect(find.text('Map data and open source licences'), findsNothing);
   });
 
   testWidgets('the rows are grouped under Account and App', (tester) async {

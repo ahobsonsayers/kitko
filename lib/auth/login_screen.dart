@@ -168,22 +168,6 @@ class _LoginScreenState extends State<LoginScreen> {
             onPressed: _page.reload,
           ),
         ],
-        // The hint belongs to the bar, above the site's page.
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(32),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Text(
-                'Page will auto-close after log in',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
       body: Column(children: [Expanded(child: _page.widget())]),
     );

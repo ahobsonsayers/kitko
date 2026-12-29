@@ -12,6 +12,10 @@ void main() {
     expect(find.textContaining('OpenFreeMap'), findsOneWidget);
     expect(find.textContaining('OpenMapTiles'), findsOneWidget);
     expect(
+      find.text('Flutter and every package the app is built on'),
+      findsNothing,
+    );
+    expect(
       find.descendant(
         of: find.widgetWithText(ListTile, 'Map data'),
         matching: find.byIcon(Icons.open_in_new),

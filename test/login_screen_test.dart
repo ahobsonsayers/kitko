@@ -63,33 +63,11 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('the top bar says Sign in and the page says it closes itself', (
-    tester,
-  ) async {
+  testWidgets('the top bar says Sign in with no hint line', (tester) async {
     await pumpLogin(tester, page: FakeLoginPage(), onLoggedIn: () {});
 
     expect(find.text('Sign in'), findsOneWidget);
-    expect(find.text('Page will auto-close after log in'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(AppBar),
-        matching: find.text('Page will auto-close after log in'),
-      ),
-      findsOneWidget,
-      reason: 'the hint is the app bar subtitle, not a floating line',
-    );
-    final hint = tester.widget<Text>(
-      find.text('Page will auto-close after log in'),
-    );
-    final theme = Theme.of(
-      tester.element(find.text('Page will auto-close after log in')),
-    );
-    expect(
-      hint.style?.fontSize,
-      theme.textTheme.bodySmall?.fontSize,
-      reason: 'the hint uses a type role, not a hand-set size',
-    );
-    expect(hint.style?.color, theme.colorScheme.onSurfaceVariant);
+    expect(find.text('Page will auto-close after log in'), findsNothing);
     expect(find.byType(BottomAppBar), findsNothing);
     expect(find.textContaining("I've signed in"), findsNothing);
   });
