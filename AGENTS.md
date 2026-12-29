@@ -1,45 +1,30 @@
 # AGENTS.md
 
-Agent rules for this repo. Binding on every session working in it.
+Binding instructions for every session in this repo.
 
 ## Code
 
 - **Libraries over hand-rolling, always.** If a pub.dev package does it, use it.
 - Minimal changes only: every changed line traces to the current task. No drive-by refactors.
-- **Brand mark:** `assets/branding/logo_mark.svg` is the only logo SVG. Read
-  `assets/branding/README.md` and `DESIGN.md` before editing it.
+- **Brand mark:** `assets/branding/logo_mark.svg` is the only logo SVG. Read `assets/branding/README.md` and `DESIGN.md` before editing it.
 
-## Build
+## Build and verification
 
-- **Always build for release**: `task build:apk` runs `flutter build apk --release
-  --split-per-abi`, and `task run` runs `flutter run --release`. The owner judges
-  speed on a release build; debug frame times are not evidence either way. Release
-  builds use the keystore from `android/key.properties`; see the README for setup.
-- **Always build per ABI**: `--split-per-abi` gives one APK per device
-  architecture instead of one fat APK. Never produce or install a fat APK.
+- **Always build for release:** `task build:apk` runs `flutter build apk --release --split-per-abi`, and `task run` runs `flutter run --release`. The owner judges speed on release builds.
+- **Always build per ABI.** Never produce or install a fat APK.
+- **No emulator, ever.** The agent never launches or connects to an emulator. The user tests on their own Android device. State what to install and check, then wait.
+- Agent verification: `task analyze`, `task test` (host fixtures only), `task format`. `task analyze` must be clean before any commit.
+- **TDD:** production code only lands with a test that was watched failing first.
+- Judge UI with a scratch golden PNG at 2x DPR using real fonts, then read it back. No browser or emulator. `scratch/` is gitignored but still linted by `task analyze`.
+- `scratch/` is the local working area. Nothing in it is committed.
+- Everything in this repo is written for it. No code, config or assets from elsewhere may be copied in. Read, model and write our own.
+- **`.env` is never read by an agent.** It holds local credentials. Source it in scripts, never open or print it.
 - `android:allowBackup` is `false`.
-
-## Working area
-
-- `scratch/` (gitignored) is a local working area for tests and experiments —
-  **nothing in it is committed**.
-- **Everything in this repo is written for it.** No code, config or assets from
-  elsewhere may be copied in; read, model, and write our own.
-- **`.env` is never read by an agent.** It holds local credentials; source it
-  in scripts, never open or print it.
-
-## Testing
-
-- **No emulator, ever.** The agent never launches or connects to an emulator.
-- All manual testing is done by the user on their own Android device. The agent states what to install and what to check, then waits for the result.
-- Agent verification is limited to: `task analyze`, `task test` (host, fixtures only), `task format`.
-- **Judge the UI yourself, not through the owner:** render the widget to a PNG from a scratch golden test (2× DPR, real fonts loaded) and read it back. No browser and no emulator; `scratch/` is gitignored but still linted by `task analyze`.
-- TDD: production code only lands with a test that was watched failing first.
-- `task analyze` must be clean before anything is committed.
+- CI calls reusable `ahobsonsayers/github-workflows@main` workflows. The build workflow derives the app version from the checked-out commit or tag. Callers pass only `release-name`, not a version input.
 
 ## Git
 
-- **Never commit, push, merge, or rebase unless the user asks for it in that message.** Present work done, then ask.
+- **Never commit, push, merge or rebase unless the user asks for it in that message.** Present work done, then ask.
 
 ## Reviews
 
@@ -49,9 +34,3 @@ A review in this repo runs under the `review-code` skill. Its rules bind here:
 - **A re-review covers only the files that changed in that round**, never the whole tree.
 - **Absence claims need a check.** "X is never called / missing / dead" is not a finding until a grep or a test shows it.
 - **Nits are listed once**, in the final message. They never trigger a round.
-
-## Task commands
-
-- `task run` — run on the user's connected device
-- `task analyze` / `task test` / `task format`
-- `task build:apk`
