@@ -121,7 +121,7 @@ void main() {
     geocode: 'GC12345',
     typeId: 2,
     date: DateTime(2026, 12, 7, 14, 5),
-    html: '<p>TFTC</p>',
+    markdown: 'TFTC',
     favorite: favorite,
     trackables: trackables,
     imageGuids: imageGuids,
@@ -162,7 +162,7 @@ void main() {
     final body = entry['body'] as Map<String, dynamic>;
     expect(body['logType'], 2);
     expect(body['logDate'], '2026-12-07T14:05:00');
-    expect(body['logText'], '<p>TFTC</p>');
+    expect(body['logText'], 'TFTC');
     expect(body['trackables'], isEmpty);
     expect(body.containsKey('usedFavoritePoint'), isFalse);
   });

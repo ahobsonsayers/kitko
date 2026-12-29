@@ -7,6 +7,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:kitko/api/cache.dart';
 import 'package:kitko/api/cache_details.dart';
 import 'package:kitko/api/cache_logger.dart';
+import 'package:kitko/api/cache_page_parser.dart';
 import 'package:kitko/api/error_message.dart';
 import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/api/log_models.dart';
@@ -653,7 +654,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
             geocode: widget.cache.geocode,
             typeId: typeId,
             date: _date,
-            html: logHtmlFrom(_editor),
+            markdown: logMarkdownFrom(_editor),
             favorite: _favorite && _canFavorite,
             imageGuids: widget.editing!.imageGuids,
           ),
@@ -674,7 +675,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           geocode: widget.cache.geocode,
           typeId: typeId,
           date: _date,
-          html: logHtmlFrom(_editor),
+          markdown: logMarkdownFrom(_editor),
           favorite: _favorite && _canFavorite,
           trackables: trackables,
         ),
@@ -754,8 +755,15 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   /// text: a date-only or favourite-only change must not count as saved.
   bool _matchesEdit(CacheLog log, int typeId) {
     final date = parseLogVisited(log.date, dayFirst: deviceDayFirst);
+    final text = _editor.document
+        .toPlainText()
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final siteText = htmlToPlainText(log.text)
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     return LogType.fromName(log.type)?.id == typeId &&
-        plainLogText(log.text) == plainLogText(logHtmlFrom(_editor)) &&
+        siteText == text &&
         date != null &&
         date.year == _date.year &&
         date.month == _date.month &&

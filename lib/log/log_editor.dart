@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
-import 'package:vsc_quill_delta_to_html/vsc_quill_delta_to_html.dart';
+import 'package:markdown_quill/markdown_quill.dart';
 
 /// A log's HTML as one plain line, for lists and for matching.
 String plainLogText(String html) => html
@@ -32,13 +32,12 @@ List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) {
       : json;
 }
 
-/// The site's log text: the editor's Delta as HTML.
-String logHtmlFrom(QuillController controller) {
-  final ops = controller.document.toDelta().toJson();
-  return QuillDeltaToHtmlConverter(
-    List<Map<String, dynamic>>.from(ops),
-    ConverterOptions.forEmail(),
-  ).convert();
+/// The site's log text: the editor's Delta as Markdown.
+String logMarkdownFrom(QuillController controller) {
+  final markdown = DeltaToMarkdown(
+    customContentHandler: (text, out) => out.write(text.value),
+  ).convert(controller.document.toDelta());
+  return markdown.trim();
 }
 
 /// The log text as the site's editor offers it: a formatting row over an
@@ -140,7 +139,6 @@ class LogEditorState extends State<LogEditor> with WidgetsBindingObserver {
                 for (final attribute in const [
                   Attribute.bold,
                   Attribute.italic,
-                  Attribute.underline,
                   Attribute.strikeThrough,
                   Attribute.ul,
                   Attribute.ol,

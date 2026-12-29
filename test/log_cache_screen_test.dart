@@ -284,7 +284,7 @@ void main() {
 
     expect(result, 2);
     expect(logger.lastDraft!.typeId, 2);
-    expect(logger.lastDraft!.html, contains('TFTC'));
+    expect(logger.lastDraft!.markdown, contains('TFTC'));
   });
 
   testWidgets('a successful post shows the check before it closes', (

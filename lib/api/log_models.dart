@@ -36,7 +36,7 @@ class LogDraft {
     required this.geocode,
     required this.typeId,
     required this.date,
-    required this.html,
+    required this.markdown,
     this.favorite = false,
     this.trackables = const [],
     this.imageGuids = const [],
@@ -45,7 +45,7 @@ class LogDraft {
   final String geocode;
   final int typeId;
   final DateTime date;
-  final String html;
+  final String markdown;
   final bool favorite;
   final List<TrackableAction> trackables;
 

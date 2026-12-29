@@ -971,7 +971,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         'body': {
           'images': draft.imageGuids,
           'logDate': _logDate(draft.date),
-          'logText': draft.html,
+          'logText': draft.markdown,
           'logType': draft.typeId,
           'trackables': <Object>[],
           'geocacheReferenceCode': '',
@@ -1012,7 +1012,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         'body': {
           'images': <String>[],
           'logDate': _logDate(draft.date),
-          'logText': draft.html,
+          'logText': draft.markdown,
           'logType': draft.typeId,
           'trackables': [
             for (final trackable in draft.trackables)

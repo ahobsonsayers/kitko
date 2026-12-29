@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/log/log_editor.dart';
 
 void main() {
-  test('the delta becomes the site html', () {
+  test('the delta becomes the site markdown', () {
     final controller = QuillController(
       document: Document.fromJson([
         {'insert': 'Found it '},
@@ -27,9 +27,24 @@ void main() {
       ]),
       selection: const TextSelection.collapsed(offset: 0),
     );
-    final html = logHtmlFrom(controller);
-    expect(html, contains('<strong>today</strong>'));
-    expect(html, contains('<ul>'));
+    final markdown = logMarkdownFrom(controller);
+    expect(markdown, contains('**today**'));
+    expect(markdown, contains('- One'));
+    expect(markdown, isNot(contains('<')));
+    controller.dispose();
+  });
+
+  test('plain log text is sent without escaping or tags', () {
+    final controller = QuillController.basic();
+    controller.replaceText(
+      0,
+      0,
+      'Found it! TFTC.',
+      const TextSelection.collapsed(offset: 16),
+    );
+
+    expect(logMarkdownFrom(controller), 'Found it! TFTC.');
+
     controller.dispose();
   });
 
@@ -76,10 +91,10 @@ void main() {
     expect(find.text('Tell your story'), findsNothing);
   });
 
-  testWidgets('the toolbar carries the seven controls', (tester) async {
+  testWidgets('the toolbar carries the six controls', (tester) async {
     await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
 
-    expect(find.byType(QuillToolbarToggleStyleButton), findsNWidgets(6));
+    expect(find.byType(QuillToolbarToggleStyleButton), findsNWidgets(5));
     expect(find.byType(QuillToolbarLinkStyleButton), findsOneWidget);
   });
 
