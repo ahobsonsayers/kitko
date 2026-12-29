@@ -53,6 +53,7 @@ flutter:
     - assets/branding/logo_mark.svg
     - assets/fonts/OFL.txt
     - assets/fonts/Merriweather-OFL.txt
+    - assets/styles/dark.json
 
   fonts:
     - family: StardosStencil
