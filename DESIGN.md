@@ -361,7 +361,7 @@ needs the keyboard and a pinned action, and the map must not sit under it.
   `As the owner` label, after the main tiles, in the site's order.
 - **Date:** a 56 dp row, Material date picker, 2000 to today. A past day is
   noon; today keeps the current time.
-- **Log text:** a formatting row (bold, italic, strikethrough, two lists, link)
+- **Log text:** a formatting row (bold, italic, two lists, link)
   over an outlined 12 dp editor at least 180 dp tall, Body style,
   with the app's own Quiet Ink placeholder `Tell your story`, replaced by the
   site's guidance when the selected type reports a problem. The editor grows;

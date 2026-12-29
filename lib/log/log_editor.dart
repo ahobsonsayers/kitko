@@ -9,6 +9,151 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:kitko/api/cache_page_parser.dart';
 import 'package:markdown_quill/markdown_quill.dart';
 
+const _htmlTags = [
+  'a',
+  'abbr',
+  'acronym',
+  'address',
+  'applet',
+  'area',
+  'article',
+  'aside',
+  'audio',
+  'b',
+  'base',
+  'basefont',
+  'bdi',
+  'bdo',
+  'bgsound',
+  'big',
+  'blink',
+  'blockquote',
+  'body',
+  'br',
+  'button',
+  'canvas',
+  'caption',
+  'center',
+  'cite',
+  'code',
+  'col',
+  'colgroup',
+  'data',
+  'datalist',
+  'dd',
+  'del',
+  'details',
+  'dfn',
+  'dialog',
+  'dir',
+  'div',
+  'dl',
+  'dt',
+  'em',
+  'embed',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'font',
+  'footer',
+  'form',
+  'frame',
+  'frameset',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'head',
+  'header',
+  'hgroup',
+  'hr',
+  'html',
+  'i',
+  'iframe',
+  'img',
+  'input',
+  'ins',
+  'kbd',
+  'label',
+  'legend',
+  'li',
+  'link',
+  'main',
+  'map',
+  'mark',
+  'marquee',
+  'math',
+  'menu',
+  'meta',
+  'meter',
+  'nav',
+  'nobr',
+  'noembed',
+  'noframes',
+  'noscript',
+  'object',
+  'ol',
+  'optgroup',
+  'option',
+  'output',
+  'p',
+  'param',
+  'picture',
+  'plaintext',
+  'pre',
+  'progress',
+  'q',
+  'rb',
+  'rp',
+  'rt',
+  'rtc',
+  'ruby',
+  's',
+  'samp',
+  'script',
+  'search',
+  'section',
+  'select',
+  'slot',
+  'small',
+  'source',
+  'spacer',
+  'span',
+  'strike',
+  'strong',
+  'style',
+  'sub',
+  'summary',
+  'sup',
+  'svg',
+  'table',
+  'tbody',
+  'td',
+  'template',
+  'textarea',
+  'tfoot',
+  'th',
+  'thead',
+  'time',
+  'title',
+  'tr',
+  'track',
+  'tt',
+  'u',
+  'ul',
+  'var',
+  'video',
+  'wbr',
+  'xmp',
+];
+
+final _htmlTag = RegExp(
+  '</?(?:${_htmlTags.join('|')})(?:\\s[^>]*)?/?>',
+  caseSensitive: false,
+);
+
 const _blockTags = {'p', 'div', 'li', 'ul', 'ol', 'blockquote', 'pre', 'code'};
 
 final _headingTag = RegExp(r'^h[1-6]$');
@@ -76,12 +221,37 @@ List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) {
       : json;
 }
 
-/// The site's log text: the editor's Delta as Markdown.
+/// The site's log text: the editor's Delta as geocaching Markdown.
 String logMarkdownFrom(QuillController controller) {
   final markdown = DeltaToMarkdown(
     customContentHandler: (text, out) => out.write(text.value),
+    customTextAttrsHandlers: {
+      Attribute.italic.key: CustomAttributeHandler(
+        beforeContent: (attribute, node, out) {
+          if (node.previous?.style.attributes.containsKey(attribute.key) !=
+              true) {
+            out.write('*');
+          }
+        },
+        afterContent: (attribute, node, out) {
+          if (node.next?.style.attributes.containsKey(attribute.key) != true) {
+            out.write('*');
+          }
+        },
+      ),
+      Attribute.strikeThrough.key: CustomAttributeHandler(),
+    },
   ).convert(controller.document.toDelta());
-  return markdown.trim();
+  return markdown
+      .trim()
+      .replaceAll(RegExp(r'^(\s*)- ', multiLine: true), r'$1* ')
+      .replaceAllMapped(RegExp(r'^(#{1,6}) (.+)$', multiLine: true), (match) {
+        final hashes = match[1]!;
+        final text = match[2]!.trim();
+        if (text.endsWith(' $hashes')) return '$hashes $text';
+        return '$hashes $text $hashes';
+      })
+      .replaceAll(_htmlTag, '');
 }
 
 /// The log text as the site's editor offers it: a formatting row over an
@@ -183,7 +353,6 @@ class LogEditorState extends State<LogEditor> with WidgetsBindingObserver {
                 for (final attribute in const [
                   Attribute.bold,
                   Attribute.italic,
-                  Attribute.strikeThrough,
                   Attribute.ul,
                   Attribute.ol,
                 ])

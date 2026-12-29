@@ -29,8 +29,82 @@ void main() {
     );
     final markdown = logMarkdownFrom(controller);
     expect(markdown, contains('**today**'));
-    expect(markdown, contains('- One'));
+    expect(markdown, contains('* One'));
     expect(markdown, isNot(contains('<')));
+    controller.dispose();
+  });
+
+  test('formatting uses the geocaching markdown dialect', () {
+    final controller = QuillController(
+      document: Document.fromJson([
+        {'insert': 'Found '},
+        {
+          'insert': 'today',
+          'attributes': {'italic': true},
+        },
+        {'insert': ' and '},
+        {
+          'insert': 'gone',
+          'attributes': {'strike': true},
+        },
+        {'insert': '\n'},
+        {'insert': 'Title'},
+        {
+          'insert': '\n',
+          'attributes': {'header': 1},
+        },
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+
+    final markdown = logMarkdownFrom(controller);
+    expect(markdown, contains('*today*'));
+    expect(markdown, contains('gone'));
+    expect(markdown, isNot(contains('~~')));
+    expect(markdown, contains('# Title #'));
+    controller.dispose();
+  });
+
+  test('a typed heading keeps its closing hashes', () {
+    final controller = QuillController.basic();
+    controller.replaceText(
+      0,
+      0,
+      '# Title #',
+      const TextSelection.collapsed(offset: 9),
+    );
+
+    expect(logMarkdownFrom(controller), '# Title #');
+    controller.dispose();
+  });
+
+  test('typed html tags are not written', () {
+    for (final (text, expected) in [
+      ('<p>Found <strong>it</strong></p>', 'Found it'),
+      ('<mark>Found</mark> <section>it</section>', 'Found it'),
+    ]) {
+      final controller = QuillController.basic();
+      controller.replaceText(
+        0,
+        0,
+        text,
+        TextSelection.collapsed(offset: text.length),
+      );
+      expect(logMarkdownFrom(controller), expected, reason: text);
+      controller.dispose();
+    }
+  });
+
+  test('angle-bracket text is not mistaken for a tag', () {
+    final controller = QuillController.basic();
+    const text = 'The clue says <look up> and <GC1234>';
+    controller.replaceText(
+      0,
+      0,
+      text,
+      TextSelection.collapsed(offset: text.length),
+    );
+    expect(logMarkdownFrom(controller), text);
     controller.dispose();
   });
 
@@ -95,10 +169,10 @@ void main() {
     expect(find.text('Tell your story'), findsNothing);
   });
 
-  testWidgets('the toolbar carries the six controls', (tester) async {
+  testWidgets('the toolbar carries the five controls', (tester) async {
     await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
 
-    expect(find.byType(QuillToolbarToggleStyleButton), findsNWidgets(5));
+    expect(find.byType(QuillToolbarToggleStyleButton), findsNWidgets(4));
     expect(find.byType(QuillToolbarLinkStyleButton), findsOneWidget);
   });
 
