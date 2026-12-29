@@ -1234,6 +1234,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.1"
+  string_search_algorithms:
+    dependency: "direct main"
+    description:
+      name: string_search_algorithms
+      sha256: "182673f7d8ba6c1c5b5b036f1e95eeade389a7b254e49ab6889f38c464aff807"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.1.0"
   synchronized:
     dependency: transitive
     description:
