@@ -1620,7 +1620,7 @@ class _MapScreenState extends State<MapScreen>
                             clipBehavior: Clip.none,
                             children: [
                               MapCredit(
-                                mapBrightness: mapStyleBrightness,
+                                mapBrightness: Theme.of(context).brightness,
                                 onTap: () => showMapCredit(context),
                               ),
                               // Sits inside the credit's touch box, so it absorbs its taps.
