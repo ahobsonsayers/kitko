@@ -149,14 +149,98 @@ const _htmlTags = [
   'xmp',
 ];
 
-final _htmlTag = RegExp(
-  '</?(?:${_htmlTags.join('|')})(?:\\s[^>]*)?/?>',
-  caseSensitive: false,
-);
+final _knownHtmlTags = _htmlTags.toSet();
 
 const _blockTags = {'p', 'div', 'li', 'ul', 'ol', 'blockquote', 'pre', 'code'};
 
+const _blockContainers = {
+  'address',
+  'article',
+  'aside',
+  'center',
+  'dd',
+  'details',
+  'dialog',
+  'dir',
+  'dl',
+  'dt',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'header',
+  'hgroup',
+  'main',
+  'menu',
+  'nav',
+  'search',
+  'section',
+  'summary',
+};
+
 final _headingTag = RegExp(r'^h[1-6]$');
+
+final _htmlComment = RegExp(r'<!--[\s\S]*?-->');
+final _htmlDeclaration = RegExp(r'<![^>]*>');
+final _htmlTag = RegExp(
+  r'''</?[A-Za-z][A-Za-z0-9:-]*(?:\s+(?:(?:[A-Za-z_:][-A-Za-z0-9_:.]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))|(?:disabled|checked|selected|hidden|readonly|multiple|required|open|nowrap|noshade|compact|defer|async|controls|autoplay|loop|muted|playsinline|reversed|ismap|novalidate|formnovalidate|itemscope|default|inert|allowfullscreen|autofocus|nomodule|download|popover|allowpaymentrequest|disablepictureinpicture|disableremoteplayback)))*\s*/?>''',
+  caseSensitive: false,
+);
+
+/// Drops real markup while keeping codes and comparisons that look like tags.
+String _stripHtmlTags(String text) {
+  final cleaned = text
+      .replaceAll(_htmlComment, '')
+      .replaceAll(_htmlDeclaration, '');
+  final matches = _htmlTag.allMatches(cleaned).toList();
+  if (matches.isEmpty) return cleaned;
+  final output = StringBuffer();
+  var last = 0;
+  for (final match in matches) {
+    final raw = match.group(0)!;
+    if (!_isHtmlMarkup(raw, cleaned)) continue;
+    output.write(cleaned.substring(last, match.start));
+    last = match.end;
+  }
+  output.write(cleaned.substring(last));
+  return output.toString();
+}
+
+bool _isHtmlMarkup(String raw, String source) {
+  final nameMatch = RegExp(r'^</?([A-Za-z][A-Za-z0-9:-]*)').firstMatch(raw);
+  if (nameMatch == null) return false;
+  final name = nameMatch.group(1)!;
+  final lower = name.toLowerCase();
+  if (name.contains(':') || _knownHtmlTags.contains(lower)) return true;
+  final escaped = RegExp.escape(name);
+  if (raw.startsWith('</')) {
+    return RegExp(
+      '<$escaped(?:\\s|/?>)',
+      caseSensitive: false,
+    ).hasMatch(source);
+  }
+  if (raw.endsWith('/>')) return true;
+  if (raw.contains('=')) return true;
+  return RegExp('</$escaped\\s*>', caseSensitive: false).hasMatch(source);
+}
+
+/// Turns unsupported block wrappers into blocks the editor converter reads.
+String _normaliseForEditor(String html) {
+  final fragment = html_parser.parseFragment(html);
+  for (final rule in fragment.querySelectorAll('hr')) {
+    rule.replaceWith(dom.Element.tag('p')..text = '---');
+  }
+  final containers = fragment
+      .querySelectorAll('*')
+      .where((element) => _blockContainers.contains(element.localName))
+      .toList()
+      .reversed;
+  for (final element in containers) {
+    element.replaceWith(dom.Element.tag('div')..innerHtml = element.innerHtml);
+  }
+  return fragment.outerHtml;
+}
 
 /// A log's HTML as one plain line, for lists and for matching.
 String plainLogText(String html) =>
@@ -198,7 +282,7 @@ String _wrapInlineHtml(String html) {
 /// A tag the converter cannot read falls back to the plain text, never to an
 /// empty editor that would save over the log.
 List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) {
-  final blocks = _wrapInlineHtml(html);
+  final blocks = _wrapInlineHtml(_normaliseForEditor(html));
   // HtmlToDelta joins lines without a space, so keep word breaks first.
   final singleLine = blocks
       .replaceAll(RegExp(r'>\s*\n\s*<'), '><')
@@ -222,7 +306,14 @@ List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) {
 }
 
 /// The site's log text: the editor's Delta as geocaching Markdown.
-String logMarkdownFrom(QuillController controller) {
+String logMarkdownFrom(QuillController controller) =>
+    _markdownFromDocument(controller.document);
+
+/// The site's log HTML as the same geocaching Markdown, for edit matching.
+String logMarkdownFromHtml(String html) =>
+    _markdownFromDocument(Document.fromJson(logDeltaJsonFromHtml(html)));
+
+String _markdownFromDocument(Document document) {
   final markdown = DeltaToMarkdown(
     customContentHandler: (text, out) => out.write(text.value),
     customTextAttrsHandlers: {
@@ -241,17 +332,18 @@ String logMarkdownFrom(QuillController controller) {
       ),
       Attribute.strikeThrough.key: CustomAttributeHandler(),
     },
-  ).convert(controller.document.toDelta());
-  return markdown
-      .trim()
-      .replaceAll(RegExp(r'^(\s*)- ', multiLine: true), r'$1* ')
-      .replaceAllMapped(RegExp(r'^(#{1,6}) (.+)$', multiLine: true), (match) {
-        final hashes = match[1]!;
-        final text = match[2]!.trim();
-        if (text.endsWith(' $hashes')) return '$hashes $text';
-        return '$hashes $text $hashes';
-      })
-      .replaceAll(_htmlTag, '');
+  ).convert(document.toDelta());
+  return _stripHtmlTags(
+    markdown
+        .trim()
+        .replaceAll(RegExp(r'^(\s*)- ', multiLine: true), r'$1* ')
+        .replaceAllMapped(RegExp(r'^(#{1,6}) (.+)$', multiLine: true), (match) {
+          final hashes = match[1]!;
+          final text = match[2]!.trim();
+          if (text.endsWith(' $hashes')) return '$hashes $text';
+          return '$hashes $text $hashes';
+        }),
+  );
 }
 
 /// The log text as the site's editor offers it: a formatting row over an

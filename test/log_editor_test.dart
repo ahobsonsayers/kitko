@@ -96,16 +96,44 @@ void main() {
   });
 
   test('angle-bracket text is not mistaken for a tag', () {
-    final controller = QuillController.basic();
-    const text = 'The clue says <look up> and <GC1234>';
-    controller.replaceText(
-      0,
-      0,
-      text,
-      TextSelection.collapsed(offset: text.length),
-    );
-    expect(logMarkdownFrom(controller), text);
-    controller.dispose();
+    for (final text in [
+      'The clue says <look up> and <GC1234>',
+      'a <b and c> d',
+    ]) {
+      final controller = QuillController.basic();
+      controller.replaceText(
+        0,
+        0,
+        text,
+        TextSelection.collapsed(offset: text.length),
+      );
+      expect(logMarkdownFrom(controller), text);
+      controller.dispose();
+    }
+  });
+
+  test('unknown tags, comments and declarations are stripped on write', () {
+    for (final (text, expected) in [
+      ('<svg><path d="M0 0"/></svg>', ''),
+      ('<svg><path/></svg>', ''),
+      ('<foo />Found</foo>', 'Found'),
+      ('<custom src="x">Found', 'Found'),
+      ('<a download>here</a>', 'here'),
+      ('<o:p>Found</o:p>', 'Found'),
+      ('<!-- hidden -->Found', 'Found'),
+      ('<!DOCTYPE html>Found', 'Found'),
+      ('<custom-tag>Found</custom-tag>', 'Found'),
+    ]) {
+      final controller = QuillController.basic();
+      controller.replaceText(
+        0,
+        0,
+        text,
+        TextSelection.collapsed(offset: text.length),
+      );
+      expect(logMarkdownFrom(controller), expected, reason: text);
+      controller.dispose();
+    }
   });
 
   test('plain log text decodes HTML entities and drops tags', () {
@@ -247,6 +275,25 @@ void main() {
       final json = logDeltaJsonFromHtml(html);
       final text = Document.fromJson(json).toPlainText().trim();
       expect(text, expected, reason: html);
+    }
+  });
+
+  test('site horizontal rules and unknown blocks keep their content', () {
+    final rule = Document.fromJson(
+      logDeltaJsonFromHtml('<p>Before</p><hr><p>After</p>'),
+    ).toPlainText().trim();
+    expect(rule, 'Before\n---\nAfter');
+
+    for (final html in [
+      '<details><summary>More</summary>Keep this</details>',
+      '<section>Keep this</section>',
+      '<figure>Keep this</figure>',
+      '<center>Keep this</center>',
+    ]) {
+      final text = Document.fromJson(logDeltaJsonFromHtml(html))
+          .toPlainText()
+          .trim();
+      expect(text, contains('Keep this'), reason: html);
     }
   });
 

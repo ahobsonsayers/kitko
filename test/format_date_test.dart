@@ -20,6 +20,8 @@ void main() {
     expect(formatSiteDate('11/20/2026'), '20/11/2026');
     expect(formatSiteDate('Nov 20, 2026'), '20/11/2026');
     expect(formatSiteDate('2001-01-01'), '01/01/2001');
+    expect(formatSiteDate('03/05/2026', format: 'MM/dd/yyyy'), '05/03/2026');
+    expect(formatSiteDate('05.03.2026', format: 'dd.MM.yyyy'), '05/03/2026');
   });
 
   testWidgets('a US device writes the month first', (tester) async {

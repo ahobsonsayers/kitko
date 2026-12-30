@@ -19,9 +19,9 @@ String formatDate(DateTime date, {bool? dayFirst}) {
 /// The date in the site's raw text, written in the device's own order.
 ///
 /// The site prints the order its account setting asks for, so a slashed date is
-/// read with the device's order too. Text that names no date is left as it is.
-String formatSiteDate(String raw) {
+/// read with [format] when known. Text that names no date is left as it is.
+String formatSiteDate(String raw, {String? format}) {
   final dayFirst = deviceDayFirst;
-  final date = parseLogVisited(raw, dayFirst: dayFirst);
+  final date = parseLogVisited(raw, dayFirst: dayFirst, format: format);
   return date == null ? raw : formatDate(date, dayFirst: dayFirst);
 }

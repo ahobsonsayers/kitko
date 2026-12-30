@@ -14,6 +14,21 @@ void main() {
     );
   });
 
+  test('the account format decides an ambiguous or dotted date', () {
+    expect(
+      parseLogVisited('03/05/2026', dayFirst: true, format: 'MM/dd/yyyy'),
+      DateTime(2026, 3, 5),
+    );
+    expect(
+      parseLogVisited('03/05/2026', dayFirst: false, format: 'dd/MM/yyyy'),
+      DateTime(2026, 5, 3),
+    );
+    expect(
+      parseLogVisited('05.03.2026', dayFirst: false, format: 'dd.MM.yyyy'),
+      DateTime(2026, 3, 5),
+    );
+  });
+
   test('a day above twelve decides on its own', () {
     expect(
       parseLogVisited('28/02/2026', dayFirst: false),
