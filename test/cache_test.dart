@@ -18,8 +18,8 @@ void main() {
     expect(results.first.name, 'Riverside Walk');
     expect(results.first.typeName, 'Traditional Cache');
     expect(results.first.typeId, 2);
-    expect(results.first.lat, 51.45451);
-    expect(results.first.lon, -2.58791);
+    expect(results.first.lat, 51.4525);
+    expect(results.first.lon, -2.589);
     expect(results[1].geocode, 'GC8MQR7J');
     expect(results[1].typeName, 'Unknown (Mystery)');
     expect(results[1].typeId, 8);

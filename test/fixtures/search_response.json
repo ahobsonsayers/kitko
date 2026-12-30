@@ -14,7 +14,7 @@
       "cacheStatus": 0,
       "country": "United Kingdom",
       "region": "Bristol",
-      "postedCoordinates": { "latitude": 51.45451, "longitude": -2.58791 },
+      "postedCoordinates": { "latitude": 51.4525, "longitude": -2.589 },
       "userFound": false,
       "userDidNotFind": false,
       "trackableCount": 0
@@ -32,7 +32,7 @@
       "cacheStatus": 0,
       "country": "United Kingdom",
       "region": "Bristol",
-      "postedCoordinates": { "latitude": 51.45902, "longitude": -2.59013 },
+      "postedCoordinates": { "latitude": 51.4525, "longitude": -2.587 },
       "userFound": false,
       "userDidNotFind": false,
       "trackableCount": 2
@@ -50,7 +50,7 @@
       "cacheStatus": 0,
       "country": "United Kingdom",
       "region": "Bristol",
-      "postedCoordinates": { "latitude": 51.45003, "longitude": -2.58344 },
+      "postedCoordinates": { "latitude": 51.45003, "longitude": -2.5875 },
       "userFound": false,
       "userDidNotFind": false,
       "trackableCount": 0

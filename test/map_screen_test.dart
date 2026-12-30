@@ -763,7 +763,7 @@ void main() {
     await tester.pump();
 
     // Panning searches the viewport, so pins are on the map anyway.
-    controllerOf(tester).move(const LatLng(51.45, -2.59), 14);
+    controllerOf(tester).move(const LatLng(51.45, -2.59), 16);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 1));
 
@@ -829,7 +829,7 @@ void main() {
     // them for a move back.
     expect(clusterMarkersOf(tester), isEmpty);
 
-    await zoomTo(tester, 14);
+    await zoomTo(tester, 16);
 
     expect(clusterMarkersOf(tester), hasLength(3));
     expect(searchRequests(requests), hasLength(2));
@@ -904,8 +904,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    final meters = Geolocator.distanceBetween(51.45, -2.59, 51.45451, -2.58791);
-    expect(meters.round(), 523);
+    final meters = Geolocator.distanceBetween(51.45, -2.59, 51.4525, -2.589);
+    expect(meters.round(), 287);
     expect(find.text('${meters.round()} m'), findsOneWidget);
   });
 
@@ -990,7 +990,7 @@ void main() {
     expect(find.text('Code'), findsOneWidget);
     expect(find.text('GC9XKQ1'), findsOneWidget);
     expect(find.text('Coordinates'), findsOneWidget);
-    expect(find.text('51.45451, -2.58791'), findsOneWidget);
+    expect(find.text('51.45250, -2.58900'), findsOneWidget);
     expect(find.byTooltip('Close'), findsOneWidget);
     expect(find.byTooltip('Expand'), findsNothing);
     expect(find.byTooltip('Collapse'), findsNothing);
@@ -1399,7 +1399,7 @@ void main() {
     await endPinch(tester, fingers);
 
     final camera = controllerOf(tester).camera;
-    expect(camera.zoom, greaterThan(14));
+    expect(camera.zoom, greaterThan(16));
     expect(camera.rotation, closeTo(0, 1e-9));
   });
 
@@ -1426,7 +1426,7 @@ void main() {
     await endPinch(tester, fingers);
 
     final camera = controllerOf(tester).camera;
-    expect(camera.zoom, greaterThan(14));
+    expect(camera.zoom, greaterThan(16));
     expect(camera.rotation, closeTo(0, 1e-9));
   });
 
@@ -1448,8 +1448,8 @@ void main() {
     final zoom = controllerOf(tester).camera.zoom;
     // 6 of the 10 px of span survive the 4 px slop: about 0.08 of a level,
     // not the 0.14 a jump would give.
-    expect(zoom, greaterThan(14.02));
-    expect(zoom, lessThan(14.1));
+    expect(zoom, greaterThan(16.02));
+    expect(zoom, lessThan(16.1));
   });
 
   testWidgets('a pinch starts after four pixels of span', (tester) async {
@@ -1467,7 +1467,7 @@ void main() {
     await movePinch(tester, fingers, center, 54, 0);
     await endPinch(tester, fingers);
 
-    expect(controllerOf(tester).camera.zoom, greaterThan(14.01));
+    expect(controllerOf(tester).camera.zoom, greaterThan(16.01));
   });
 
   testWidgets('two fingers pan the map', (tester) async {
@@ -1685,7 +1685,7 @@ void main() {
 
       final camera = controllerOf(tester).camera;
       expect(camera.rotation.abs(), greaterThan(0));
-      expect(camera.zoom, greaterThan(14));
+      expect(camera.zoom, greaterThan(16));
       final screen = camera.latLngToScreenOffset(grabbed);
       expect(screen.dx, closeTo(center.dx, 2));
       expect(screen.dy, closeTo(center.dy, 2));
@@ -1932,7 +1932,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
 
-    expect(map.camera.zoom, 14);
+    expect(map.camera.zoom, 16);
     expect(map.camera.center, isNot(before));
     await gesture.up();
     await tester.pump(const Duration(milliseconds: 400));
@@ -2134,12 +2134,12 @@ void main() {
     );
     final before = searchRequests(requests).length;
 
-    controllerOf(tester).move(const LatLng(52.0, -1.0), 14);
+    controllerOf(tester).move(const LatLng(52.0, -1.0), 16);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 1));
     expect(searchRequests(requests).length, before + 1);
 
-    controllerOf(tester).move(const LatLng(51.45, -2.59), 14);
+    controllerOf(tester).move(const LatLng(51.45, -2.59), 16);
     await tester.pump();
     expect(searchRequests(requests).length, before + 1);
     expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
@@ -2262,7 +2262,7 @@ void main() {
     // short of the edge of the 3x box the map asked for.
     const cappedBody = '''
 {"total":5000,"results":[{"code":"GCB","name":"B","geocacheType":2,
-"postedCoordinates":{"latitude":51.455,"longitude":-2.59}}]}
+"postedCoordinates":{"latitude":51.453,"longitude":-2.59}}]}
 ''';
     final requests = <Request>[];
     final pending = Completer<Response>();
@@ -2283,7 +2283,7 @@ void main() {
     final before = searchRequests(requests).length;
 
     // Still inside the 3x box, past the view the answer was asked for.
-    controllerOf(tester).move(const LatLng(51.465, -2.59), 14);
+    controllerOf(tester).move(const LatLng(51.456, -2.59), 14);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(seconds: 1));
 
@@ -2355,7 +2355,7 @@ void main() {
       mockSearchClient((_) => pending.future, requests: requests),
     );
     final store = cachedStore(
-      [mapCache('GCSIDE', lon: -2.60)],
+      [mapCache('GCSIDE', lon: -2.595)],
       box: const SearchBox(
         maxLat: 51.6,
         minLon: -2.7,
@@ -2381,7 +2381,7 @@ void main() {
         .toList();
     expect(origin[1], greaterThan(-2.59));
 
-    pending.complete(searchResponse([jsonPin('GCNEW', 51.45, -2.58)]));
+    pending.complete(searchResponse([jsonPin('GCNEW', 51.45, -2.585)]));
     await settleResponse(tester);
 
     expect(find.byKey(const ValueKey('pin-GCSIDE')), findsOneWidget);
@@ -2518,7 +2518,7 @@ void main() {
     final before = searchRequests(requests).length;
 
     // Still inside the 3x box around the first view.
-    controllerOf(tester).move(const LatLng(51.47, -2.60), 14);
+    controllerOf(tester).move(const LatLng(51.455, -2.595), 16);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
 
@@ -2946,7 +2946,7 @@ void main() {
 
     final options = tester.widget<FlutterMap>(find.byType(FlutterMap)).options;
     expect(options.initialCenter, const LatLng(48.86, 2.35));
-    expect(controllerOf(tester).camera.zoom, 14);
+    expect(controllerOf(tester).camera.zoom, 16);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(searchRequests(requests), hasLength(1));
     expect(
@@ -3166,7 +3166,7 @@ void main() {
     final camera = controllerOf(tester).camera;
     expect(camera.center.latitude, closeTo(51.45, 1e-4));
     expect(camera.center.longitude, closeTo(-2.59, 1e-4));
-    expect(camera.zoom, 14);
+    expect(camera.zoom, 16);
     expect(userDotOf(tester).locked, isFalse);
   });
 
@@ -3769,7 +3769,7 @@ void main() {
     var camera = controllerOf(tester).camera;
     expect(camera.center.latitude, closeTo(51.45, 1e-9));
     expect(camera.center.longitude, closeTo(-2.59, 1e-9));
-    expect(camera.zoom, 14);
+    expect(camera.zoom, 16);
 
     positions.add((lat: 51.50, lon: -2.65, at: DateTime.now()));
     await tester.pump();
@@ -3778,7 +3778,7 @@ void main() {
     camera = controllerOf(tester).camera;
     expect(camera.center.latitude, closeTo(51.50, 1e-9));
     expect(camera.center.longitude, closeTo(-2.65, 1e-9));
-    expect(camera.zoom, 14);
+    expect(camera.zoom, 16);
     await unmount(tester);
   });
 
@@ -3859,7 +3859,7 @@ void main() {
     final camera = controllerOf(tester).camera;
     expect(camera.center.latitude, closeTo(51.45, 1e-9));
     expect(camera.center.longitude, closeTo(-2.59, 1e-9));
-    expect(camera.zoom, 14);
+    expect(camera.zoom, 16);
     await unmount(tester);
   });
 
@@ -3877,7 +3877,7 @@ void main() {
     expect(dot.dy, closeTo(at.dy, 1));
   });
 
-  testWidgets('locate recentres at 14 on the current fix', (tester) async {
+  testWidgets('locate recentres at 16 on the current fix', (tester) async {
     final fixes = StreamController<PositionFix>();
     addTearDown(fixes.close);
     await pumpScreen(
@@ -3905,7 +3905,7 @@ void main() {
     final camera = controllerOf(tester).camera;
     expect(camera.center.latitude, closeTo(51.50, 1e-9));
     expect(camera.center.longitude, closeTo(-2.65, 1e-9));
-    expect(camera.zoom, 14);
+    expect(camera.zoom, 16);
 
     // The dot follows the live fix, not the first load.
     final dot = tester.getCenter(find.byKey(const ValueKey('user-dot')));
@@ -4421,7 +4421,7 @@ void main() {
       );
       expect(
         controllerOf(tester).camera.center.longitude,
-        closeTo(-2.58344, 1e-4),
+        closeTo(-2.5875, 1e-4),
       );
       await unmount(tester);
     },
@@ -4445,11 +4445,11 @@ void main() {
       expect(popup.cache.geocode, 'GC8MQR7J');
       expect(
         controllerOf(tester).camera.center.latitude,
-        closeTo(51.45902, 1e-4),
+        closeTo(51.4525, 1e-4),
       );
       expect(
         controllerOf(tester).camera.center.longitude,
-        closeTo(-2.59013, 1e-4),
+        closeTo(-2.587, 1e-4),
       );
       await unmount(tester);
     },
@@ -4817,7 +4817,7 @@ void main() {
         .toList();
     expect(order(), ['GC7T4PZ', 'GC9XKQ1', 'GC8MQR7J']);
 
-    positions.add((lat: 51.45902, lon: -2.59013, at: DateTime.now()));
+    positions.add((lat: 51.4525, lon: -2.587, at: DateTime.now()));
     await tester.pump();
     expect(order(), ['GC8MQR7J', 'GC9XKQ1', 'GC7T4PZ']);
     final searchesBefore = searchRequests(requests).length;
@@ -4826,7 +4826,7 @@ void main() {
         .map((tile) => tile.distanceMeters)
         .toList();
 
-    positions.add((lat: 51.45003, lon: -2.58344, at: DateTime.now()));
+    positions.add((lat: 51.45003, lon: -2.5875, at: DateTime.now()));
     await tester.pump();
     expect(order(), ['GC8MQR7J', 'GC9XKQ1', 'GC7T4PZ']);
     expect(
