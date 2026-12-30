@@ -172,7 +172,7 @@ Every fill is dark enough to carry a white glyph at 3:1 or better.
 - **Ink**: body text and the glyph on map controls.
 - **Quiet Ink**: secondary facts — distance lines, log dates, section headers, premium notices.
 - **Error Container** on **Error Ink**: the rate-limit banner and the Did Not Find chip text. Error colour is reserved for site refusal and cache state, never for decoration.
-- **Found Ink** (#1B5E20): the text on the green-tinted "You found this" marker, darker than Trail Green so it passes 4.5:1 on its own tint.
+- **Found Ink** (#1B5E20): the text on the green-tinted "You found this" marker in light theme, darker than Trail Green so it passes 4.5:1 on its own tint. Dark theme uses the scheme's primary green.
 - **User Location Blue** (#1E88E5): the current-fix dot and its direction cone, and nothing else.
 - **User Location Grey** (#9E9E9E): the dot at a known position without a fresh fix, and nothing else.
 
