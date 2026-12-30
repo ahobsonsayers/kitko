@@ -48,6 +48,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
   final _logs = <CacheLog>[];
   bool _loading = true;
   String? _error;
+  String? _dateFormat;
 
   /// A change landed whose state could not be reported yet, because the read
   /// that followed it failed. The next good read reports it.
@@ -65,12 +66,15 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
       _error = null;
     });
     try {
+      final dateFormatFuture = siteDateFormatOf(widget.logger);
       final logs = await allMyLogs(widget.logger, widget.details);
+      final dateFormat = await dateFormatFuture;
       if (!mounted) return false;
       setState(() {
         _logs
           ..clear()
           ..addAll(logs);
+        _dateFormat = dateFormat ?? _dateFormat;
         _loading = false;
       });
       if (_reportPending) {
@@ -116,6 +120,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
           onSessionExpired: widget.onSessionExpired,
           openUrl: widget.openUrl,
           details: widget.details,
+          siteDateFormat: _dateFormat,
           editing: LogEditTarget(
             code: log.code,
             typeId: type.id,
@@ -159,7 +164,9 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Delete this log?'),
-        content: Text('${log.type} on ${formatSiteDate(log.date)}'),
+        content: Text(
+          '${log.type} on ${formatSiteDate(log.date, format: _dateFormat)}',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -256,7 +263,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
   static bool _editableType(LogType? type) => type != null && type.id != 47;
 
   DateTime? _dateOf(CacheLog log) =>
-      parseLogVisited(log.date, dayFirst: deviceDayFirst);
+      parseLogVisited(log.date, dayFirst: deviceDayFirst, format: _dateFormat);
 
   @override
   Widget build(BuildContext context) {
@@ -328,7 +335,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
               children: [
                 Text(log.type, style: theme.textTheme.titleSmall),
                 Text(
-                  formatSiteDate(log.date),
+                  formatSiteDate(log.date, format: _dateFormat),
                   style: theme.textTheme.bodySmall,
                 ),
                 if (date == null)

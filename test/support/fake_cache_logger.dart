@@ -41,6 +41,7 @@ class FakeCacheLogger implements CacheLogger {
   String uploadedGuid = 'g1';
   Object? uploadError;
   int? failUploadOnCall;
+  final Map<int, Object> uploadErrorsByCall = {};
   Completer<void>? uploadGate;
   Object? describeError;
   Object? deletePhotoError;
@@ -156,9 +157,10 @@ class FakeCacheLogger implements CacheLogger {
     uploadCalls++;
     lastUploadedCode = logReferenceCode;
     lastPhoto = bytes;
+    final error = uploadErrorsByCall[uploadCalls] ?? uploadError;
     final at = failUploadOnCall;
-    if (at != null && at == uploadCalls) throw uploadError!;
-    if (at == null && uploadError != null) throw uploadError!;
+    if (at != null && at == uploadCalls) throw error!;
+    if (at == null && error != null) throw error;
     final gate = uploadGate;
     if (gate != null) await gate.future;
     return uploadedGuid;

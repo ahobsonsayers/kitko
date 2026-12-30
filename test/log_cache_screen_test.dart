@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:kitko/api/cache.dart';
 import 'package:kitko/api/cache_details.dart';
 import 'package:kitko/api/geocaching_client.dart';
@@ -52,6 +53,7 @@ void main() {
     bool settle = true,
     LogEditTarget? editing,
     CacheDetails? details,
+    String? siteDateFormat,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -79,6 +81,7 @@ void main() {
                         draftStore: store,
                         editing: editing,
                         details: details,
+                        siteDateFormat: siteDateFormat,
                         onSessionExpired: () => sessionExpired = true,
                         openUrl: (_) async => true,
                       ),
@@ -621,6 +624,83 @@ void main() {
     },
   );
 
+  testWidgets('a photo upload timeout is not retried into a duplicate', (
+    tester,
+  ) async {
+    logger.uploadError = TimeoutException('slow');
+    await open(tester);
+    await addPhoto(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.uploadCalls, 1);
+    expect(find.textContaining('may have uploaded'), findsOneWidget);
+    expect(find.text('Retry photos'), findsNothing);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(logger.uploadCalls, 1);
+    expect(result, 2);
+  });
+
+  for (final (name, error) in <(String, Object)>[
+    ('timeout', TimeoutException('slow')),
+    ('connection error', ClientException('gone')),
+  ]) {
+    testWidgets('a photo upload $name does not skip the next photo', (
+      tester,
+    ) async {
+      logger.failUploadOnCall = 1;
+      logger.uploadError = error;
+      await open(tester);
+      await addPhoto(tester);
+      await addPhoto(tester);
+      type(tester, 'TFTC');
+      await tester.pump();
+
+      await tester.tap(find.text('Post find'));
+      await tester.pumpAndSettle();
+
+      expect(logger.uploadCalls, 2);
+      expect(logger.describeCalls, 1);
+      expect(find.textContaining('1 photo may have uploaded'), findsOneWidget);
+      expect(find.text('Retry photos'), findsNothing);
+    });
+  }
+
+  testWidgets('retrying photos stays busy while one photo is uncertain', (
+    tester,
+  ) async {
+    logger.uploadErrorsByCall[1] = TimeoutException('slow');
+    logger.uploadErrorsByCall[2] = Exception('no');
+    await open(tester);
+    await addPhoto(tester);
+    await addPhoto(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.uploadCalls, 2);
+    expect(find.text('Retry photos'), findsOneWidget);
+
+    logger.uploadGate = Completer<void>();
+    await tester.tap(find.text('Retry photos'));
+    await tester.pump();
+
+    expect(find.text('Done'), findsNothing);
+    logger.uploadGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(logger.uploadCalls, 3);
+    expect(find.textContaining('1 photo may have uploaded'), findsOneWidget);
+    expect(find.text('Retry photos'), findsNothing);
+  });
+
   testWidgets('a dead session during upload offers Sign in, not Retry', (
     tester,
   ) async {
@@ -741,6 +821,28 @@ void main() {
 
     expect(logger.createCalls, 1);
     expect(logger.lastDraft!.trackables, isEmpty);
+  });
+
+  testWidgets('a restored trackable action posts when the inventory fails', (
+    tester,
+  ) async {
+    logger.form = pageWithTrackables(20, total: 21);
+    logger.inventoryError = Exception('no');
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 2,
+      date: DateTime(2026, 11, 1, 12),
+      deltaJson: jsonEncode([
+        {'insert': 'TFTC\n'},
+      ]),
+      trackables: const {'TB20': TrackableActionKind.visit},
+    );
+    await open(tester);
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.trackables.single.referenceCode, 'TB20');
+    expect(logger.lastDraft!.trackables.single.kind, TrackableActionKind.visit);
   });
 
   testWidgets('the favourite row needs premium, a find and points', (
@@ -917,6 +1019,23 @@ void main() {
     logger.uploadGate!.complete();
     await tester.pumpAndSettle();
     expect(result, 2);
+  });
+
+  testWidgets('a pause during the success hold keeps a posted draft gone', (
+    tester,
+  ) async {
+    await open(tester);
+    type(tester, 'TFTC');
+    await tester.pump();
+    await tester.tap(find.text('Post find'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('log-success')), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(store.saved['GC12345'], isNull);
   });
 
   testWidgets('Done reports the posted type, not the one selected later', (
@@ -1123,15 +1242,52 @@ void main() {
     logger.formGate!.complete(logger.form);
   });
 
+  testWidgets('clearing a restored draft then closing drops it', (
+    tester,
+  ) async {
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 2,
+      date: DateTime.now(),
+      deltaJson: jsonEncode([
+        {'insert': 'old text\n'},
+      ]),
+    );
+    await open(tester);
+    setText(tester, '');
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsNothing);
+    expect(store.saved['GC12345'], isNull);
+  });
+
+  testWidgets('system back on a cleared draft drops it', (tester) async {
+    await open(tester);
+    type(tester, 'old text');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(store.saved['GC12345'], isNotNull);
+    setText(tester, '');
+    await tester.pump();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsNothing);
+    expect(store.saved['GC12345'], isNull);
+  });
+
   LogEditTarget editTarget({
     List<LogEditPhoto> photos = const [],
     String html = '<p>TFTC</p>',
+    bool favorite = false,
   }) => LogEditTarget(
     code: 'GL1',
     typeId: 3,
     date: DateTime(2026, 12, 1, 12),
     html: html,
-    favorite: false,
+    favorite: favorite,
     photos: photos,
   );
 
@@ -1525,6 +1681,88 @@ void main() {
     );
   });
 
+  testWidgets('an unknown formatting-only edit is not reported as saved', (
+    tester,
+  ) async {
+    logger.updateError = TimeoutException('slow');
+    logger.myLogs = [
+      CacheLog(
+        type: "Didn't find it",
+        author: 'TestCacher',
+        date: '2026-12-01',
+        text: '<p>TFTC</p>',
+        code: 'GL1',
+      ),
+    ];
+    await open(
+      tester,
+      editing: editTarget(html: '<p>TFTC</p>'),
+      details: const CacheDetails(geocode: 'GC12345', userToken: 'tkn-1'),
+    );
+    tester
+        .widget<LogEditor>(find.byType(LogEditor))
+        .controller
+        .document = Document.fromJson([
+      {
+        'insert': 'TFTC',
+        'attributes': {'bold': true},
+      },
+      {'insert': '\n'},
+    ]);
+    await tester.pump();
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(result, isNull);
+    expect(
+      find.textContaining('did not say whether that saved'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('system back on an edited log asks to discard', (tester) async {
+    await open(tester, editing: editTarget());
+    type(tester, ' changed');
+    await tester.pump();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsOneWidget);
+  });
+
+  testWidgets('an unknown edit matches the account date format', (
+    tester,
+  ) async {
+    tester.binding.platformDispatcher.localeTestValue = const Locale(
+      'en',
+      'GB',
+    );
+    addTearDown(tester.binding.platformDispatcher.clearLocaleTestValue);
+    logger.updateError = TimeoutException('slow');
+    logger.myLogs = [
+      CacheLog(
+        type: "Didn't find it",
+        author: 'TestCacher',
+        date: '12/01/2026',
+        text: '<p>TFTC</p>',
+        code: 'GL1',
+      ),
+    ];
+    await open(
+      tester,
+      editing: editTarget(),
+      details: const CacheDetails(geocode: 'GC12345', userToken: 'tkn-1'),
+      siteDateFormat: 'MM/dd/yyyy',
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(result, 3);
+  });
+
   testWidgets('a log with no text can still be saved', (tester) async {
     await open(
       tester,
@@ -1582,6 +1820,57 @@ void main() {
     expect(store.reads, 0);
     expect(store.writes, 0);
     expect(store.clears, 0);
+  });
+
+  testWidgets('turning off an existing favourite asks before discarding', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 2,
+        date: DateTime(2026, 12, 1, 12),
+        html: '',
+        favorite: true,
+      ),
+    );
+    await reveal(tester, find.byKey(const ValueKey('favorite')));
+    await tester.tap(find.byKey(const ValueKey('favorite')));
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsOneWidget);
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+  });
+
+  testWidgets('clearing an existing log text asks before discarding', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 2,
+        date: DateTime(2026, 12, 1, 12),
+        html: '<p>TFTC</p>',
+        favorite: false,
+      ),
+    );
+    setText(tester, '');
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsOneWidget);
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
   });
 
   testWidgets('a successful post clears the draft', (tester) async {

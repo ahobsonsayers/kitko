@@ -8,6 +8,7 @@ import 'package:kitko/api/cache.dart';
 import 'package:kitko/api/cache_details.dart';
 import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/api/log_models.dart';
+import 'package:kitko/api/user_profile.dart';
 import 'package:kitko/log/my_logs_screen.dart';
 
 import 'support/fake_cache_logger.dart';
@@ -282,6 +283,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(logger.lastUpdateDraft!.date, DateTime(2026, 11, 5, 12));
   });
+
+  testWidgets(
+    'a US account date parses on a GB device and edits the same day',
+    (tester) async {
+      tester.binding.platformDispatcher.localeTestValue = const Locale(
+        'en',
+        'GB',
+      );
+      addTearDown(tester.binding.platformDispatcher.clearLocaleTestValue);
+      logger.profileValue = const UserProfile(
+        username: 'TestCacher',
+        dateFormat: 'MM/dd/yyyy',
+      );
+      logger.myLogs = [log(date: '03/05/2026')];
+      await open(tester);
+
+      expect(find.text('05/03/2026'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('edit-GL1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+
+      expect(logger.lastUpdateDraft!.date, DateTime(2026, 3, 5, 12));
+    },
+  );
 
   testWidgets('Retry after a failed reload reports the new state', (
     tester,

@@ -7,7 +7,6 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:kitko/api/cache.dart';
 import 'package:kitko/api/cache_details.dart';
 import 'package:kitko/api/cache_logger.dart';
-import 'package:kitko/api/cache_page_parser.dart';
 import 'package:kitko/api/error_message.dart';
 import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/api/log_models.dart';
@@ -49,6 +48,7 @@ class LogCacheScreen extends StatefulWidget {
     this.draftStore,
     this.editing,
     this.details,
+    this.siteDateFormat,
     this.onSessionExpired,
     this.openUrl,
   });
@@ -64,6 +64,9 @@ class LogCacheScreen extends StatefulWidget {
   /// The page the edit started from, needed to re-read my logs after a
   /// timeout to see whether the edit landed.
   final CacheDetails? details;
+
+  /// The account's site date format, when the caller already knows it.
+  final String? siteDateFormat;
   final VoidCallback? onSessionExpired;
   final Future<bool> Function(Uri url)? openUrl;
 
@@ -121,10 +124,13 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   int _failedPhotos = 0;
   int _failedCaptions = 0;
   int _failedDeletes = 0;
+  int _uncertainPhotos = 0;
   final _deletedPhotoGuids = <String>{};
 
   late final LogDraftStore _draftStore;
   Timer? _draftTimer;
+  String? _siteDateFormat;
+  String? _initialDelta;
 
   bool get _isEdit => widget.editing != null;
 
@@ -132,11 +138,13 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   void initState() {
     super.initState();
     _editor = QuillController.basic();
+    _siteDateFormat = widget.siteDateFormat;
     final editing = widget.editing;
     if (editing != null) {
       _editor.document = Document.fromJson(logDeltaJsonFromHtml(editing.html));
       _date = editing.date;
       _favorite = editing.favorite;
+      _initialDelta = jsonEncode(_editor.document.toDelta().toJson());
       for (final photo in editing.photos) {
         _photos.add(
           _DraftPhoto.existing(
@@ -188,14 +196,25 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   }
 
   bool get _dirty {
-    final text = _editor.document.toPlainText().trim().isNotEmpty;
-    final typeChanged = _defaultTypeId != null && _typeId != _defaultTypeId;
-    final dateChanged = _isEdit
-        ? _date != widget.editing!.date
-        : !_isToday(_date);
     final trackable = _actions.values.any(
       (kind) => kind != TrackableActionKind.none,
     );
+    if (_isEdit) {
+      final editing = widget.editing!;
+      final textChanged =
+          jsonEncode(_editor.document.toDelta().toJson()) != _initialDelta;
+      final typeChanged = _defaultTypeId != null && _typeId != editing.typeId;
+      final dateChanged = _date != editing.date;
+      return textChanged ||
+          _photosChanged ||
+          typeChanged ||
+          dateChanged ||
+          _favorite != editing.favorite ||
+          trackable;
+    }
+    final text = _editor.document.toPlainText().trim().isNotEmpty;
+    final typeChanged = _defaultTypeId != null && _typeId != _defaultTypeId;
+    final dateChanged = !_isToday(_date);
     return text ||
         _photosChanged ||
         typeChanged ||
@@ -208,8 +227,10 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   bool get _locked => _posting || _postedReference != null || _finishing;
 
-  bool get _photoFailure =>
+  bool get _photoRetryable =>
       _failedPhotos > 0 || _failedCaptions > 0 || _failedDeletes > 0;
+
+  bool get _photoFailure => _photoRetryable || _uncertainPhotos > 0;
 
   bool get _isFindType => LogType.all[_typeId]?.isFind ?? false;
 
@@ -391,6 +412,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           : await widget.logger.loadFavoritePoints(reference);
       if (!mounted) return;
       setState(() {
+        _siteDateFormat ??= profile.dateFormat;
         _profile = profile;
         _favoritePoints = points;
       });
@@ -461,7 +483,9 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   Future<void> _saveDraftNow() async {
     final typeId = _typeId;
-    if (_isEdit || typeId == null || _postedReference != null) return;
+    if (_isEdit || typeId == null || _postedReference != null || _finishing) {
+      return;
+    }
     await _draftStore.write(
       widget.cache.geocode,
       SavedLogDraft(
@@ -478,7 +502,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   Future<void> _finish(int typeId) async {
     if (_finishing) return;
     _draftTimer?.cancel();
-    if (!_isEdit) unawaited(_draftStore.clear(widget.cache.geocode));
+    unawaited(_clearDraft());
     AppMotion.successHaptic();
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     final backgrounded =
@@ -496,8 +520,17 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   void _discard() {
     _draftTimer?.cancel();
-    if (!_isEdit) unawaited(_draftStore.clear(widget.cache.geocode));
+    unawaited(_clearDraft());
     Navigator.of(context).pop(_postedReference == null ? null : _postedTypeId);
+  }
+
+  Future<void> _clearDraft() async {
+    if (_isEdit) return;
+    try {
+      await _draftStore.clear(widget.cache.geocode);
+    } on Object {
+      // A failed clear must not block leaving the form.
+    }
   }
 
   void _onChanged() {
@@ -581,8 +614,13 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     var failed = 0;
     var captions = 0;
     var deletes = 0;
+    var uncertain = 0;
     for (final (index, photo) in _photos.indexed) {
       if (!photo.uploaded) {
+        if (photo.uncertain) {
+          uncertain++;
+          continue;
+        }
         setState(() => _uploading = photo);
         try {
           photo.guid = await widget.logger.uploadLogPhoto(
@@ -593,6 +631,14 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         } on SessionExpiredException {
           _sessionExpiredDuringUpload();
           return;
+        } on TimeoutException {
+          photo.uncertain = true;
+          uncertain++;
+          continue;
+        } on http.ClientException {
+          photo.uncertain = true;
+          uncertain++;
+          continue;
         } on Object {
           failed++;
           break;
@@ -648,6 +694,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       _failedPhotos = failed;
       _failedCaptions = captions;
       _failedDeletes = deletes;
+      _uncertainPhotos = uncertain;
     });
     if (!_photoFailure) _finish(typeId);
   }
@@ -669,6 +716,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       _failedPhotos = 0;
       _failedCaptions = 0;
       _failedDeletes = 0;
+      _uncertainPhotos = 0;
       _posting = true;
       _error = null;
     });
@@ -755,13 +803,11 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         await _syncEditPhotos(typeId);
         return;
       }
-      final trackables = <TrackableAction>[];
-      for (final trackable in _trackables) {
-        final kind = _actions[trackable.referenceCode];
-        if (kind != null && kind != TrackableActionKind.none) {
-          trackables.add(TrackableAction(trackable.referenceCode, kind));
-        }
-      }
+      final trackables = <TrackableAction>[
+        for (final entry in _actions.entries)
+          if (entry.value != TrackableActionKind.none)
+            TrackableAction(entry.key, entry.value),
+      ];
       final reference = await widget.logger.createLog(
         LogDraft(
           geocode: widget.cache.geocode,
@@ -773,16 +819,16 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         ),
       );
       if (!mounted) return;
-      if (_photos.isEmpty) {
-        _finish(typeId);
-        return;
-      }
       setState(() {
         _postedReference = reference;
         _postedTypeId = typeId;
       });
       _draftTimer?.cancel();
-      unawaited(_draftStore.clear(widget.cache.geocode));
+      unawaited(_clearDraft());
+      if (_photos.isEmpty) {
+        _finish(typeId);
+        return;
+      }
       await _syncPhotos(typeId);
     } on TimeoutException {
       _unknownResult(typeId);
@@ -843,18 +889,19 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   }
 
   /// Whether the site's own log already carries the whole edit, not just the
-  /// text: a date-only or favourite-only change must not count as saved.
-  bool _matchesEdit(CacheLog log, int typeId) {
-    final date = parseLogVisited(log.date, dayFirst: deviceDayFirst);
-    final text = _editor.document
-        .toPlainText()
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    final siteText = htmlToPlainText(log.text)
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+  /// text: a date-only, favourite-only or formatting-only change must not
+  /// count as saved.
+  bool _matchesEdit(CacheLog log, int typeId, String? dateFormat) {
+    final date = parseLogVisited(
+      log.date,
+      dayFirst: deviceDayFirst,
+      format: dateFormat,
+    );
+    final current = _normaliseLogMarkdown(logMarkdownFrom(_editor));
+    final site = _normaliseLogMarkdown(logMarkdownFromHtml(log.text));
+    final rawSite = _normaliseLogMarkdown(log.text);
     return LogType.fromName(log.type)?.id == typeId &&
-        siteText == text &&
+        (site == current || rawSite == current) &&
         date != null &&
         date.year == _date.year &&
         date.month == _date.month &&
@@ -862,14 +909,27 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         log.favorite == _favorite;
   }
 
+  static String _normaliseLogMarkdown(String value) => value
+      .replaceAll('\r\n', '\n')
+      .replaceAll(RegExp(r'[ \t]+$', multiLine: true), '')
+      .trim();
+
+  Future<String?> _loadDateFormat() async {
+    final known = _siteDateFormat ?? _profile?.dateFormat;
+    if (known != null) return known;
+    _siteDateFormat = await siteDateFormatOf(widget.logger);
+    return _siteDateFormat;
+  }
+
   /// After an unknown edit, my logs say whether it landed.
   Future<void> _resolveEdit(int typeId) async {
     final details = widget.details;
     if (details != null) {
+      final dateFormat = await _loadDateFormat();
       try {
         final logs = await allMyLogs(widget.logger, details);
         final mine = logs.where((log) => log.code == widget.editing!.code);
-        if (mine.isNotEmpty && _matchesEdit(mine.first, typeId)) {
+        if (mine.isNotEmpty && _matchesEdit(mine.first, typeId, dateFormat)) {
           if (!mounted) return;
           await _syncEditPhotos(typeId);
           return;
@@ -979,6 +1039,9 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       return;
     }
     if (!_dirty) {
+      _draftTimer?.cancel();
+      if (_info != null) await _clearDraft();
+      if (!mounted) return;
       Navigator.of(context).pop();
       return;
     }
@@ -1007,7 +1070,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     final types = _types;
     final bar = _bottomBar(types);
     return PopScope(
-      canPop: !_dirty && !_posting,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_close());
       },
@@ -1533,6 +1596,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           '$_failedCaptions ${_failedCaptions == 1 ? "photo's details" : "photos' details"} did not save.',
         if (_failedDeletes > 0)
           '$_failedDeletes ${_failedDeletes == 1 ? 'photo' : 'photos'} could not be removed.',
+        if (_uncertainPhotos > 0)
+          '$_uncertainPhotos ${_uncertainPhotos == 1 ? 'photo' : 'photos'} may have uploaded.',
       ];
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1543,10 +1608,11 @@ class _LogCacheScreenState extends State<LogCacheScreen>
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          TextButton(
-            onPressed: () => unawaited(_retryPhotos()),
-            child: const Text('Retry photos'),
-          ),
+          if (_photoRetryable)
+            TextButton(
+              onPressed: () => unawaited(_retryPhotos()),
+              child: const Text('Retry photos'),
+            ),
         ],
       );
     }
@@ -1674,4 +1740,5 @@ class _DraftPhoto {
   String originalDescription;
   String? guid;
   bool uploaded;
+  bool uncertain = false;
 }

@@ -74,6 +74,19 @@ void main() {
     expect(await store.read('GC1'), isNull);
   });
 
+  test('clearAll removes every draft and keeps other preferences', () async {
+    SharedPreferences.setMockInitialValues({'other': 'keep'});
+    await store.write('GC1', draft());
+    await store.write('GC2', draft());
+
+    await store.clearAll();
+
+    expect(await store.read('GC1'), isNull);
+    expect(await store.read('GC2'), isNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('other'), 'keep');
+  });
+
   test('an unknown trackable action is dropped', () async {
     SharedPreferences.setMockInitialValues({
       'logDraft.GC1': jsonEncode({

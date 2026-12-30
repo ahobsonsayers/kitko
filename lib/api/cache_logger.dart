@@ -44,3 +44,12 @@ abstract interface class CacheLogger {
   /// Deletes one of the log's photos by its guid.
   Future<void> deleteLogPhoto(String logReferenceCode, String guid);
 }
+
+/// The account's site date format, or null when the profile cannot be read.
+Future<String?> siteDateFormatOf(CacheLogger logger) async {
+  try {
+    return (await logger.profile()).dateFormat;
+  } on Object {
+    return null;
+  }
+}

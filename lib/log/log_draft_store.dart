@@ -34,7 +34,9 @@ abstract interface class LogDraftStore {
 }
 
 class SharedPreferencesLogDraftStore implements LogDraftStore {
-  static String _key(String geocode) => 'logDraft.$geocode';
+  static const _prefix = 'logDraft.';
+
+  static String _key(String geocode) => '$_prefix$geocode';
 
   @override
   Future<SavedLogDraft?> read(String geocode) async {
@@ -93,5 +95,13 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
   Future<void> clear(String geocode) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key(geocode));
+  }
+
+  /// Removes every saved draft, so a new account cannot see an old one.
+  Future<void> clearAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in prefs.getKeys().where((key) => key.startsWith(_prefix))) {
+      await prefs.remove(key);
+    }
   }
 }
