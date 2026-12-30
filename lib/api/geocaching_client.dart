@@ -836,6 +836,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       response = await _client
           .get(uri, headers: await _writeHeaders())
           .timeout(_timeout);
+      if (_authFailed(response.statusCode)) _clearToken();
     }
     _checkStatus(response);
     return response;

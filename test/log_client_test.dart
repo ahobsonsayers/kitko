@@ -114,6 +114,29 @@ void main() {
     });
   }
 
+  test('a rejected refreshed token is not kept for the next call', () async {
+    var tokens = 0;
+    final client = clientWith(
+      (_) async => Response('', 403),
+      token: (_) {
+        tokens++;
+        return tokenResponse('at-$tokens');
+      },
+    );
+
+    await expectLater(
+      client.loadLogForm('GC12345'),
+      throwsA(isA<SessionExpiredException>()),
+    );
+    expect(tokens, 2);
+
+    await expectLater(
+      client.loadLogForm('GC12345'),
+      throwsA(isA<SessionExpiredException>()),
+    );
+    expect(tokens, 4);
+  });
+
   test('a sign-in page means the session is gone', () async {
     final client = clientWith(
       (_) async => Response(
