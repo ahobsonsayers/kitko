@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/auth/login_detector.dart';
 import 'package:kitko/auth/session_probe.dart';
@@ -171,6 +173,55 @@ void main() {
     expect(await session.userAgent(), isNull);
   });
 
+  test('cancelling during the user agent write stores nothing', () async {
+    jar = {'gspkauth': 'tok'};
+    final storage = _GatedKeyStorage('gc_user_agent');
+    final store = SessionStore(storage);
+    final detector = detectorWith(store: store);
+    final poll = detector.poll();
+    await storage.started.future;
+    detector.cancel();
+    storage.gate.complete();
+
+    expect(await poll, false);
+    expect(await store.cookies(), isEmpty);
+    expect(await store.userAgent(), isNull);
+  });
+
+  test('cancelling during the session write stores nothing', () async {
+    jar = {'gspkauth': 'tok'};
+    final storage = _GatedKeyStorage('gc_session_cookies');
+    final store = SessionStore(storage);
+    final detector = detectorWith(store: store);
+    final poll = detector.poll();
+    await storage.started.future;
+    detector.cancel();
+    storage.gate.complete();
+
+    expect(await poll, false);
+    expect(await store.cookies(), isEmpty);
+    expect(await store.userAgent(), isNull);
+  });
+
+  test(
+    'cancelling before a failing session write clears the user agent',
+    () async {
+      jar = {'gspkauth': 'tok'};
+      final storage = _GatedKeyStorage('gc_session_cookies')
+        ..failAfterGate = true;
+      final store = SessionStore(storage);
+      final detector = detectorWith(store: store);
+      final poll = detector.poll();
+      await storage.started.future;
+      detector.cancel();
+      storage.gate.complete();
+
+      expect(await poll, false);
+      expect(await store.cookies(), isEmpty);
+      expect(await store.userAgent(), isNull);
+    },
+  );
+
   test('a storage that never answers does not hang the poll', () async {
     jar = {'gspkauth': 'tok'};
     final store = SessionStore(
@@ -180,4 +231,23 @@ void main() {
 
     expect(await detectorWith(store: store).poll(), false);
   });
+}
+
+class _GatedKeyStorage extends InMemorySecureStorage {
+  _GatedKeyStorage(this.gatedKey);
+
+  final String gatedKey;
+  final gate = Completer<void>();
+  final started = Completer<void>();
+  bool failAfterGate = false;
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (key == gatedKey) {
+      if (!started.isCompleted) started.complete();
+      await gate.future;
+      if (failAfterGate) throw Exception('write failed');
+    }
+    await super.write(key, value);
+  }
 }

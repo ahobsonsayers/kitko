@@ -107,18 +107,41 @@ class LoginDetector {
     _captured = true;
     try {
       _logCapture(jar);
+      if (_cancelled) {
+        _captured = false;
+        return false;
+      }
       if (userAgent != null && userAgent.isNotEmpty) {
         await sessionStore.saveUserAgent(userAgent);
+        if (_cancelled) {
+          await _discardCapture();
+          _captured = false;
+          return false;
+        }
       }
       if (_cancelled) {
         _captured = false;
         return false;
       }
       await sessionStore.save(jar);
+      if (_cancelled) {
+        await _discardCapture();
+        _captured = false;
+        return false;
+      }
       return true;
     } on Exception {
       _captured = false;
+      if (_cancelled) await _discardCapture();
       return false;
+    }
+  }
+
+  Future<void> _discardCapture() async {
+    try {
+      await sessionStore.clear();
+    } on Object {
+      // The capture is already failed; clearing is best effort.
     }
   }
 

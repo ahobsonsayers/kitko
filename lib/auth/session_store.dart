@@ -77,22 +77,23 @@ class SessionStore {
 
   Future<void> clear() async {
     Object? failure;
-    try {
-      await _write(_key, '');
-    } on Object catch (error) {
-      // A transient keystore failure must not leave the login cookie behind.
+    for (final key in const [_key, _uaKey]) {
       try {
-        await _write(_key, '');
-      } on Object {
-        failure = error;
+        await _clearKey(key);
+      } on Object catch (error) {
+        failure ??= error;
       }
     }
-    try {
-      await _write(_uaKey, '');
-    } on Object catch (error) {
-      failure ??= error;
-    }
     if (failure != null) throw failure;
+  }
+
+  Future<void> _clearKey(String key) async {
+    try {
+      await _write(key, '');
+    } on Object {
+      // A transient keystore failure must not leave the key behind.
+      await _write(key, '');
+    }
   }
 
   /// Past the timeout there is simply nothing stored.

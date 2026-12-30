@@ -583,6 +583,55 @@ void main() {
     expect(find.text('Log in to Geocaching'), findsOneWidget);
   });
 
+  testWidgets('logout during an expiry cleanup still clears drafts', (
+    tester,
+  ) async {
+    final gateway = InMemorySecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'tok'});
+    final history = _GatedHistoryStore();
+    await SharedPreferencesLogDraftStore().write(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 2,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'old draft',
+      ),
+    );
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        searchHistoryStore: history,
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+        clearCookies: () async {},
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+    final home = tester.widget<HomeShell>(find.byType(HomeShell));
+
+    home.onSessionExpired();
+    await tester.pump();
+    home.onLogout();
+    await tester.pump();
+    history.gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(await SharedPreferencesLogDraftStore().read('GC12345'), isNull);
+  });
+
   testWidgets('a theme change is not animated', (tester) async {
     await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
     await tester.pump();

@@ -89,6 +89,7 @@ class _KitkoAppState extends State<KitkoApp> {
   late ThemeMode _themeMode;
   bool _forceLogin = false;
   bool _clearing = false;
+  bool _clearDrafts = false;
 
   @override
   void initState() {
@@ -121,13 +122,17 @@ class _KitkoAppState extends State<KitkoApp> {
   }
 
   void _goToLogin({bool clearDrafts = false}) {
-    if (_clearing) return;
+    if (_clearing) {
+      if (clearDrafts) _clearDrafts = true;
+      return;
+    }
+    _clearDrafts = clearDrafts;
     _client.resetSession();
     setState(() {
       _forceLogin = true;
       _clearing = true;
     });
-    unawaited(_clearSession(clearDrafts: clearDrafts));
+    unawaited(_clearSession());
   }
 
   void _sessionExpired() => _goToLogin();
@@ -136,17 +141,23 @@ class _KitkoAppState extends State<KitkoApp> {
 
   /// Stale cookies and history must not survive; a new login waits for this
   /// cleanup so it cannot race it. Explicit logout also clears saved drafts.
-  Future<void> _clearSession({required bool clearDrafts}) async {
+  Future<void> _clearSession() async {
     await _ignore(_session.clear);
     await _ignore(_searchHistory.clear);
-    if (clearDrafts) {
-      await _ignore(SharedPreferencesLogDraftStore().clearAll);
-    }
+    await _drainDrafts();
     final clearCookies =
         widget.clearCookies ?? WebviewCookieManager().clearCookies;
     await _ignore(clearCookies);
+    await _drainDrafts();
     if (!mounted) return;
     setState(() => _clearing = false);
+  }
+
+  Future<void> _drainDrafts() async {
+    while (_clearDrafts) {
+      _clearDrafts = false;
+      await _ignore(SharedPreferencesLogDraftStore().clearAll);
+    }
   }
 
   Future<void> _ignore(Future<void> Function() action) async {

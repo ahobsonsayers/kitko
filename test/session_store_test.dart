@@ -97,6 +97,20 @@ void main() {
     },
   );
 
+  test('clear retries a failed user agent clear too', () async {
+    final storage = _FailKeyWriteOnceStorage('gc_user_agent');
+    final store = SessionStore(storage);
+    await store.save({'gspkauth': 'abc'});
+    await store.saveUserAgent('TestUA/1.0');
+    storage.failNext = true;
+
+    await store.clear();
+
+    expect(await store.isLoggedIn(), false);
+    expect(await store.cookies(), isEmpty);
+    expect(await store.userAgent(), isNull);
+  });
+
   test('a write that never answers is bounded, not a hang', () async {
     // A stuck keystore must not wedge the caller: the login screen waits on
     // this write, and a hang there would leave the user with no way in.
@@ -127,6 +141,22 @@ class _FailFirstWriteStorage extends InMemorySecureStorage {
   @override
   Future<void> write(String key, String value) async {
     if (failNext) {
+      failNext = false;
+      throw Exception('write failed');
+    }
+    await super.write(key, value);
+  }
+}
+
+class _FailKeyWriteOnceStorage extends InMemorySecureStorage {
+  _FailKeyWriteOnceStorage(this.gatedKey);
+
+  final String gatedKey;
+  bool failNext = false;
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (key == gatedKey && failNext) {
       failNext = false;
       throw Exception('write failed');
     }
