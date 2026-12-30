@@ -10,6 +10,7 @@ import '../format/distance.dart';
 import '../theme/motion.dart';
 import 'cache_details_view.dart';
 import 'cache_help.dart';
+import 'cache_card_controller.dart';
 import 'cache_pin.dart';
 
 /// A non-modal card over the map: a small peek when a pin is tapped, which
@@ -74,6 +75,7 @@ class _PinPopupState extends State<PinPopup>
 
   final DraggableScrollableController _sheet = DraggableScrollableController();
   late final AnimationController _entrance;
+  CacheCardController? _card;
 
   /// One instance for the card's life: a CurvedAnimation registers a listener
   /// on its parent that only dispose() removes.
@@ -111,6 +113,29 @@ class _PinPopupState extends State<PinPopup>
       vsync: this,
       duration: AppMotion.emphasized,
     );
+    _startCard();
+  }
+
+  @override
+  void didUpdateWidget(covariant PinPopup oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.cache.geocode != widget.cache.geocode ||
+        oldWidget.loader != widget.loader) {
+      _card?.dispose();
+      _card = null;
+      _startCard();
+    }
+  }
+
+  void _startCard() {
+    final loader = widget.loader;
+    if (loader == null) return;
+    _card = CacheCardController(
+      loader: loader,
+      geocode: widget.cache.geocode,
+      onSessionExpired: widget.onSessionExpired ?? () {},
+    );
+    unawaited(_card!.start());
   }
 
   @override
@@ -125,6 +150,7 @@ class _PinPopupState extends State<PinPopup>
 
   @override
   void dispose() {
+    _card?.dispose();
     _entranceCurve.dispose();
     _entrance.dispose();
     _sheet.dispose();
@@ -484,6 +510,7 @@ class _PinPopupState extends State<PinPopup>
                               key: ValueKey('details-${widget.cache.geocode}'),
                               cache: widget.cache,
                               loader: widget.loader,
+                              controller: _card,
                               onSessionExpired:
                                   widget.onSessionExpired ?? () {},
                               openUrl: widget.openUrl ?? _openExternal,

@@ -714,27 +714,140 @@ void main() {
     expect(shown.left, greaterThan(type.right));
   });
 
-  testWidgets('the peek loads nothing', (tester) async {
+  testWidgets('tapping a pin starts loading the card at the peek', (
+    tester,
+  ) async {
     final loader = FakeDetailsLoader(page: _page, logs: _mixLogs(8, 2));
     await pumpCard(tester, loader: loader);
 
-    expect(loader.pageCalls, 0);
-    expect(loader.logCalls, 0);
+    expect(loader.pageCalls, 1);
+    expect(loader.logCalls, 1);
+    expect(loader.galleryCalls, 1);
+    expect(loader.geocodes, ['GC9XKQ1'], reason: 'the card asks for its pin');
     expect(find.byKey(const ValueKey('details-loading')), findsNothing);
   });
 
-  testWidgets('the first expand loads details once', (tester) async {
+  testWidgets('a cached card opens at once while the refresh runs', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final loader = FakeDetailsLoader(
+      page: _page,
+      logs: _makeLogs(10),
+      gallery: _photos,
+    )..pageGate = gate;
+    loader.seedCache(page: _page, logs: _makeLogs(10), gallery: _photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('MapFan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-loading')), findsNothing);
+    expect(find.byKey(const ValueKey('logs-loading')), findsNothing);
+    expect(find.byKey(const ValueKey('gallery-loading')), findsNothing);
+
+    loader.page = const CacheDetails(geocode: 'GC9XKQ1', owner: 'FreshOwner');
+    gate.complete();
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.text('FreshOwner'));
+    expect(find.text('FreshOwner'), findsOneWidget);
+  });
+
+  testWidgets('a failed background refresh keeps the cached card silent', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: _page,
+      logs: _makeLogs(5),
+      gallery: _photos,
+    )..pageError = CacheDetailsException('offline');
+    loader.seedCache(page: _page, logs: _makeLogs(5), gallery: _photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.text('MapFan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('details-error')), findsNothing);
+    expect(find.byKey(const ValueKey('logs-error')), findsNothing);
+    expect(find.byKey(const ValueKey('photos-error')), findsNothing);
+  });
+
+  testWidgets(
+    'a background session expiry keeps the cached card and no sign-in',
+    (tester) async {
+      var expired = false;
+      final loader = FakeDetailsLoader(page: _page)
+        ..pageError = SessionExpiredException();
+      loader.seedCache(page: _page);
+      await pumpCard(
+        tester,
+        loader: loader,
+        onSessionExpired: () => expired = true,
+      );
+      await expand(tester);
+
+      expect(expired, isFalse);
+      expect(find.text('MapFan'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a background 404 replaces the cached card with the error', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page)
+      ..pageError = CacheGoneException('GC9XKQ1');
+    loader.seedCache(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('details-error')), findsOneWidget);
+    expect(find.text('No cache with code GC9XKQ1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('description')), findsNothing);
+  });
+
+  testWidgets('a background lock replaces the cached card with the notice', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(page: _page)
+      ..pageError = PremiumOnlyException();
+    loader.seedCache(page: _page);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(find.byKey(const ValueKey('premium-notice')), findsOneWidget);
+    expect(find.byKey(const ValueKey('description')), findsNothing);
+  });
+
+  testWidgets('a background section failure keeps cached logs and photos', (
+    tester,
+  ) async {
+    final loader =
+        FakeDetailsLoader(page: _page, logs: _makeLogs(5), gallery: _photos)
+          ..logsError = CacheDetailsException('offline logs')
+          ..galleryError = CacheDetailsException('offline photos');
+    loader.seedCache(page: _page, logs: _makeLogs(5), gallery: _photos);
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('log-0')));
+    expect(find.byKey(const ValueKey('log-0')), findsOneWidget);
+    await scrollTo(tester, find.byKey(const ValueKey('photos')));
+    expect(find.byKey(const ValueKey('photo-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('logs-error')), findsNothing);
+    expect(find.byKey(const ValueKey('photos-error')), findsNothing);
+  });
+
+  testWidgets('each card open refreshes once', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, loader: loader);
+    expect(loader.pageCalls, 1);
 
     await expand(tester);
-    expect(loader.pageCalls, 1);
-    expect(loader.geocodes, ['GC9XKQ1'], reason: 'the card asks for its pin');
-
     await collapse(tester);
     await expand(tester);
-
     expect(loader.pageCalls, 1);
+
+    await tester.pumpWidget(const SizedBox());
+    await pumpCard(tester, loader: loader);
+    expect(loader.pageCalls, 2);
   });
 
   testWidgets('the distance sits at the card\'s right edge', (tester) async {
