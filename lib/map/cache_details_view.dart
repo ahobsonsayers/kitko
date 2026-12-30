@@ -9,10 +9,7 @@ import 'package:kitko/api/cache_details.dart';
 import 'package:kitko/api/cache_details_loader.dart';
 import 'package:kitko/api/cache_logger.dart';
 import 'package:kitko/api/cache_page_parser.dart';
-import 'package:kitko/api/error_message.dart';
-import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/log/log_cache_screen.dart';
-import 'package:kitko/log/my_logs_fetch.dart';
 import 'package:kitko/log/my_logs_screen.dart';
 import 'package:kitko/format/coordinates.dart';
 import 'package:kitko/format/date.dart';
@@ -21,6 +18,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import 'cache_help.dart';
+import 'cache_card_controller.dart';
 import 'log_faces.dart';
 import 'cache_image_viewer.dart';
 import 'cache_pin.dart';
@@ -28,14 +26,14 @@ import 'cache_pin.dart';
 /// The expanded body of the cache card: the facts, the page's own content and
 /// the sections built from it.
 ///
-/// Owns the page, logbook and gallery fetches so the sheet can collapse and
-/// reopen without losing them. The client itself caches successes for the app
-/// run; this widget keeps the loaded state for the sheet's lifetime.
+/// Uses the popup's controller when given, otherwise creates and starts one so
+/// the card can also be used on its own.
 class CacheDetailsView extends StatefulWidget {
   const CacheDetailsView({
     super.key,
     required this.cache,
     required this.loader,
+    this.controller,
     required this.onSessionExpired,
     required this.openUrl,
     this.onLogged,
@@ -44,6 +42,7 @@ class CacheDetailsView extends StatefulWidget {
 
   final Cache cache;
   final CacheDetailsLoader? loader;
+  final CacheCardController? controller;
   final VoidCallback onSessionExpired;
   final Future<bool> Function(Uri url) openUrl;
 
@@ -59,26 +58,25 @@ class CacheDetailsView extends StatefulWidget {
 
 class _CacheDetailsViewState extends State<CacheDetailsView>
     with AutomaticKeepAliveClientMixin {
-  CacheDetails? _page;
-  bool _loadingPage = false;
-  List<CacheLog> _ownLogs = const [];
-  String? _pageError;
-
-  List<CacheLog>? _logs;
-  bool _loadingLogs = false;
-  bool _loadingMore = false;
-  bool _logsExhausted = false;
-  int _logsPage = 1;
-  String? _logsError;
-  String? _moreError;
-
-  List<CacheImage>? _gallery;
-  bool _loadingGallery = false;
-  String? _galleryError;
-
+  CacheCardController? _card;
+  bool _ownsCard = false;
   bool _hintShown = false;
-  bool _locked = false;
-  String? _dateFormat;
+
+  CacheDetails? get _page => _card?.page;
+  List<CacheLog>? get _logs => _card?.logs;
+  List<CacheImage>? get _gallery => _card?.gallery;
+  List<CacheLog> get _ownLogs => _card?.ownLogs ?? const [];
+  String? get _dateFormat => _card?.dateFormat;
+  bool get _loadingPage => _card?.loadingPage ?? false;
+  bool get _loadingLogs => _card?.loadingLogs ?? false;
+  bool get _loadingMore => _card?.loadingMore ?? false;
+  bool get _loadingGallery => _card?.loadingGallery ?? false;
+  bool get _logsExhausted => _card?.logsExhausted ?? false;
+  bool get _locked => _card?.locked ?? false;
+  String? get _pageError => _card?.pageError;
+  String? get _logsError => _card?.logsError;
+  String? get _moreError => _card?.moreError;
+  String? get _galleryError => _card?.galleryError;
 
   @override
   bool get wantKeepAlive => true;
@@ -86,7 +84,35 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
   @override
   void initState() {
     super.initState();
-    unawaited(_loadPage());
+    final loader = widget.loader;
+    if (loader == null) return;
+    final provided = widget.controller;
+    if (provided != null) {
+      _card = provided;
+    } else {
+      _ownsCard = true;
+      _card = CacheCardController(
+        loader: loader,
+        geocode: widget.cache.geocode,
+        onSessionExpired: widget.onSessionExpired,
+      );
+      unawaited(_card!.start());
+    }
+    _card!.addListener(_onCardChanged);
+  }
+
+  @override
+  void dispose() {
+    final card = _card;
+    if (card != null) {
+      card.removeListener(_onCardChanged);
+      if (_ownsCard) card.dispose();
+    }
+    super.dispose();
+  }
+
+  void _onCardChanged() {
+    if (mounted) setState(() {});
   }
 
   Uri get _pageUrl =>
@@ -112,7 +138,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     );
     if (!mounted || typeId == null) return;
     widget.onLogged?.call(typeId);
-    await _loadPage(refresh: true);
+    await _card?.refreshPage();
   }
 
   Future<void> _openPage() => _openExternal(_pageUrl);
@@ -131,54 +157,6 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     coordinatesLink(widget.cache.lat, widget.cache.lon, widget.cache.name),
     widget.openUrl,
   );
-
-  Future<void> _loadPage({bool refresh = false}) async {
-    final loader = widget.loader;
-    if (loader == null || _loadingPage) return;
-    setState(() {
-      _loadingPage = true;
-      _pageError = null;
-    });
-    try {
-      final logger = loader is CacheLogger ? loader as CacheLogger : null;
-      final dateFormatFuture = logger == null
-          ? Future<String?>.value()
-          : siteDateFormatOf(logger);
-      final page = await loader.loadCacheDetails(
-        widget.cache.geocode,
-        refresh: refresh,
-      );
-      final dateFormat = await dateFormatFuture;
-      if (!mounted) return;
-      setState(() {
-        _page = page;
-        _dateFormat = dateFormat ?? _dateFormat;
-        _loadingPage = false;
-      });
-      unawaited(_loadLogs(page, refresh: refresh));
-      unawaited(_loadOwnLogs());
-      if (page.galleryGuid != null) {
-        unawaited(_loadGallery(page, refresh: refresh));
-      }
-    } on PremiumOnlyException {
-      if (!mounted) return;
-      setState(() {
-        _loadingPage = false;
-        _locked = true;
-        _pageError = null;
-      });
-    } on SessionExpiredException {
-      if (!mounted) return;
-      setState(() => _loadingPage = false);
-      widget.onSessionExpired();
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loadingPage = false;
-        _pageError = requestErrorMessage(error);
-      });
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -225,7 +203,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
             _ErrorRow(
               key: const ValueKey('details-error'),
               message: _pageError!,
-              onRetry: () => _loadPage(refresh: true),
+              onRetry: () => unawaited(_card!.refreshPage()),
             ),
           if (_locked)
             _LockedDetails(onGetPremium: () => unawaited(_openMembership())),
@@ -266,20 +244,6 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     );
   }
 
-  Future<void> _loadOwnLogs() async {
-    final loader = widget.loader;
-    final page = _page;
-    if (loader is! CacheLogger || page == null) return;
-    final logger = loader as CacheLogger;
-    try {
-      final logs = await allMyLogs(logger, page);
-      if (!mounted) return;
-      setState(() => _ownLogs = logs);
-    } on Object {
-      // The history button is optional. A failed read leaves it out.
-    }
-  }
-
   Future<void> _openMyLogs() async {
     final loader = widget.loader;
     final page = _page;
@@ -298,13 +262,13 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       ),
     );
     if (!mounted) return;
-    unawaited(_loadOwnLogs());
+    unawaited(_card!.refreshOwnLogs());
   }
 
   void _onLogsChanged() {
     // A delete can land after the card is gone.
     if (!mounted) return;
-    unawaited(_loadPage(refresh: true));
+    unawaited(_card!.refreshPage());
   }
 
   /// The page's sections, each after the first opened by a hairline.
@@ -362,94 +326,6 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     return count == null ? null : '$count';
   }
 
-  Future<void> _loadLogs(CacheDetails page, {bool refresh = false}) async {
-    final loader = widget.loader;
-    if (loader == null || _loadingLogs) return;
-    setState(() {
-      _loadingLogs = true;
-      _logsError = null;
-      _moreError = null;
-    });
-    try {
-      final logs = await loader.loadLogs(page, refresh: refresh);
-      if (!mounted) return;
-      setState(() {
-        _logs = logs;
-        _logsPage = 1;
-        _logsExhausted = false;
-        _loadingLogs = false;
-      });
-    } on SessionExpiredException {
-      if (!mounted) return;
-      setState(() => _loadingLogs = false);
-      widget.onSessionExpired();
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loadingLogs = false;
-        _logsError = requestErrorMessage(error);
-      });
-    }
-  }
-
-  Future<void> _loadMoreLogs(CacheDetails page) async {
-    final loader = widget.loader;
-    final logs = _logs;
-    if (loader == null || logs == null || _loadingMore) return;
-    setState(() {
-      _loadingMore = true;
-      _moreError = null;
-    });
-    try {
-      final more = await loader.loadLogs(page, logPage: _logsPage + 1);
-      if (!mounted) return;
-      setState(() {
-        _logs = [...logs, ...more];
-        _logsPage++;
-        // An empty page means the logbook has no more, whatever the site total says.
-        _logsExhausted = more.isEmpty;
-        _loadingMore = false;
-      });
-    } on SessionExpiredException {
-      if (!mounted) return;
-      setState(() => _loadingMore = false);
-      widget.onSessionExpired();
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loadingMore = false;
-        _moreError = requestErrorMessage(error);
-      });
-    }
-  }
-
-  Future<void> _loadGallery(CacheDetails page, {bool refresh = false}) async {
-    final loader = widget.loader;
-    if (loader == null || _loadingGallery) return;
-    setState(() {
-      _loadingGallery = true;
-      _galleryError = null;
-    });
-    try {
-      final photos = await loader.loadGallery(page, refresh: refresh);
-      if (!mounted) return;
-      setState(() {
-        _gallery = photos;
-        _loadingGallery = false;
-      });
-    } on SessionExpiredException {
-      if (!mounted) return;
-      setState(() => _loadingGallery = false);
-      widget.onSessionExpired();
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loadingGallery = false;
-        _galleryError = requestErrorMessage(error);
-      });
-    }
-  }
-
   Widget _photosSection() {
     final photos = _gallery;
     if ((photos == null || photos.isEmpty) &&
@@ -457,7 +333,6 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
         !_loadingGallery) {
       return const SizedBox.shrink();
     }
-    final page = _page;
     return Column(
       key: const ValueKey('photos'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -467,7 +342,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           title: 'Photos',
           count: _photoCount,
         ),
-        if (_loadingGallery)
+        if (_loadingGallery && photos == null)
           const _LoadingRow(
             key: ValueKey('gallery-loading'),
             label: 'Loading photos…',
@@ -476,9 +351,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           _ErrorRow(
             key: const ValueKey('photos-error'),
             message: _galleryError!,
-            onRetry: () {
-              if (page != null) unawaited(_loadGallery(page, refresh: true));
-            },
+            onRetry: () => unawaited(_card!.retryGallery()),
           ),
         if (photos != null && photos.isNotEmpty) _photoGrid(photos),
       ],
@@ -604,7 +477,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
                     ],
                   ),
           ),
-        if (_loadingLogs)
+        if (_loadingLogs && logs == null)
           const _LoadingRow(
             key: ValueKey('logs-loading'),
             label: 'Loading logs…',
@@ -613,7 +486,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           _ErrorRow(
             key: const ValueKey('logs-error'),
             message: _logsError!,
-            onRetry: () => unawaited(_loadLogs(page, refresh: true)),
+            onRetry: () => unawaited(_card!.retryLogs()),
           ),
         if (shown.isNotEmpty) ...[
           const _ListRule(key: ValueKey('logs-rule-start')),
@@ -639,7 +512,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
             key: const ValueKey('logs-more'),
             loading: _loadingMore,
             error: _moreError,
-            onMore: () => unawaited(_loadMoreLogs(page)),
+            onMore: () => unawaited(_card!.loadMoreLogs()),
           ),
       ],
     );
