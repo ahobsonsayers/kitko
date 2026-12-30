@@ -90,13 +90,19 @@ class Cache {
     final typeId = _int(json['geocacheType']);
     final rawName = json['name'];
     final rawCode = json['code'];
-    final coords = json['postedCoordinates'];
-    final rawLat = coords is Map<String, dynamic> ? coords['latitude'] : null;
-    final rawLon = coords is Map<String, dynamic> ? coords['longitude'] : null;
-    final lat = rawLat is num && rawLat.isFinite ? rawLat.toDouble() : null;
-    final lon = rawLon is num && rawLon.isFinite ? rawLon.toDouble() : null;
+    final rawPosted = json['postedCoordinates'];
+    final rawCorrected = json['userCorrectedCoordinates'];
+    final posted = _coordinates(rawPosted);
+    final corrected = _coordinates(rawCorrected);
+    final useCorrected = corrected.lat != null && corrected.lon != null;
+    final chosen = useCorrected ? corrected : posted;
+    final lat = chosen.lat;
+    final lon = chosen.lon;
     final coordinateLessPremium =
-        coords == null && allowMissingPremiumCoordinates && premiumOnly;
+        rawPosted == null &&
+        rawCorrected == null &&
+        allowMissingPremiumCoordinates &&
+        premiumOnly;
     if (!coordinateLessPremium && (lat == null || lon == null)) {
       throw const FormatException('missing or invalid postedCoordinates');
     }
@@ -120,6 +126,15 @@ class Cache {
 
   static int? _int(Object? raw) =>
       raw is num && raw.isFinite ? raw.toInt() : null;
+
+  static ({double? lat, double? lon}) _coordinates(Object? raw) {
+    if (raw is! Map) return (lat: null, lon: null);
+    final rawLat = raw['latitude'];
+    final rawLon = raw['longitude'];
+    final lat = rawLat is num && rawLat.isFinite ? rawLat.toDouble() : null;
+    final lon = rawLon is num && rawLon.isFinite ? rawLon.toDouble() : null;
+    return (lat: lat, lon: lon);
+  }
 
   static double? _rating(Object? raw) =>
       raw is num && raw.isFinite ? raw.toDouble() : null;

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/api/geocaching_client.dart';
+import 'package:kitko/app_version.dart';
 import 'package:kitko/auth/session_probe.dart';
 import 'package:kitko/auth/session_store.dart';
 import 'package:geolocator/geolocator.dart';
@@ -166,7 +167,7 @@ void main() {
 
     expect(requests, hasLength(2));
     for (final request in requests) {
-      expect(request.headers['User-Agent'], 'TestUA/1.0 kitko/1.0.0');
+      expect(request.headers['User-Agent'], 'TestUA/1.0 $clientUserAgent');
       expect(
         request.headers['Accept-Charset'],
         'utf-8,iso-8859-1;q=0.8,utf-16;q=0.8,*;q=0.7',
@@ -197,7 +198,7 @@ void main() {
       expect(
         request.headers['User-Agent'],
         'Mozilla/5.0 (Android 16; Mobile; rv:149.0) Gecko/149.0 '
-        'kitko/1.0.0',
+        '$clientUserAgent',
       );
     }
   });
@@ -580,7 +581,7 @@ void main() {
       final req = requests[0];
       expect(req.url.path, '/account/oauth/token');
       expect(req.headers['Cookie'], 'gspkauth=tok123');
-      expect(req.headers['User-Agent'], 'TestUA/1.0 kitko/1.0.0');
+      expect(req.headers['User-Agent'], 'TestUA/1.0 $clientUserAgent');
     },
   );
 

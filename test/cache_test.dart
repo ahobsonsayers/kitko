@@ -246,6 +246,43 @@ void main() {
     expect(none.favoritePoints, isNull);
   });
 
+  test('user corrected coordinates win over posted coordinates', () {
+    final cache = Cache.fromJson({
+      'code': 'GCCORR',
+      'name': 'Mystery',
+      'geocacheType': 8,
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+      'userCorrectedCoordinates': {'latitude': 52.0, 'longitude': -3.0},
+    });
+    expect(cache.lat, 52.0);
+    expect(cache.lon, -3.0);
+  });
+
+  test('corrected coordinates work when posted coordinates are missing', () {
+    final cache = Cache.fromJson({
+      'code': 'GCCORR2',
+      'name': 'Mystery',
+      'geocacheType': 8,
+      'premiumOnly': true,
+      'userCorrectedCoordinates': {'latitude': 52.0, 'longitude': -3.0},
+    }, allowMissingPremiumCoordinates: true);
+    expect(cache.lat, 52.0);
+    expect(cache.lon, -3.0);
+    expect(cache.hasCoordinates, isTrue);
+  });
+
+  test('malformed corrected coordinates fall back to posted coordinates', () {
+    final cache = Cache.fromJson({
+      'code': 'GCCORR3',
+      'name': 'Mystery',
+      'geocacheType': 8,
+      'postedCoordinates': {'latitude': 51.0, 'longitude': -2.0},
+      'userCorrectedCoordinates': {'latitude': 'bad', 'longitude': -3.0},
+    });
+    expect(cache.lat, 51.0);
+    expect(cache.lon, -2.0);
+  });
+
   test('copyWith keeps the fields it does not change', () {
     const cache = Cache(
       geocode: 'GCFAV',

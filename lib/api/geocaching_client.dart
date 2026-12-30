@@ -14,6 +14,7 @@ import 'package:kitko/api/log_models.dart';
 import 'package:kitko/api/log_page_parser.dart';
 import 'package:kitko/api/trackable.dart';
 import 'package:kitko/api/user_profile.dart';
+import 'package:kitko/app_version.dart';
 import 'package:kitko/auth/session_probe.dart';
 import 'package:kitko/auth/session_store.dart';
 import 'package:geolocator/geolocator.dart';
@@ -142,10 +143,6 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// named, attributable client, never dart:io's default.
   static const _fallbackUserAgent =
       'Mozilla/5.0 (Android 16; Mobile; rv:149.0) Gecko/149.0';
-
-  /// The client name the site expects to repeat in the User-Agent token.
-  /// Keep its version in step with pubspec.yaml.
-  static const _clientName = 'kitko/1.0.0';
 
   /// A request that never gets an answer must not leave the map spinning.
   static const _timeout = Duration(seconds: 20);
@@ -707,7 +704,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     String? userAgent,
   ) {
     final headers = <String, String>{
-      'User-Agent': '${userAgent ?? _fallbackUserAgent} $_clientName',
+      'User-Agent': '${userAgent ?? _fallbackUserAgent} $clientUserAgent',
       'Accept-Charset': 'utf-8,iso-8859-1;q=0.8,utf-16;q=0.8,*;q=0.7',
       'Accept-Language': 'en-US,*;q=0.9',
       'X-Requested-With': 'XMLHttpRequest',
@@ -785,6 +782,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     }
     final avatar = user['avatarUrl'];
     final reference = user['referenceCode'];
+    final dateFormat = user['dateFormat'];
     return _cachedProfile = UserProfile(
       username: username,
       avatarUrl: _normalizeAvatar(avatar is String ? avatar : null),
@@ -792,6 +790,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           ? reference
           : null,
       isPremium: _isPremium(user['userType']),
+      dateFormat: dateFormat is String && dateFormat.isNotEmpty
+          ? dateFormat
+          : null,
     );
   }
 
@@ -809,15 +810,27 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     return {...headers, 'Authorization': token};
   }
 
+  /// A page fetch that uses the bearer token, refreshing it once if the site
+  /// rejects a cached token while the cookie session is still live.
+  Future<http.Response> _writeGet(Uri uri) async {
+    var response = await _client
+        .get(uri, headers: await _writeHeaders())
+        .timeout(_timeout);
+    if (_authFailed(response.statusCode)) {
+      _clearToken();
+      response = await _client
+          .get(uri, headers: await _writeHeaders())
+          .timeout(_timeout);
+    }
+    _checkStatus(response);
+    return response;
+  }
+
   @override
   Future<LogFormInfo> loadLogForm(String geocode) async {
-    final response = await _client
-        .get(
-          Uri.parse('$_base/live/geocache/$geocode/log'),
-          headers: await _writeHeaders(),
-        )
-        .timeout(_timeout);
-    _checkStatus(response);
+    final response = await _writeGet(
+      Uri.parse('$_base/live/geocache/$geocode/log'),
+    );
     final html = utf8.decode(response.bodyBytes, allowMalformed: true);
     if (_isSignInPage(html_parser.parse(html))) throw SessionExpiredException();
     // A browser page can change shape. The write does not need it: a normal
@@ -827,30 +840,22 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   @override
   Future<int?> loadFavoritePoints(String referenceCode) async {
-    final response = await _client
-        .get(
-          Uri.parse(
-            '$_base/api/proxy/web/v1/users/$referenceCode/availablefavoritepoints',
-          ),
-          headers: await _writeHeaders(),
-        )
-        .timeout(_timeout);
-    _checkStatus(response);
+    final response = await _writeGet(
+      Uri.parse(
+        '$_base/api/proxy/web/v1/users/$referenceCode/availablefavoritepoints',
+      ),
+    );
     return int.tryParse(response.body.trim());
   }
 
   @override
   Future<List<InventoryTrackable>> loadTrackableInventory() async {
-    final response = await _client
-        .get(
-          Uri.parse(
-            '$_base/api/proxy/trackables'
-            '?inCollection=false&inInventory=true&take=1000&skip=0',
-          ),
-          headers: await _writeHeaders(),
-        )
-        .timeout(_timeout);
-    _checkStatus(response);
+    final response = await _writeGet(
+      Uri.parse(
+        '$_base/api/proxy/trackables'
+        '?inCollection=false&inInventory=true&take=1000&skip=0',
+      ),
+    );
     final decoded = _decodeJsonOrNull(response.body);
     if (decoded is! List) throw SearchFailedException(-1);
     return [
@@ -1121,20 +1126,18 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final uri = Uri.parse(
       '$_base/api/live/v1/images/$logReferenceCode/$guid/replace',
     );
-    Future<http.Response> send(String csrf) async => _client
-        .put(
-          uri,
-          headers: {
-            ...await _writeHeaders(),
-            'Accept': _jsonAccept,
-            'CSRF-Token': csrf,
-          },
-          body: {
-            if (name.isNotEmpty) 'name': name,
-            if (description.isNotEmpty) 'description': description,
-          },
-        )
-        .timeout(_photoTimeout);
+    Future<http.Response> send(String csrf) async {
+      final request = http.MultipartRequest('PUT', uri);
+      request.headers.addAll({
+        ...await _writeHeaders(),
+        'Accept': _jsonAccept,
+        'CSRF-Token': csrf,
+      });
+      if (name.isNotEmpty) request.fields['name'] = name;
+      if (description.isNotEmpty) request.fields['description'] = description;
+      final streamed = await _client.send(request).timeout(_photoTimeout);
+      return http.Response.fromStream(streamed).timeout(_photoTimeout);
+    }
 
     final response = await _writeWithFreshCsrf(send, refreshFirst: false);
     _checkWrite(response);
@@ -1875,11 +1878,16 @@ class _CookieSavingClient extends http.BaseClient {
   void close() => _inner.close();
 
   Future<void> _saveCookies(List<String> headers) async {
-    final cookies = <String, String>{};
+    final cookies = <String, String?>{};
     for (final header in headers) {
       try {
         final cookie = Cookie.fromSetCookieValue(header);
-        cookies[cookie.name] = cookie.value;
+        final expired =
+            cookie.value.isEmpty ||
+            (cookie.maxAge != null && cookie.maxAge! <= 0) ||
+            (cookie.expires != null &&
+                !cookie.expires!.isAfter(DateTime.now()));
+        cookies[cookie.name] = expired ? null : cookie.value;
       } on FormatException {
         // Ignore a malformed cookie header and keep the response.
       }
@@ -1891,10 +1899,18 @@ class _CookieSavingClient extends http.BaseClient {
     await next;
   }
 
-  Future<void> _mergeCookies(Map<String, String> cookies) async {
+  Future<void> _mergeCookies(Map<String, String?> cookies) async {
     try {
       final current = await _session.cookies();
-      await _session.save({...current, ...cookies});
+      final merged = {...current};
+      cookies.forEach((name, value) {
+        if (value == null || value.isEmpty) {
+          merged.remove(name);
+        } else {
+          merged[name] = value;
+        }
+      });
+      await _session.save(merged);
     } on Exception {
       // A storage failure must not fail a response the site already sent.
     }

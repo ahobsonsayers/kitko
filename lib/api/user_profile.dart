@@ -5,6 +5,7 @@ class UserProfile {
     this.avatarUrl,
     this.referenceCode,
     this.isPremium = false,
+    this.dateFormat,
   });
 
   final String username;
@@ -15,4 +16,7 @@ class UserProfile {
 
   /// Premium or Charter: the two states that can give favourite points.
   final bool isPremium;
+
+  /// How the account writes dates on the site, e.g. `MM/dd/yyyy`.
+  final String? dateFormat;
 }

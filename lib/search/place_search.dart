@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:kitko/app_version.dart';
 
 /// A place found by the OpenStreetMap geocoder.
 class Place {
@@ -29,8 +30,9 @@ class PlaceSearchException implements Exception {
 
 /// Searches Photon, an OpenStreetMap geocoder built for search-as-you-type.
 class PlaceSearch {
-  PlaceSearch({http.Client? client, this.userAgent = 'kitko/1.0.0'})
-    : _client = client ?? http.Client();
+  PlaceSearch({http.Client? client, String? userAgent})
+    : _client = client ?? http.Client(),
+      userAgent = userAgent ?? clientUserAgent;
 
   final http.Client _client;
   final String userAgent;

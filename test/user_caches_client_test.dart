@@ -129,6 +129,7 @@ void main() {
     expect(profile.avatarUrl, 'https://img.geocaching.com/user/large/abc.jpg');
     expect(profile.referenceCode, 'PR12345');
     expect(profile.isPremium, isTrue);
+    expect(profile.dateFormat, 'MM/dd/yyyy');
   });
 
   test('profile is read once per session', () async {

@@ -2,7 +2,7 @@ name: kitko
 description: "Android client for geocaching.com: sign in on the website, then see nearby geocaches on a map."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.4

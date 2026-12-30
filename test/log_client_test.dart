@@ -69,6 +69,51 @@ void main() {
     expect(info.trackables, isEmpty);
   });
 
+  for (final (name, path, body, call)
+      in <(String, String, String, Future<Object?> Function(GeocachingClient))>[
+        (
+          'log form',
+          '/live/geocache/GC12345/log',
+          logPage,
+          (client) => client.loadLogForm('GC12345'),
+        ),
+        (
+          'favourite points',
+          '/api/proxy/web/v1/users/PR1/availablefavoritepoints',
+          '3',
+          (client) => client.loadFavoritePoints('PR1'),
+        ),
+        (
+          'trackable inventory',
+          '/api/proxy/trackables',
+          '[]',
+          (client) => client.loadTrackableInventory(),
+        ),
+      ]) {
+    test('a stale bearer token on the $name is refreshed once', () async {
+      var tokens = 0;
+      final client = clientWith(
+        (request) async {
+          if (request.url.path == path) {
+            if (request.headers['Authorization'] == 'Bearer at-1') {
+              return Response('', 403);
+            }
+            return Response(body, 200);
+          }
+          return Response('', 404);
+        },
+        token: (_) {
+          tokens++;
+          return tokenResponse('at-$tokens');
+        },
+      );
+
+      await call(client);
+
+      expect(tokens, 2);
+    });
+  }
+
   test('a sign-in page means the session is gone', () async {
     final client = clientWith(
       (_) async => Response(
@@ -111,6 +156,20 @@ void main() {
       (r) => r.url.path == '/api/proxy/trackables',
     );
     expect(request.url.queryParameters['inInventory'], 'true');
+  });
+
+  test('an expired login cookie is removed from the session', () async {
+    final client = clientWith(
+      (_) async => Response(
+        '[]',
+        200,
+        headers: {'set-cookie': 'gspkauth=; Max-Age=0; Path=/'},
+      ),
+    );
+
+    await client.loadTrackableInventory();
+
+    expect(await session.cookies(), isNot(contains('gspkauth')));
   });
 
   LogDraft draft({
@@ -609,8 +668,12 @@ void main() {
     );
     expect(put.headers['CSRF-Token'], 'csrf-1');
     expect(put.headers['Accept'], contains('application/json'));
-    expect(put.body, contains('name=Red+Bug'));
-    expect(put.body, contains('description=On+the+trail'));
+    expect(put.headers['content-type'], contains('multipart/form-data'));
+    final raw = String.fromCharCodes(put.bodyBytes);
+    expect(raw, contains('name="name"'));
+    expect(raw, contains('Red Bug'));
+    expect(raw, contains('name="description"'));
+    expect(raw, contains('On the trail'));
   });
 
   test('a replace answered with 201 succeeds', () async {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kitko/app_version.dart';
 import 'package:kitko/search/place_search.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
@@ -43,7 +44,7 @@ void main() {
     expect(sent.url.queryParameters['q'], 'Bristol');
     expect(sent.url.queryParameters['limit'], '5');
     expect(sent.url.queryParameters['lang'], 'en');
-    expect(sent.headers['User-Agent'], 'kitko/1.0.0');
+    expect(sent.headers['User-Agent'], clientUserAgent);
     expect(places.single.name, 'Bristol');
     expect(places.single.label, 'City of Bristol, England, United Kingdom');
     expect(places.single.lat, 51.4538022);
