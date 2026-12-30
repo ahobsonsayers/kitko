@@ -36,11 +36,11 @@ dependencies:
   http_parser: ^4.1.2
   flutter_quill: ^11.6.0
   image_picker: ^1.2.4
-  flutter_quill_delta_from_html: ^1.5.3
+  markdown: ^7.3.1
+  markdown_quill: ^4.3.0
   selectable: ^0.6.8
   flutter_device_compass: ^2.2.0
   string_search_algorithms: ^1.1.0
-  markdown_quill: ^4.3.0
   image: ^4.15.1
 dev_dependencies:
   flutter_test:
