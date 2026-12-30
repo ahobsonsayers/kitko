@@ -561,7 +561,9 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           icon: PhosphorIconsFill.smiley,
           label: 'You found this',
           background: tint(foundFaceColor),
-          foreground: foundChipTextColor,
+          foreground: theme.brightness == Brightness.dark
+              ? theme.colorScheme.primary
+              : foundChipTextColor,
         ),
       if (widget.cache.userDidNotFind && !widget.cache.userFound)
         _Marker(

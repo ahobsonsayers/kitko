@@ -64,8 +64,8 @@ const _unknownStyle = CachePinStyle.icon(
 
 CachePinStyle pinStyleFor(int? typeId) => _styles[typeId] ?? _unknownStyle;
 
-/// The logged-status colours. The face and its chip keep the pin's green and
-/// red; the chip text is darker so it passes 4.5:1 on its tint.
+/// The logged-status colours. The chip text passes 4.5:1 on its tint.
+/// Dark theme uses the scheme's primary for the found ink.
 const foundFaceColor = _green;
 const dnfFaceColor = _red;
 const foundChipTextColor = Color(0xFF1B5E20);

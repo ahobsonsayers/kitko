@@ -1368,6 +1368,26 @@ void main() {
     expect(fill.g, greaterThan(fill.r), reason: 'the chip fill is green');
   });
 
+  testWidgets('the found marker stays readable in dark theme', (tester) async {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF388E3C),
+      brightness: Brightness.dark,
+    );
+    await pumpCard(
+      tester,
+      cache: _foundCache,
+      loader: FakeDetailsLoader(page: _page),
+      theme: ThemeData(colorScheme: scheme, brightness: Brightness.dark),
+    );
+    await expand(tester);
+
+    final marker = find.byKey(const ValueKey('found-marker'));
+    final text = tester.widget<Text>(
+      find.descendant(of: marker, matching: find.text('You found this')),
+    );
+    expect(text.style?.color, scheme.primary);
+  });
+
   testWidgets('a DNF cache says so under the title', (tester) async {
     await pumpCard(
       tester,
