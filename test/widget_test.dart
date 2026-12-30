@@ -8,6 +8,8 @@ import 'package:kitko/account/settings_screen.dart';
 import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/auth/session_store.dart';
 import 'package:kitko/auth/welcome_screen.dart';
+import 'package:kitko/home_shell.dart';
+import 'package:kitko/log/log_draft_store.dart';
 import 'package:kitko/main.dart';
 import 'package:kitko/main.dart' as app;
 import 'package:kitko/map/cache_pin.dart';
@@ -74,6 +76,14 @@ void main() {
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'dead'});
     await SharedPreferencesSearchHistoryStore().save(['Bristol']);
+    await SharedPreferencesLogDraftStore().write(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 2,
+        date: DateTime(2026, 11, 1, 12),
+        deltaJson: '[{"insert":"old draft\\n"}]',
+      ),
+    );
 
     final client = GeocachingClient(
       session,
@@ -92,6 +102,7 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
+        clearCookies: () async {},
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
       ),
@@ -109,6 +120,7 @@ void main() {
     expect(find.text('STUB-LOGIN'), findsOneWidget);
     expect(gateway.data['gc_session_cookies'] ?? '', isEmpty);
     expect(await SharedPreferencesSearchHistoryStore().read(), isEmpty);
+    expect(await SharedPreferencesLogDraftStore().read('GC12345'), isNotNull);
 
     searchStatus = 200;
     await tester.tap(find.text('STUB-LOGIN'));
@@ -119,6 +131,49 @@ void main() {
 
     expect(find.text('STUB-LOGIN'), findsNothing);
     expect(find.byKey(const ValueKey('pin-GCZ1APP')), findsOneWidget);
+  });
+
+  testWidgets('logout waits for cleanup before offering sign-in', (
+    tester,
+  ) async {
+    final gateway = InMemorySecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'dead'});
+    final history = _GatedHistoryStore();
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) {
+          return tokenResponse();
+        }
+        return Response(_fixtureCacheBody, 401);
+      }),
+    );
+
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        searchHistoryStore: history,
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+        clearCookies: () async {},
+        loginBuilder: (context, _, onLoggedIn) =>
+            TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Log in to Geocaching'), findsNothing);
+    history.gate.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Log in to Geocaching'), findsOneWidget);
   });
 
   testWidgets('with no session the app shows the welcome screen first', (
@@ -436,6 +491,14 @@ void main() {
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'tok'});
     await SharedPreferencesSearchHistoryStore().save(['Bristol']);
+    await SharedPreferencesLogDraftStore().write(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 2,
+        date: DateTime(2026, 11, 1, 12),
+        deltaJson: '[{"insert":"old draft\\n"}]',
+      ),
+    );
     final client = _SpyClient(
       session,
       client: MockClient((request) async {
@@ -457,6 +520,7 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
+        clearCookies: () async {},
       ),
     );
     await tester.pump();
@@ -475,6 +539,48 @@ void main() {
 
     expect(client.resets, 1, reason: 'the next sign-in must start clean');
     expect(await SharedPreferencesSearchHistoryStore().read(), isEmpty);
+    expect(await SharedPreferencesLogDraftStore().read('GC12345'), isNull);
+  });
+
+  testWidgets('duplicate session expiries share one cleanup', (tester) async {
+    final gateway = RecordingSecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'tok'});
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+        clearCookies: () async {},
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(HomeShell), findsOneWidget);
+
+    final home = tester.widget<HomeShell>(find.byType(HomeShell));
+    gateway.writes = 0;
+    gateway.gate = Completer<void>();
+    home.onSessionExpired();
+    home.onSessionExpired();
+    await tester.pump();
+    gateway.gate!.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(gateway.writes, 2);
+    expect(find.text('Log in to Geocaching'), findsOneWidget);
   });
 
   testWidgets('a theme change is not animated', (tester) async {
@@ -535,6 +641,21 @@ class _SpyClient extends GeocachingClient {
   void resetSession() {
     resets++;
     super.resetSession();
+  }
+}
+
+class _GatedHistoryStore implements SearchHistoryStore {
+  final gate = Completer<void>();
+
+  @override
+  Future<List<String>> read() async => [];
+
+  @override
+  Future<void> save(List<String> terms) async {}
+
+  @override
+  Future<void> clear() async {
+    await gate.future;
   }
 }
 

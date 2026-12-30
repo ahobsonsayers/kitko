@@ -33,6 +33,11 @@ void main() {
     expect(await session.isLoggedIn(), false);
   });
 
+  test('an empty login cookie is not a session', () async {
+    await session.save({'gspkauth': ''});
+    expect(await session.isLoggedIn(), false);
+  });
+
   test('capture gate rejects anonymous cookies without gspkauth', () {
     expect(
       SessionStore.hasLoginMarker({
@@ -75,6 +80,23 @@ void main() {
     expect(await session.userAgent(), isNull);
   });
 
+  test(
+    'clear recovers from a first write failure and clears both keys',
+    () async {
+      final storage = _FailFirstWriteStorage();
+      final store = SessionStore(storage);
+      await store.save({'gspkauth': 'abc'});
+      await store.saveUserAgent('TestUA/1.0');
+      storage.failNext = true;
+
+      await store.clear();
+
+      expect(await store.isLoggedIn(), false);
+      expect(await store.cookies(), isEmpty);
+      expect(await store.userAgent(), isNull);
+    },
+  );
+
   test('a write that never answers is bounded, not a hang', () async {
     // A stuck keystore must not wedge the caller: the login screen waits on
     // this write, and a hang there would leave the user with no way in.
@@ -97,4 +119,17 @@ void main() {
       throwsA(isA<Exception>()),
     );
   });
+}
+
+class _FailFirstWriteStorage extends InMemorySecureStorage {
+  bool failNext = false;
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (failNext) {
+      failNext = false;
+      throw Exception('write failed');
+    }
+    await super.write(key, value);
+  }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show LicenseRegistry, LicenseEntryWithLineBreaks;
 import 'package:flutter/material.dart';
@@ -9,6 +11,7 @@ import 'package:kitko/auth/login_screen.dart';
 import 'package:kitko/auth/session_store.dart';
 import 'package:kitko/auth/welcome_screen.dart';
 import 'package:kitko/home_shell.dart';
+import 'package:kitko/log/log_draft_store.dart';
 import 'package:kitko/map/map_screen.dart';
 import 'package:kitko/map/map_view_store.dart';
 import 'package:kitko/search/search_history_store.dart';
@@ -53,6 +56,7 @@ class KitkoApp extends StatefulWidget {
     this.viewStore,
     this.themeStore,
     this.searchHistoryStore,
+    this.clearCookies,
     this.initialThemeMode = ThemeMode.system,
   });
 
@@ -64,6 +68,9 @@ class KitkoApp extends StatefulWidget {
   final MapViewStore? viewStore;
   final ThemeStore? themeStore;
   final SearchHistoryStore? searchHistoryStore;
+
+  /// Test seam for the WebView cookie store; production clears the real one.
+  final Future<void> Function()? clearCookies;
 
   /// Read before the first frame so a stored dark theme never flashes light.
   final ThemeMode initialThemeMode;
@@ -81,6 +88,7 @@ class _KitkoAppState extends State<KitkoApp> {
   late Future<bool> _hasSession;
   late ThemeMode _themeMode;
   bool _forceLogin = false;
+  bool _clearing = false;
 
   @override
   void initState() {
@@ -112,29 +120,41 @@ class _KitkoAppState extends State<KitkoApp> {
     return _session.isLoggedIn();
   }
 
-  void _goToLogin() {
+  void _goToLogin({bool clearDrafts = false}) {
+    if (_clearing) return;
     _client.resetSession();
-    // Stale cookies must not survive: a login on a dead-cookie WebView
-    // would immediately "succeed" and loop back to the map. Best-effort,
-    // not awaited.
-    () async {
-      try {
-        await _session.clear();
-      } on Exception {
-        // Storage failure must not block the re-login route.
-      }
-      try {
-        await _searchHistory.clear();
-      } on Exception {
-        // Same for the search history.
-      }
-      try {
-        await WebviewCookieManager().clearCookies();
-      } on Exception {
-        // Same for the platform channel (unavailable on host tests).
-      }
-    }();
-    setState(() => _forceLogin = true);
+    setState(() {
+      _forceLogin = true;
+      _clearing = true;
+    });
+    unawaited(_clearSession(clearDrafts: clearDrafts));
+  }
+
+  void _sessionExpired() => _goToLogin();
+
+  void _logout() => _goToLogin(clearDrafts: true);
+
+  /// Stale cookies and history must not survive; a new login waits for this
+  /// cleanup so it cannot race it. Explicit logout also clears saved drafts.
+  Future<void> _clearSession({required bool clearDrafts}) async {
+    await _ignore(_session.clear);
+    await _ignore(_searchHistory.clear);
+    if (clearDrafts) {
+      await _ignore(SharedPreferencesLogDraftStore().clearAll);
+    }
+    final clearCookies =
+        widget.clearCookies ?? WebviewCookieManager().clearCookies;
+    await _ignore(clearCookies);
+    if (!mounted) return;
+    setState(() => _clearing = false);
+  }
+
+  Future<void> _ignore(Future<void> Function() action) async {
+    try {
+      await action();
+    } on Object {
+      // Cleanup is best effort and must not block the re-login route.
+    }
   }
 
   void _setThemeMode(ThemeMode mode) {
@@ -177,6 +197,11 @@ class _KitkoAppState extends State<KitkoApp> {
           // An unreadable session is no session: show the welcome screen
           // instead of spinning forever.
           if (_forceLogin || snapshot.hasError || !snapshot.data!) {
+            if (_clearing) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
             return WelcomeScreen(
               sessionStore: _session,
               onLoggedIn: _loggedIn,
@@ -193,8 +218,8 @@ class _KitkoAppState extends State<KitkoApp> {
             client: _client,
             themeMode: _themeMode,
             onThemeModeChanged: _setThemeMode,
-            onSessionExpired: _goToLogin,
-            onLogout: _goToLogin,
+            onSessionExpired: _sessionExpired,
+            onLogout: _logout,
             positionStream: widget.positionStream,
             mapLayer: widget.mapLayer,
             initialView: _initialView,

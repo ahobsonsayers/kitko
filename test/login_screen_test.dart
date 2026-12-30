@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/auth/login_screen.dart';
@@ -186,6 +188,33 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     expect(probes, 1);
   });
+
+  testWidgets(
+    'a probe that finishes after the screen closes does not sign in',
+    (tester) async {
+      var loggedIn = false;
+      final probe = Completer<SessionProbeResult>();
+      await pumpLogin(
+        tester,
+        page: FakeLoginPage(
+          sessionCookies: {'gspkauth': 'late'},
+          sessionUserAgent: 'TestUA/1.0',
+        ),
+        onLoggedIn: () => loggedIn = true,
+        probe: (cookies, userAgent) => probe.future,
+      );
+
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      probe.complete(SessionProbeResult.live);
+      await tester.pump();
+
+      expect(loggedIn, isFalse);
+      expect(await session.cookies(), isEmpty);
+      expect(await session.userAgent(), isNull);
+    },
+  );
 
   testWidgets('a jar that cannot be read does not break the screen', (
     tester,

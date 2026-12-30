@@ -501,6 +501,36 @@ void main() {
     });
   }
 
+  for (final (kind, query, path) in [
+    ('GC code', 'GC9XKQ1', '/geocache/'),
+    ('name search', 'church', '/api/proxy/web/search/v2'),
+    ('trackable', 'TB7VEQH', '/track/details.aspx'),
+  ]) {
+    testWidgets('an expired $kind reply after closing is ignored', (
+      tester,
+    ) async {
+      final pending = Completer<Response>();
+      await pump(
+        tester,
+        site: (request) {
+          if (request.url.path.startsWith(path)) return pending.future;
+          if (request.url.path == '/api/proxy/web/search/v2') {
+            return Future.value(Response('{"total": 0, "results": []}', 200));
+          }
+          return Future.value(Response('', 404));
+        },
+      );
+
+      await searchFor(tester, query);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpWidget(const SizedBox.shrink());
+      pending.complete(Response('', 401));
+      await tester.pump();
+
+      expect(expired, isFalse);
+    });
+  }
+
   testWidgets('only the latest search is shown', (tester) async {
     final bristol = Completer<Response>();
     final norwich = Completer<Response>();

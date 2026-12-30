@@ -45,10 +45,10 @@ class SessionStore {
   /// Whether a stored session counts as logged in.
   Future<bool> isLoggedIn() async => hasLoginMarker(await cookies());
 
-  /// Logged in = presence of cookie `gspkauth` for geocaching.com. Pure, so
-  /// the capture gate is host-testable.
+  /// Logged in = presence of a non-empty cookie `gspkauth` for geocaching.com.
+  /// Pure, so the capture gate is host-testable.
   static bool hasLoginMarker(Map<String, String> cookies) =>
-      cookies.containsKey('gspkauth');
+      cookies['gspkauth']?.isNotEmpty == true;
 
   Future<Map<String, String>> cookies() async {
     final raw = await _read(_key);
@@ -76,8 +76,23 @@ class SessionStore {
   }
 
   Future<void> clear() async {
-    await _write(_key, '');
-    await _write(_uaKey, '');
+    Object? failure;
+    try {
+      await _write(_key, '');
+    } on Object catch (error) {
+      // A transient keystore failure must not leave the login cookie behind.
+      try {
+        await _write(_key, '');
+      } on Object {
+        failure = error;
+      }
+    }
+    try {
+      await _write(_uaKey, '');
+    } on Object catch (error) {
+      failure ??= error;
+    }
+    if (failure != null) throw failure;
   }
 
   /// Past the timeout there is simply nothing stored.

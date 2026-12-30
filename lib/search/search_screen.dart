@@ -452,6 +452,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _visibleCaches = _resultsStep;
       });
     } on SessionExpiredException {
+      if (!mounted || seq != _seq) return;
       widget.onSessionExpired();
     } on Object catch (error) {
       if (!mounted || seq != _seq) return;
@@ -537,6 +538,7 @@ class _SearchScreenState extends State<SearchScreen> {
       if (!mounted || seq != _seq) return;
       setState(() => _caches = [cache]);
     } on SessionExpiredException {
+      if (!mounted || seq != _seq) return;
       widget.onSessionExpired();
     } on CacheLookupException catch (error) {
       _cacheFailure(error.message, seq, live: live);
@@ -555,6 +557,7 @@ class _SearchScreenState extends State<SearchScreen> {
       if (!mounted || seq != _seq) return;
       setState(() => _trackables = [trackable]);
     } on SessionExpiredException {
+      if (!mounted || seq != _seq) return;
       widget.onSessionExpired();
     } on TrackableLookupException catch (error) {
       _trackableFailure(error.message, seq, live: live);

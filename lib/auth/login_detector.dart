@@ -38,21 +38,27 @@ class LoginDetector {
   DateTime? _lastProbeAt;
   SessionProbeResult? _lastResult;
   bool _captured = false;
+  bool _cancelled = false;
 
   /// Whether a session has been captured.
   bool get captured => _captured;
+
+  /// Stops a poll already in flight from storing a session after the screen
+  /// has closed.
+  void cancel() => _cancelled = true;
 
   /// One poll of the login page's cookie jar.
   ///
   /// Captures the session and returns true when the site says it is live.
   Future<bool> poll() async {
+    if (_cancelled) return false;
     final Map<String, String> jar;
     try {
       jar = await readCookies();
     } on Exception {
       return false;
     }
-    if (!SessionStore.hasLoginMarker(jar)) return false;
+    if (_cancelled || !SessionStore.hasLoginMarker(jar)) return false;
 
     final marker = jar['gspkauth'];
     if (marker == _lastMarker && !_dueForAnotherProbe()) return false;
@@ -60,12 +66,14 @@ class LoginDetector {
     _lastProbeAt = DateTime.now();
 
     final userAgent = await _userAgent();
+    if (_cancelled) return false;
     SessionProbeResult result;
     try {
       result = await probe(jar, userAgent);
     } on Exception {
       result = SessionProbeResult.unknown;
     }
+    if (_cancelled) return false;
     _lastResult = result;
     if (result != SessionProbeResult.live) return false;
     return _capture(jar, userAgent);
@@ -95,12 +103,16 @@ class LoginDetector {
   /// store. It is given back when the write fails, so a broken keystore does
   /// not lock the user out for good.
   Future<bool> _capture(Map<String, String> jar, String? userAgent) async {
-    if (_captured) return false;
+    if (_captured || _cancelled) return false;
     _captured = true;
     try {
       _logCapture(jar);
       if (userAgent != null && userAgent.isNotEmpty) {
         await sessionStore.saveUserAgent(userAgent);
+      }
+      if (_cancelled) {
+        _captured = false;
+        return false;
       }
       await sessionStore.save(jar);
       return true;
