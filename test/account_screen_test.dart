@@ -168,6 +168,39 @@ var serverParameters = {
     expect(lastSearch().url.queryParameters['fb'], 'TestCacher');
   });
 
+  testWidgets('the Found date uses the account date format', (tester) async {
+    tester.binding.platformDispatcher.localeTestValue = const Locale(
+      'en',
+      'GB',
+    );
+    addTearDown(tester.binding.platformDispatcher.clearLocaleTestValue);
+    const accountProfile = '''
+var serverParameters = {
+  "user:info": {
+    "username": "TestCacher",
+    "isLoggedIn": true,
+    "dateFormat": "MM/dd/yyyy"
+  }
+};
+''';
+    await pump(tester, (request) async {
+      if (request.url.path.contains('serverparameters')) {
+        return Response(accountProfile, 200);
+      }
+      if (request.url.path == '/my/logs.aspx') {
+        return Response(
+          foundLogs.replaceFirst('11/19/2026', '03/05/2026'),
+          200,
+        );
+      }
+      return Response(foundRaw, 200);
+    });
+
+    await open(tester, 'Found');
+
+    expect(find.text('Logged 05/03/2026'), findsOneWidget);
+  });
+
   testWidgets('the Owned and DNF rows ask for my hides and my DNF logs', (
     tester,
   ) async {

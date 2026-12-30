@@ -78,6 +78,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
 
   bool _hintShown = false;
   bool _locked = false;
+  String? _dateFormat;
 
   @override
   bool get wantKeepAlive => true;
@@ -139,13 +140,19 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
       _pageError = null;
     });
     try {
+      final logger = loader is CacheLogger ? loader as CacheLogger : null;
+      final dateFormatFuture = logger == null
+          ? Future<String?>.value()
+          : siteDateFormatOf(logger);
       final page = await loader.loadCacheDetails(
         widget.cache.geocode,
         refresh: refresh,
       );
+      final dateFormat = await dateFormatFuture;
       if (!mounted) return;
       setState(() {
         _page = page;
+        _dateFormat = dateFormat ?? _dateFormat;
         _loadingPage = false;
       });
       unawaited(_loadLogs(page, refresh: refresh));
@@ -308,7 +315,11 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
     final blocks = <(String, Widget)>[
       (
         'facts',
-        _Facts(details: page, favoritePoints: widget.cache.favoritePoints),
+        _Facts(
+          details: page,
+          favoritePoints: widget.cache.favoritePoints,
+          dateFormat: _dateFormat,
+        ),
       ),
       (
         'description',
@@ -615,6 +626,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
                 log: log,
                 pageUrl: _pageUrl,
                 openUrl: widget.openUrl,
+                dateFormat: _dateFormat,
               ),
             ),
           const _ListRule(key: ValueKey('logs-rule-end')),
@@ -712,12 +724,13 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
 }
 
 class _Facts extends StatelessWidget {
-  const _Facts({required this.details, this.favoritePoints});
+  const _Facts({required this.details, this.favoritePoints, this.dateFormat});
 
   final CacheDetails details;
 
   /// The search result's count, used when the page no longer carries one.
   final int? favoritePoints;
+  final String? dateFormat;
 
   @override
   Widget build(BuildContext context) {
@@ -760,7 +773,9 @@ class _Facts extends StatelessWidget {
       'fact-Placed',
       PhosphorIconsFill.calendarBlank,
       'Placed',
-      details.placedDate == null ? null : formatSiteDate(details.placedDate!),
+      details.placedDate == null
+          ? null
+          : formatSiteDate(details.placedDate!, format: dateFormat),
     );
 
     // Each fact keeps its cell, so an absent one never moves its partner.
@@ -1642,12 +1657,14 @@ class _LogTile extends StatelessWidget {
     required this.log,
     required this.pageUrl,
     required this.openUrl,
+    this.dateFormat,
   });
 
   final int index;
   final CacheLog log;
   final Uri pageUrl;
   final Future<bool> Function(Uri url) openUrl;
+  final String? dateFormat;
 
   @override
   Widget build(BuildContext context) {
@@ -1736,7 +1753,7 @@ class _LogTile extends StatelessWidget {
                     ],
                   ),
                 Text(
-                  '${log.author} · ${formatSiteDate(log.date)}',
+                  '${log.author} · ${formatSiteDate(log.date, format: dateFormat)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

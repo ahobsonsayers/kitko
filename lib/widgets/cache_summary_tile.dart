@@ -22,6 +22,7 @@ class CacheSummaryTile extends StatelessWidget {
     this.showStatus = false,
     this.isPremium,
     this.estimatedDistance = false,
+    this.dateFormat,
   });
 
   final Cache cache;
@@ -30,6 +31,9 @@ class CacheSummaryTile extends StatelessWidget {
 
   /// The raw log date from My Logs, shown in the device's own date order.
   final String? logDate;
+
+  /// How the site account writes dates, so the raw date is read correctly.
+  final String? dateFormat;
 
   /// Whether the account is Premium. Null until the profile read lands, and
   /// unknown in lists that never read it; only a Basic account is told the
@@ -115,7 +119,7 @@ class CacheSummaryTile extends StatelessWidget {
     final logLine = date == null || date.isEmpty
         ? null
         : Text(
-            'Logged ${formatSiteDate(date)}',
+            'Logged ${formatSiteDate(date, format: dateFormat)}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(

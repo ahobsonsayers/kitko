@@ -72,6 +72,32 @@ void main() {
 
     expect(find.byKey(const ValueKey('vector-map-layer')), findsNothing);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a failed style load retries until the map appears', (
+    tester,
+  ) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      mapWith(
+        VectorMapLayer(
+          loadStyle: (_) async {
+            calls++;
+            if (calls == 1) throw StateError('offline');
+            return emptyStyle();
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('vector-map-layer')), findsNothing);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+
+    expect(calls, 2);
+    expect(find.byKey(const ValueKey('vector-map-layer')), findsOneWidget);
   });
 
   testWidgets('the style is disposed when the layer is removed', (

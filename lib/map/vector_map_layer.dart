@@ -23,9 +23,14 @@ class VectorMapLayer extends StatefulWidget {
 }
 
 class _VectorMapLayerState extends State<VectorMapLayer> {
+  static const _initialRetry = Duration(seconds: 2);
+  static const _maxRetry = Duration(seconds: 30);
+
   vt.Style? _style;
   Brightness? _brightness;
   int _loadId = 0;
+  Timer? _retry;
+  Duration _retryDelay = _initialRetry;
 
   @override
   void didChangeDependencies() {
@@ -33,22 +38,34 @@ class _VectorMapLayerState extends State<VectorMapLayer> {
     final brightness = Theme.of(context).brightness;
     if (brightness == _brightness) return;
     _brightness = brightness;
+    _retryDelay = _initialRetry;
     unawaited(_load(brightness));
   }
 
   Future<void> _load(Brightness brightness) async {
+    _retry?.cancel();
+    _retry = null;
     final loadId = ++_loadId;
     vt.Style style;
     try {
       style = await widget.loadStyle(brightness);
     } on Object {
-      // A failed style load is a blank map, like a failed tile load.
+      if (!mounted || loadId != _loadId) return;
+      final delay = _retryDelay;
+      _retry = Timer(delay, () {
+        if (mounted && _brightness == brightness) {
+          unawaited(_load(brightness));
+        }
+      });
+      final next = delay * 2;
+      _retryDelay = next > _maxRetry ? _maxRetry : next;
       return;
     }
     if (!mounted || loadId != _loadId) {
       style.dispose();
       return;
     }
+    _retryDelay = _initialRetry;
     final old = _style;
     setState(() => _style = style);
     old?.dispose();
@@ -56,6 +73,7 @@ class _VectorMapLayerState extends State<VectorMapLayer> {
 
   @override
   void dispose() {
+    _retry?.cancel();
     _style?.dispose();
     super.dispose();
   }

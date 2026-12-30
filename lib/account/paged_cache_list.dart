@@ -18,6 +18,7 @@ class PagedCacheList extends StatefulWidget {
     required this.onSessionExpired,
     this.loadingText,
     this.isPremium,
+    this.dateFormat,
   });
 
   /// Fetches the page starting at [skip].
@@ -32,6 +33,9 @@ class PagedCacheList extends StatefulWidget {
 
   /// Whether the account is Premium, for the Premium-only row label.
   final bool? isPremium;
+
+  /// How the account writes dates on the site.
+  final String? dateFormat;
 
   @override
   State<PagedCacheList> createState() => _PagedCacheListState();
@@ -171,6 +175,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
                 : null,
             logDate: _dates[cache.geocode],
             isPremium: widget.isPremium,
+            dateFormat: widget.dateFormat,
             onTap: resolved ? () => widget.onShowOnMap(cache) : null,
           );
         },

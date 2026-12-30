@@ -173,6 +173,7 @@ class AccountScreenState extends State<AccountScreen> {
                         ? 'Checking DNFs…'
                         : null,
                     isPremium: profile.isPremium,
+                    dateFormat: profile.dateFormat,
                   ),
                 )
               : const SizedBox.shrink(),
