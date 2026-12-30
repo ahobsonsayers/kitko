@@ -173,6 +173,97 @@ void main() {
     expect(pageRequests(), 2);
   });
 
+  test(
+    'cachedCard returns the page, logs and gallery held for a code',
+    () async {
+      final client = await clientWith(healthy);
+      expect(client.cachedCard('GC9XKQ1'), isNull);
+
+      final details = await client.loadCacheDetails('GC9XKQ1');
+      final logs = await client.loadLogs(details);
+      final photos = await client.loadGallery(details);
+
+      final card = client.cachedCard('gc9xkq1');
+      expect(card?.details, same(details));
+      expect(card?.logs, same(logs));
+      expect(card?.gallery, same(photos));
+    },
+  );
+
+  test('a 404 refresh throws CacheGoneException', () async {
+    final client = await clientWith((_) async => Response('nope', 404));
+
+    await expectLater(
+      client.loadCacheDetails('GC9XKQ1', refresh: true),
+      throwsA(
+        isA<CacheGoneException>().having(
+          (error) => error.message,
+          'message',
+          'No cache with code GC9XKQ1',
+        ),
+      ),
+    );
+  });
+
+  test('a 404 refresh drops the cached card', () async {
+    var gone = false;
+    final client = await clientWith((request) async {
+      if (gone) return Response('nope', 404);
+      return healthy(request);
+    });
+    final details = await client.loadCacheDetails('GC9XKQ1');
+    await client.loadLogs(details);
+
+    gone = true;
+    await expectLater(
+      client.loadCacheDetails('GC9XKQ1', refresh: true),
+      throwsA(isA<CacheGoneException>()),
+    );
+    expect(client.cachedCard('GC9XKQ1'), isNull);
+  });
+
+  test('a Premium-only refresh drops the cached card', () async {
+    var locked = false;
+    final client = await clientWith((request) async {
+      if (locked) {
+        return Response(_fixture('cache_details_page_locked.html'), 200);
+      }
+      return healthy(request);
+    });
+    final details = await client.loadCacheDetails('GC9XKQ1');
+    await client.loadLogs(details);
+    await client.loadGallery(details);
+
+    locked = true;
+    await expectLater(
+      client.loadCacheDetails('GC9XKQ1', refresh: true),
+      throwsA(isA<PremiumOnlyException>()),
+    );
+    expect(client.cachedCard('GC9XKQ1'), isNull);
+  });
+
+  test('fresh details without a gallery drop the cached gallery', () async {
+    var noGallery = false;
+    final withoutGallery = page.replaceAll(
+      '<a href="/seek/gallery.aspx?guid=gal-9">Photos (12)</a>',
+      '',
+    );
+    final client = await clientWith((request) async {
+      if (request.url.path == '/geocache/GC9XKQ1' && noGallery) {
+        return Response(withoutGallery, 200);
+      }
+      return healthy(request);
+    });
+    final details = await client.loadCacheDetails('GC9XKQ1');
+    await client.loadLogs(details);
+    await client.loadGallery(details);
+
+    noGallery = true;
+    final fresh = await client.loadCacheDetails('GC9XKQ1', refresh: true);
+    expect(fresh.galleryGuid, isNull);
+    expect(client.cachedCard('GC9XKQ1')?.gallery, isNull);
+  });
+
   test('a logbook failure leaves the cached page usable', () async {
     final client = await clientWith((request) async {
       if (request.url.path == '/seek/geocache.logbook') {

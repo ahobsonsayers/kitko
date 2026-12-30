@@ -19,6 +19,12 @@ class FakeDetailsLoader implements CacheDetailsLoader {
   /// Holds the details fetch open so a test can look at the loading state.
   Completer<void>? pageGate;
 
+  /// Holds a first-page log fetch open.
+  Completer<void>? logsGate;
+
+  /// Holds a later log page open, so a test can race Show more with refresh.
+  Completer<void>? logMoreGate;
+
   int pageCalls = 0;
   int logCalls = 0;
   int galleryCalls = 0;
@@ -29,6 +35,29 @@ class FakeDetailsLoader implements CacheDetailsLoader {
   CacheDetails? _pageCache;
   List<CacheLog>? _logsCache;
   List<CacheImage>? _galleryCache;
+
+  /// Fills the fake's cache without counting as a load.
+  void seedCache({
+    CacheDetails? page,
+    List<CacheLog>? logs,
+    List<CacheImage>? gallery,
+  }) {
+    _pageCache = page;
+    _logsCache = logs;
+    _galleryCache = gallery;
+  }
+
+  @override
+  CachedCacheCard? cachedCard(String geocode) {
+    if (_pageCache == null && _logsCache == null && _galleryCache == null) {
+      return null;
+    }
+    return CachedCacheCard(
+      details: _pageCache,
+      logs: _logsCache,
+      gallery: _galleryCache,
+    );
+  }
 
   @override
   Future<CacheDetails> loadCacheDetails(
@@ -52,6 +81,8 @@ class FakeDetailsLoader implements CacheDetailsLoader {
     int logPage = 1,
   }) async {
     logCalls++;
+    final gate = logPage > 1 ? logMoreGate : logsGate;
+    if (gate != null) await gate.future;
     if (logsError != null) throw logsError!;
     if (logPage > 1) {
       return logs.skip((logPage - 1) * 25).take(25).toList();

@@ -157,3 +157,8 @@ class CacheDetailsException implements Exception {
 class PremiumOnlyException extends CacheDetailsException {
   PremiumOnlyException() : super('Details are for Premium members only');
 }
+
+/// The cache page answered 404, so the cache is gone rather than unreachable.
+class CacheGoneException extends CacheDetailsException {
+  CacheGoneException(String geocode) : super('No cache with code $geocode');
+}

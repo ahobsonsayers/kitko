@@ -203,6 +203,19 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// so a Retry starts a fresh request.
   final _cards = <String, _CardCache>{};
 
+  @override
+  CachedCacheCard? cachedCard(String geocode) {
+    final code = geocode.trim().toUpperCase();
+    final card = _cards[code];
+    if (card == null) return null;
+    _touchCard(code);
+    return CachedCacheCard(
+      details: card.details,
+      logs: card.logs,
+      gallery: card.gallery,
+    );
+  }
+
   /// A code list can resolve hundreds of pages; the opened cards kept for the
   /// card stay bounded to the recent ones.
   static const _cardCacheCap = 20;
@@ -223,10 +236,12 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   /// Keeps a card page, newest last, so the cap drops the oldest whole card.
   void _rememberDetails(CacheDetails details) {
-    _rememberCard(
-      details.geocode.toUpperCase(),
-      (card) => card.details = details,
-    );
+    _rememberCard(details.geocode.toUpperCase(), (card) {
+      if (card.details?.galleryGuid != details.galleryGuid) {
+        card.gallery = null;
+      }
+      card.details = details;
+    });
   }
 
   void _rememberLogs(String geocode, List<CacheLog> logs) {
@@ -1333,7 +1348,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
         )
         .timeout(_timeout);
     if (response.statusCode == 404) {
-      throw CacheDetailsException('No cache with code $code');
+      _cards.remove(code);
+      throw CacheGoneException(code);
     }
     _checkStatus(response);
 
@@ -1342,6 +1358,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final CacheDetails details;
     try {
       details = parseCacheDetails(html, geocode: code);
+    } on PremiumOnlyException {
+      _cards.remove(code);
+      rethrow;
     } on FormatException {
       throw CacheDetailsException('Could not read cache $code');
     }
