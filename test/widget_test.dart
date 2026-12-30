@@ -81,7 +81,7 @@ void main() {
       SavedLogDraft(
         typeId: 2,
         date: DateTime(2026, 11, 1, 12),
-        deltaJson: '[{"insert":"old draft\\n"}]',
+        markdown: 'old draft',
       ),
     );
 
@@ -496,7 +496,7 @@ void main() {
       SavedLogDraft(
         typeId: 2,
         date: DateTime(2026, 11, 1, 12),
-        deltaJson: '[{"insert":"old draft\\n"}]',
+        markdown: 'old draft',
       ),
     );
     final client = _SpyClient(

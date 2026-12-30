@@ -5,13 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// A log the user typed but has not posted yet.
 ///
-/// The editor is kept as Delta JSON so its formatting survives a restore.
+/// The editor's Markdown keeps words and formatting across a restore.
 /// Chosen photos are not saved: their bytes are not persisted.
 class SavedLogDraft {
   const SavedLogDraft({
     this.typeId,
     required this.date,
-    required this.deltaJson,
+    required this.markdown,
     this.favorite = false,
     this.trackables = const {},
     this.problem,
@@ -19,7 +19,7 @@ class SavedLogDraft {
 
   final int? typeId;
   final DateTime date;
-  final String deltaJson;
+  final String markdown;
   final bool favorite;
   final Map<String, TrackableActionKind> trackables;
 
@@ -47,8 +47,11 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
       final date = DateTime.tryParse('${decoded['date']}');
-      final delta = decoded['delta'];
-      if (date == null || delta is! String) return null;
+      final rawMarkdown = decoded['markdown'];
+      final markdown = rawMarkdown is String
+          ? rawMarkdown
+          : _legacyMarkdown(decoded['delta']);
+      if (date == null || markdown == null) return null;
       final typeId = decoded['typeId'];
       final trackables = <String, TrackableActionKind>{};
       final rawTrackables = decoded['trackables'];
@@ -62,7 +65,7 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
       return SavedLogDraft(
         typeId: typeId is num ? typeId.toInt() : null,
         date: date,
-        deltaJson: delta,
+        markdown: markdown,
         favorite: decoded['favorite'] == true,
         trackables: trackables,
         problem: problem is String ? problem : null,
@@ -80,7 +83,7 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
       jsonEncode({
         if (draft.typeId != null) 'typeId': draft.typeId,
         'date': draft.date.toIso8601String(),
-        'delta': draft.deltaJson,
+        'markdown': draft.markdown,
         'favorite': draft.favorite,
         'trackables': {
           for (final entry in draft.trackables.entries)
@@ -95,6 +98,24 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
   Future<void> clear(String geocode) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key(geocode));
+  }
+
+  /// Reads a draft saved by the old rich-text editor as plain text.
+  static String? _legacyMarkdown(Object? deltaJson) {
+    if (deltaJson is! String) return null;
+    try {
+      final ops = jsonDecode(deltaJson);
+      if (ops is! List) return null;
+      final text = StringBuffer();
+      for (final op in ops) {
+        if (op is Map && op['insert'] is String) {
+          text.write(op['insert'] as String);
+        }
+      }
+      return text.toString();
+    } on Object {
+      return null;
+    }
   }
 
   /// Removes every saved draft, so a new account cannot see an old one.

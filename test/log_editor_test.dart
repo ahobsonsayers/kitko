@@ -5,115 +5,43 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/log/log_editor.dart';
 
 void main() {
-  test('the delta becomes the site markdown', () {
-    final controller = QuillController(
-      document: Document.fromJson([
-        {'insert': 'Found it '},
-        {
-          'insert': 'today',
-          'attributes': {'bold': true},
-        },
-        {'insert': '\n'},
-        {'insert': 'One'},
-        {
-          'insert': '\n',
-          'attributes': {'list': 'bullet'},
-        },
-        {'insert': 'Two'},
-        {
-          'insert': '\n',
-          'attributes': {'list': 'bullet'},
-        },
-      ]),
-      selection: const TextSelection.collapsed(offset: 0),
-    );
-    final markdown = logMarkdownFrom(controller);
-    expect(markdown, contains('**today**'));
-    expect(markdown, contains('* One'));
-    expect(markdown, isNot(contains('<')));
-    controller.dispose();
-  });
-
-  test('formatting uses the geocaching markdown dialect', () {
-    final controller = QuillController(
-      document: Document.fromJson([
-        {'insert': 'Found '},
-        {
-          'insert': 'today',
-          'attributes': {'italic': true},
-        },
-        {'insert': ' and '},
-        {
-          'insert': 'gone',
-          'attributes': {'strike': true},
-        },
-        {'insert': '\n'},
-        {'insert': 'Title'},
-        {
-          'insert': '\n',
-          'attributes': {'header': 1},
-        },
-      ]),
-      selection: const TextSelection.collapsed(offset: 0),
-    );
-
-    final markdown = logMarkdownFrom(controller);
-    expect(markdown, contains('*today*'));
-    expect(markdown, contains('gone'));
-    expect(markdown, isNot(contains('~~')));
-    expect(markdown, contains('# Title #'));
-    controller.dispose();
-  });
-
-  test('a typed heading keeps its closing hashes', () {
-    final controller = QuillController.basic();
-    controller.replaceText(
-      0,
-      0,
-      '# Title #',
-      const TextSelection.collapsed(offset: 9),
-    );
-
-    expect(logMarkdownFrom(controller), '# Title #');
-    controller.dispose();
-  });
-
-  test('typed html tags are not written', () {
-    for (final (text, expected) in [
-      ('<p>Found <strong>it</strong></p>', 'Found it'),
-      ('<mark>Found</mark> <section>it</section>', 'Found it'),
-    ]) {
-      final controller = QuillController.basic();
-      controller.replaceText(
-        0,
-        0,
-        text,
-        TextSelection.collapsed(offset: text.length),
-      );
-      expect(logMarkdownFrom(controller), expected, reason: text);
-      controller.dispose();
-    }
-  });
-
-  test('angle-bracket text is not mistaken for a tag', () {
-    for (final text in [
-      'The clue says <look up> and <GC1234>',
-      'a <b and c> d',
-    ]) {
-      final controller = QuillController.basic();
-      controller.replaceText(
-        0,
-        0,
-        text,
-        TextSelection.collapsed(offset: text.length),
-      );
-      expect(logMarkdownFrom(controller), text);
-      controller.dispose();
-    }
-  });
-
-  test('unknown tags, comments and declarations are stripped on write', () {
-    for (final (text, expected) in [
+  test('site html converts to geocaching markdown', () {
+    for (final (html, expected) in [
+      ('<h1>Test</h1>', '# Test #'),
+      ('<h1>H1</h1><h1>H2</h1><h1>H3</h1>', '# H1 #\n\n# H2 #\n\n# H3 #'),
+      (
+        '<h1>H1</h1><p>test</p><h1>H2</h1><p>test</p><h1>H3</h1>',
+        '# H1 #\n\ntest\n\n# H2 #\n\ntest\n\n# H3 #',
+      ),
+      ('<h2>H2</h2><h3>H3</h3>', '## H2 ##\n\n### H3 ###'),
+      ('<p><strong>b</strong> and <em>i</em></p>', '**b** and *i*'),
+      (
+        '<p><a href="https://coord.info/GC1">link</a></p>',
+        '[link](https://coord.info/GC1)',
+      ),
+      ('<p>See <a name="x">here</a></p>', 'See here'),
+      ('<h1><strong>Bold</strong> title</h1>', '# **Bold** title #'),
+      ('<ul><li>a</li><li>b</li></ul>', '* a\n* b'),
+      ('<p>above</p><hr /><p>below</p>', 'above\n\n---\n\nbelow'),
+      ('<ol><li>a</li><li>b</li></ol>', '1. a\n2. b'),
+      ('<p>line1<br />line2</p>', 'line1\nline2'),
+      ('<blockquote><p>quote</p></blockquote>', '> quote'),
+      ('<blockquote><p>l1</p><p>l2</p></blockquote>', '> l1\n> l2'),
+      ('<p>nice \uD83D\uDE42 cache</p>', 'nice \uD83D\uDE42 cache'),
+      (
+        '<h1>Title</h1><p><strong>bold</strong> <em>italic</em> '
+            '<a href="https://coord.info/GC1">link</a> \uD83D\uDE42</p>'
+            '<blockquote><p>quote</p></blockquote><hr />',
+        '# Title #\n\n**bold** *italic* '
+            '[link](https://coord.info/GC1) \uD83D\uDE42\n\n'
+            '> quote\n\n---',
+      ),
+      ('<p>Tom &amp; Jerry &lt;3</p>', 'Tom & Jerry <3'),
+      ('<p>Wet</p>\n', 'Wet'),
+      ('<section>Keep this</section>', 'Keep this'),
+      ('<div>One</div><div>Two</div>', 'One\n\nTwo'),
+      ('<section>One</section><section>Two</section>', 'One\n\nTwo'),
+      ('<h4>One</h4><h4>Two</h4>', 'One\n\nTwo'),
       ('<svg><path d="M0 0"/></svg>', ''),
       ('<svg><path/></svg>', ''),
       ('<foo />Found</foo>', 'Found'),
@@ -123,35 +51,39 @@ void main() {
       ('<!-- hidden -->Found', 'Found'),
       ('<!DOCTYPE html>Found', 'Found'),
       ('<custom-tag>Found</custom-tag>', 'Found'),
+      ('<input disabled>', ''),
+      ('<p hidden>Found', 'Found'),
     ]) {
-      final controller = QuillController.basic();
-      controller.replaceText(
-        0,
-        0,
-        text,
-        TextSelection.collapsed(offset: text.length),
-      );
-      expect(logMarkdownFrom(controller), expected, reason: text);
-      controller.dispose();
+      expect(logMarkdownFromHtml(html), expected, reason: html);
+    }
+  });
+
+  test('angle bracket text survives beside site html', () {
+    expect(logMarkdownFromHtml('<p>Found <GC1234></p>'), 'Found <GC1234>');
+    expect(logMarkdownFromHtml('<p>a <b and c> d</p>'), 'a <b and c> d');
+    expect(logMarkdownFromHtml('a<b and c=d> e'), 'a<b and c=d> e');
+    expect(logMarkdownFromHtml('<p>One</p><p>Two</p>'), 'One\n\nTwo');
+    expect(logMarkdownFromHtml('<p>One<br>Two</p>'), 'One\nTwo');
+  });
+
+  test('unknown tags convert regardless of case', () {
+    expect(logMarkdownFromHtml('<Foo>x</Foo>'), 'x');
+    expect(logMarkdownFromHtml('<FOO>x</FOO>'), 'x');
+  });
+
+  test('plain text is kept as written', () {
+    for (final text in [
+      'TFTC',
+      'The clue says <look up> and <GC1234>',
+      'a <b and c> d',
+      '5 < 6 and 7 > 2',
+    ]) {
+      expect(logMarkdownFromHtml(text), text, reason: text);
     }
   });
 
   test('plain log text decodes HTML entities and drops tags', () {
     expect(plainLogText('<p>Tom &amp; Jerry &lt;3</p>'), 'Tom & Jerry <3');
-  });
-
-  test('plain log text is sent without escaping or tags', () {
-    final controller = QuillController.basic();
-    controller.replaceText(
-      0,
-      0,
-      'Found it! TFTC.',
-      const TextSelection.collapsed(offset: 16),
-    );
-
-    expect(logMarkdownFrom(controller), 'Found it! TFTC.');
-
-    controller.dispose();
   });
 
   late QuillController controller;
@@ -181,6 +113,154 @@ void main() {
           ),
         ),
       );
+
+  test('bold and italic save as geocaching markdown', () {
+    final editor = QuillController(
+      document: Document.fromJson([
+        {'insert': 'Found '},
+        {
+          'insert': 'today',
+          'attributes': {'bold': true},
+        },
+        {'insert': ' and '},
+        {
+          'insert': 'now',
+          'attributes': {'italic': true},
+        },
+        {'insert': '\n'},
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+
+    expect(logMarkdownFrom(editor), 'Found **today** and *now*');
+    editor.dispose();
+  });
+
+  test('lists and headings save as geocaching markdown', () {
+    final editor = QuillController(
+      document: Document.fromJson([
+        {'insert': 'One'},
+        {
+          'insert': '\n',
+          'attributes': {'list': 'bullet'},
+        },
+        {'insert': 'Two'},
+        {
+          'insert': '\n',
+          'attributes': {'list': 'bullet'},
+        },
+        {'insert': 'Title'},
+        {
+          'insert': '\n',
+          'attributes': {'header': 1},
+        },
+      ]),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+
+    expect(logMarkdownFrom(editor), '* One\n* Two\n\n# Title #');
+    editor.dispose();
+  });
+
+  test('typed html tags become markdown on save', () {
+    controller.replaceText(
+      0,
+      0,
+      '<p>Found <strong>it</strong></p>',
+      const TextSelection.collapsed(offset: 27),
+    );
+
+    expect(logMarkdownFrom(controller), 'Found **it**');
+  });
+
+  test('angle bracket text saves as written', () {
+    const text = 'The clue says <look up> and <GC1234>';
+    controller.replaceText(
+      0,
+      0,
+      text,
+      const TextSelection.collapsed(offset: text.length),
+    );
+
+    expect(logMarkdownFrom(controller), text);
+  });
+
+  test('site html opens as rich text', () {
+    final json = logDeltaJsonFromHtml(
+      '<p>Nice <strong>walk</strong></p><p>thanks</p>',
+    );
+    final text = Document.fromJson(json).toPlainText();
+
+    expect(json.toString(), contains('bold: true'));
+    expect(text, contains('Nice walk'));
+    expect(text, contains('thanks'));
+  });
+
+  test('site codes stay text in the editor', () {
+    final document = Document.fromJson(
+      logDeltaJsonFromHtml('<p>Found <GC1234> and <b and c></p>'),
+    );
+
+    expect(document.toPlainText(), contains('<GC1234>'));
+    expect(document.toPlainText(), contains('<b and c>'));
+  });
+
+  testWidgets('horizontal rules open from site html and draft markdown', (
+    tester,
+  ) async {
+    for (final json in [
+      logDeltaJsonFromHtml('<p>Before</p><hr><p>After</p>'),
+      logDeltaJsonFromMarkdown('Before\n\n---\n\nAfter'),
+    ]) {
+      controller.document = Document.fromJson(json);
+      await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(controller.document.toPlainText(), contains('Before'));
+      expect(controller.document.toPlainText(), contains('After'));
+      expect(
+        find.descendant(
+          of: find.byType(QuillEditor),
+          matching: find.byType(Divider),
+        ),
+        findsOneWidget,
+      );
+      expect(logMarkdownFrom(controller), 'Before\n\n---\n\nAfter');
+    }
+  });
+
+  testWidgets('markdown image syntax stays text instead of becoming an embed', (
+    tester,
+  ) async {
+    const markdown = '![photo](https://example.com/photo.jpg)';
+    final json = logDeltaJsonFromMarkdown(markdown);
+    expect(json.toString(), isNot(contains('image')));
+    controller.document = Document.fromJson(json);
+    await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(controller.document.toPlainText().trim(), markdown);
+    expect(logMarkdownFrom(controller), markdown);
+  });
+
+  testWidgets('pasted image embeds render and save as markdown', (
+    tester,
+  ) async {
+    controller.document = Document.fromJson([
+      {
+        'insert': {'image': 'https://example.com/photo.jpg'},
+      },
+      {'insert': '\n'},
+    ]);
+    await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('[image]'), findsOneWidget);
+    expect(logMarkdownFrom(controller), '![](https://example.com/photo.jpg)');
+  });
 
   testWidgets('the editor shows its placeholder', (tester) async {
     await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
@@ -217,6 +297,37 @@ void main() {
     }
   });
 
+  testWidgets('bold formats the selection visually without asterisks', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+    controller.replaceText(
+      0,
+      0,
+      'today',
+      const TextSelection.collapsed(offset: 5),
+    );
+    controller.updateSelection(
+      const TextSelection(baseOffset: 0, extentOffset: 5),
+      ChangeSource.local,
+    );
+    await tester.pump();
+
+    final bold = tester
+        .widgetList<QuillToolbarToggleStyleButton>(
+          find.byType(QuillToolbarToggleStyleButton),
+        )
+        .firstWhere((button) => button.attribute == Attribute.bold);
+    await tester.tap(find.byWidget(bold));
+    await tester.pump();
+
+    expect(controller.document.toPlainText().trim(), 'today');
+    expect(
+      controller.document.toDelta().toJson().toString(),
+      contains('bold: true'),
+    );
+  });
+
   testWidgets('the document drives the editor and clears the placeholder', (
     tester,
   ) async {
@@ -243,74 +354,5 @@ void main() {
     await tester.pump();
 
     expect(key.currentState!.hasFocus, isTrue);
-  });
-
-  test('site html comes back as rich text', () {
-    final json = logDeltaJsonFromHtml(
-      '<p>Nice <strong>walk</strong></p><p>thanks</p>',
-    );
-    final text = Document.fromJson(json).toPlainText();
-
-    expect(json.toString(), contains('bold: true'));
-    expect(text, contains('Nice walk'));
-    expect(text, contains('thanks'));
-  });
-
-  test('site paragraphs stay separate in the editor', () {
-    final json = logDeltaJsonFromHtml('<p>Found it</p><p>TFTC</p>');
-    final text = Document.fromJson(json).toPlainText().trim();
-
-    expect(text, 'Found it\nTFTC');
-  });
-
-  test('site blocks do not add blank paragraphs', () {
-    for (final (html, expected) in [
-      ('<p>Intro</p><ul><li>One</li></ul>', 'Intro\nOne'),
-      ('<p>A</p><div>B</div>', 'A\nB'),
-      ('<div>A</div><div>B</div>', 'A\nB'),
-      ('<p>Found it</p>\nTFTC', 'Found it\nTFTC'),
-      ('<p>Found</p><span>more</span>', 'Found\nmore'),
-      ('<div>A</div>\nB', 'A\nB'),
-    ]) {
-      final json = logDeltaJsonFromHtml(html);
-      final text = Document.fromJson(json).toPlainText().trim();
-      expect(text, expected, reason: html);
-    }
-  });
-
-  test('site horizontal rules and unknown blocks keep their content', () {
-    final rule = Document.fromJson(
-      logDeltaJsonFromHtml('<p>Before</p><hr><p>After</p>'),
-    ).toPlainText().trim();
-    expect(rule, 'Before\n---\nAfter');
-
-    for (final html in [
-      '<details><summary>More</summary>Keep this</details>',
-      '<section>Keep this</section>',
-      '<figure>Keep this</figure>',
-      '<center>Keep this</center>',
-    ]) {
-      final text = Document.fromJson(logDeltaJsonFromHtml(html))
-          .toPlainText()
-          .trim();
-      expect(text, contains('Keep this'), reason: html);
-    }
-  });
-
-  test('newlines between site tags do not add spaces', () {
-    for (final (html, expected) in [
-      ('<p>A</p>\n<p>B</p>', 'A\nB'),
-      ('<p>A</p>\n<ul><li>B</li></ul>', 'A\nB'),
-    ]) {
-      final json = logDeltaJsonFromHtml(html);
-      final text = Document.fromJson(json).toPlainText().trim();
-      expect(text, expected, reason: html);
-    }
-  });
-
-  test('an empty log still makes a document', () {
-    final json = logDeltaJsonFromHtml('');
-    expect(json, isNotEmpty);
-    expect(Document.fromJson(json).toPlainText(), '\n');
   });
 }

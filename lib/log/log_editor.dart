@@ -3,318 +3,351 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
-import 'package:flutter_quill_delta_from_html/flutter_quill_delta_from_html.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:kitko/api/cache_page_parser.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:markdown_quill/markdown_quill.dart';
 
-const _htmlTags = [
-  'a',
-  'abbr',
-  'acronym',
+const _htmlTagNames =
+    'a abbr acronym address applet area article aside audio b base basefont bdi '
+    'bdo bgsound big blink blockquote body br button canvas caption center cite '
+    'code col colgroup data datalist dd del details dfn dialog dir div dl dt em '
+    'embed fieldset figcaption figure font footer form frame frameset h1 h2 h3 '
+    'h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend '
+    'li link main map mark marquee math menu meta meter nav nobr noembed noframes '
+    'noscript object ol optgroup option output p param picture plaintext pre '
+    'progress q rb rp rt rtc ruby s samp script search section select slot small '
+    'source spacer span strike strong style sub summary sup svg table tbody td '
+    'template textarea tfoot th thead time title tr track tt u ul var video wbr '
+    'xmp';
+
+final _knownHtmlTags = _htmlTagNames.split(' ').toSet();
+
+const _htmlBlockTags = {
   'address',
-  'applet',
-  'area',
   'article',
   'aside',
-  'audio',
-  'b',
-  'base',
-  'basefont',
-  'bdi',
-  'bdo',
-  'bgsound',
-  'big',
-  'blink',
-  'blockquote',
-  'body',
-  'br',
-  'button',
-  'canvas',
-  'caption',
   'center',
-  'cite',
-  'code',
-  'col',
-  'colgroup',
-  'data',
-  'datalist',
   'dd',
-  'del',
   'details',
-  'dfn',
   'dialog',
   'dir',
   'div',
   'dl',
   'dt',
-  'em',
-  'embed',
   'fieldset',
   'figcaption',
   'figure',
-  'font',
   'footer',
   'form',
-  'frame',
-  'frameset',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'head',
   'header',
   'hgroup',
-  'hr',
-  'html',
-  'i',
-  'iframe',
-  'img',
-  'input',
-  'ins',
-  'kbd',
-  'label',
-  'legend',
-  'li',
-  'link',
   'main',
-  'map',
-  'mark',
-  'marquee',
-  'math',
   'menu',
-  'meta',
-  'meter',
   'nav',
-  'nobr',
-  'noembed',
-  'noframes',
-  'noscript',
-  'object',
-  'ol',
-  'optgroup',
-  'option',
-  'output',
-  'p',
-  'param',
-  'picture',
-  'plaintext',
   'pre',
-  'progress',
-  'q',
-  'rb',
-  'rp',
-  'rt',
-  'rtc',
-  'ruby',
-  's',
-  'samp',
-  'script',
   'search',
   'section',
-  'select',
-  'slot',
-  'small',
-  'source',
-  'spacer',
-  'span',
-  'strike',
-  'strong',
-  'style',
-  'sub',
   'summary',
-  'sup',
-  'svg',
   'table',
   'tbody',
-  'td',
-  'template',
-  'textarea',
   'tfoot',
-  'th',
   'thead',
-  'time',
-  'title',
   'tr',
-  'track',
-  'tt',
-  'u',
-  'ul',
-  'var',
-  'video',
-  'wbr',
-  'xmp',
-];
-
-final _knownHtmlTags = _htmlTags.toSet();
-
-const _blockTags = {'p', 'div', 'li', 'ul', 'ol', 'blockquote', 'pre', 'code'};
-
-const _blockContainers = {
-  'address',
-  'article',
-  'aside',
-  'center',
-  'dd',
-  'details',
-  'dialog',
-  'dir',
-  'dl',
-  'dt',
-  'fieldset',
-  'figcaption',
-  'figure',
-  'footer',
-  'form',
-  'header',
-  'hgroup',
-  'main',
-  'menu',
-  'nav',
-  'search',
-  'section',
-  'summary',
 };
 
-final _headingTag = RegExp(r'^h[1-6]$');
-
-final _htmlComment = RegExp(r'<!--[\s\S]*?-->');
-final _htmlDeclaration = RegExp(r'<![^>]*>');
-final _htmlTag = RegExp(
-  r'''</?[A-Za-z][A-Za-z0-9:-]*(?:\s+(?:(?:[A-Za-z_:][-A-Za-z0-9_:.]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))|(?:disabled|checked|selected|hidden|readonly|multiple|required|open|nowrap|noshade|compact|defer|async|controls|autoplay|loop|muted|playsinline|reversed|ismap|novalidate|formnovalidate|itemscope|default|inert|allowfullscreen|autofocus|nomodule|download|popover|allowpaymentrequest|disablepictureinpicture|disableremoteplayback)))*\s*/?>''',
+final _htmlCandidate = RegExp(
+  r'''</?[A-Za-z][A-Za-z0-9:_-]*(?:\s+[A-Za-z_:][-A-Za-z0-9_:.]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?)*\s*/?\s*>''',
   caseSensitive: false,
 );
+final _htmlSpecial = RegExp(r'<!--[\s\S]*?-->|<![^>]*>|<\?[\s\S]*?\?>');
+final _htmlEntity = RegExp(r'&#?[a-zA-Z0-9]{1,10};');
+final _selfClosing = RegExp(r'/\s*>$');
+final _tagName = RegExp(r'^</?([A-Za-z][A-Za-z0-9:_-]*)');
+final _attributeName = RegExp(
+  r'''([A-Za-z_:][-A-Za-z0-9_:.]*)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>`]+))?''',
+);
+final _markdownHeading = RegExp(r'^#{1,6} .+ #{1,6}$');
 
-/// Drops real markup while keeping codes and comparisons that look like tags.
-String _stripHtmlTags(String text) {
-  final cleaned = text
-      .replaceAll(_htmlComment, '')
-      .replaceAll(_htmlDeclaration, '');
-  final matches = _htmlTag.allMatches(cleaned).toList();
-  if (matches.isEmpty) return cleaned;
-  final output = StringBuffer();
-  var last = 0;
-  for (final match in matches) {
+const _booleanAttributes = {
+  'disabled',
+  'checked',
+  'selected',
+  'hidden',
+  'readonly',
+  'multiple',
+  'required',
+  'open',
+  'nowrap',
+  'noshade',
+  'compact',
+  'defer',
+  'async',
+  'controls',
+  'autoplay',
+  'loop',
+  'muted',
+  'playsinline',
+  'reversed',
+  'ismap',
+  'novalidate',
+  'formnovalidate',
+  'itemscope',
+  'default',
+  'inert',
+  'allowfullscreen',
+  'autofocus',
+  'nomodule',
+  'download',
+  'popover',
+  'allowpaymentrequest',
+  'disablepictureinpicture',
+  'disableremoteplayback',
+};
+
+String _attributesOf(String raw, int nameEnd) => raw
+    .substring(nameEnd, raw.length - 1)
+    .replaceAll(RegExp(r'\s*/\s*$'), '')
+    .trim();
+
+bool _hasClosingTag(String text, String name) => RegExp(
+  '</${RegExp.escape(name)}\\s*>',
+  caseSensitive: false,
+).hasMatch(text);
+
+bool _hasOpeningTag(String text, String name) => text.contains(
+  RegExp('<${RegExp.escape(name)}(?:\\s|/?>)', caseSensitive: false),
+);
+
+/// Whether [text] contains HTML that should become Markdown before editing.
+bool _containsHtml(String text) {
+  if (_htmlSpecial.hasMatch(text) || _htmlEntity.hasMatch(text)) return true;
+  for (final match in _htmlCandidate.allMatches(text)) {
     final raw = match.group(0)!;
-    if (!_isHtmlMarkup(raw, cleaned)) continue;
-    output.write(cleaned.substring(last, match.start));
-    last = match.end;
+    final nameMatch = _tagName.firstMatch(raw);
+    if (nameMatch == null) continue;
+    final name = nameMatch.group(1)!.toLowerCase();
+    if (raw.startsWith('</')) {
+      if (_knownHtmlTags.contains(name) || _hasOpeningTag(text, name)) {
+        return true;
+      }
+      continue;
+    }
+    if (name.contains(':') || _selfClosing.hasMatch(raw)) return true;
+    final attributes = _attributesOf(raw, nameMatch.end);
+    if (attributes.contains('=')) return true;
+    if (_knownHtmlTags.contains(name)) {
+      if (attributes.isEmpty || !_hasTextAttributes(attributes)) return true;
+      continue;
+    }
+    if (_hasClosingTag(text, name)) return true;
   }
-  output.write(cleaned.substring(last));
-  return output.toString();
+  return false;
 }
 
-bool _isHtmlMarkup(String raw, String source) {
-  final nameMatch = RegExp(r'^</?([A-Za-z][A-Za-z0-9:-]*)').firstMatch(raw);
+/// Escapes tag-like text that only looks like HTML before the parser runs.
+String _protectTextTags(String html) {
+  return html.replaceAllMapped(_htmlCandidate, (match) {
+    final raw = match.group(0)!;
+    if (!_isTextTag(raw, html)) return raw;
+    return const HtmlEscape().convert(raw);
+  });
+}
+
+bool _isTextTag(String raw, String source) {
+  if (raw.startsWith('</')) return false;
+  final nameMatch = _tagName.firstMatch(raw);
   if (nameMatch == null) return false;
-  final name = nameMatch.group(1)!;
-  final lower = name.toLowerCase();
-  if (name.contains(':') || _knownHtmlTags.contains(lower)) return true;
-  final escaped = RegExp.escape(name);
-  if (raw.startsWith('</')) {
-    return RegExp(
-      '<$escaped(?:\\s|/?>)',
-      caseSensitive: false,
-    ).hasMatch(source);
+  final name = nameMatch.group(1)!.toLowerCase();
+  if (name.contains(':') || _selfClosing.hasMatch(raw)) return false;
+  final attributes = _attributesOf(raw, nameMatch.end);
+  if (!_knownHtmlTags.contains(name)) {
+    if (attributes.contains('=')) return false;
+    return !_hasClosingTag(source, name);
   }
-  if (raw.endsWith('/>')) return true;
-  if (raw.contains('=')) return true;
-  return RegExp('</$escaped\\s*>', caseSensitive: false).hasMatch(source);
+  if (attributes.isEmpty) return false;
+  return _hasTextAttributes(attributes);
 }
 
-/// Turns unsupported block wrappers into blocks the editor converter reads.
-String _normaliseForEditor(String html) {
-  final fragment = html_parser.parseFragment(html);
-  for (final rule in fragment.querySelectorAll('hr')) {
-    rule.replaceWith(dom.Element.tag('p')..text = '---');
+bool _hasTextAttributes(String attributes) {
+  var cursor = 0;
+  while (cursor < attributes.length) {
+    if (attributes[cursor].trim().isEmpty) {
+      cursor++;
+      continue;
+    }
+    final match = _attributeName.matchAsPrefix(attributes, cursor);
+    if (match == null) return true;
+    final raw = match.group(0)!;
+    if (!raw.contains('=')) {
+      final name = match.group(1)!.toLowerCase();
+      if (!_booleanAttributes.contains(name)) return true;
+    }
+    cursor = match.end;
   }
-  final containers = fragment
-      .querySelectorAll('*')
-      .where((element) => _blockContainers.contains(element.localName))
-      .toList()
-      .reversed;
-  for (final element in containers) {
-    element.replaceWith(dom.Element.tag('div')..innerHtml = element.innerHtml);
+  return false;
+}
+
+/// The site's log HTML as geocaching Markdown, matching c:geo's dialect.
+String logMarkdownFromHtml(String html) {
+  if (!_containsHtml(html)) return html;
+  final fragment = html_parser.parseFragment(_protectTextTags(html));
+  final out = StringBuffer();
+  _appendMarkdown(fragment.nodes, out);
+  return out
+      .toString()
+      .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+
+void _appendMarkdown(Iterable<dom.Node> nodes, StringBuffer out) {
+  for (final node in nodes) {
+    if (node is dom.Text) {
+      out.write(node.data);
+    } else if (node is dom.Element) {
+      _appendElement(node, out);
+    }
   }
-  return fragment.outerHtml;
+}
+
+void _appendElement(dom.Element element, StringBuffer out) {
+  final tag = element.localName?.toLowerCase();
+  switch (tag) {
+    case 'strong':
+    case 'b':
+      out.write('**');
+      _appendMarkdown(element.nodes, out);
+      out.write('**');
+    case 'em':
+    case 'i':
+      out.write('*');
+      _appendMarkdown(element.nodes, out);
+      out.write('*');
+    case 'a':
+      final href = element.attributes['href'] ?? '';
+      if (href.isEmpty) {
+        _appendMarkdown(element.nodes, out);
+        break;
+      }
+      out.write('[');
+      _appendMarkdown(element.nodes, out);
+      out.write(']($href)');
+    case 'h1':
+      _appendHeading(element, out, '#');
+    case 'h2':
+      _appendHeading(element, out, '##');
+    case 'h3':
+      _appendHeading(element, out, '###');
+    case 'h4':
+    case 'h5':
+    case 'h6':
+      out.write('\n\n');
+      _appendMarkdown(element.nodes, out);
+      out.write('\n\n');
+    case 'hr':
+      out.write('\n\n---\n\n');
+    case 'br':
+      out.write('\n');
+    case 'blockquote':
+      _appendBlockquote(element, out);
+    case 'p':
+      out.write('\n\n');
+      _appendMarkdown(element.nodes, out);
+      out.write('\n\n');
+    case 'ul':
+      _appendList(element, out, ordered: false);
+    case 'ol':
+      _appendList(element, out, ordered: true);
+    case 'li':
+      out.write('\n* ');
+      _appendMarkdown(element.nodes, out);
+    default:
+      if (tag != null && _htmlBlockTags.contains(tag)) {
+        out.write('\n\n');
+        _appendMarkdown(element.nodes, out);
+        out.write('\n\n');
+      } else {
+        _appendMarkdown(element.nodes, out);
+      }
+  }
+}
+
+void _appendHeading(dom.Element element, StringBuffer out, String hashes) {
+  final inner = StringBuffer();
+  _appendMarkdown(element.nodes, inner);
+  out.write('\n\n$hashes ${inner.toString().trim()} $hashes\n\n');
+}
+
+void _appendBlockquote(dom.Element element, StringBuffer out) {
+  final inner = StringBuffer();
+  _appendMarkdown(element.nodes, inner);
+  final quoted = inner
+      .toString()
+      .trim()
+      .replaceAll(RegExp(r'\n{2,}'), '\n')
+      .split('\n')
+      .map((line) => '> $line')
+      .join('\n');
+  out.write('\n\n$quoted\n\n');
+}
+
+void _appendList(
+  dom.Element element,
+  StringBuffer out, {
+  required bool ordered,
+}) {
+  out.write('\n\n');
+  var index = 1;
+  for (final child in element.children) {
+    if (child.localName?.toLowerCase() != 'li') continue;
+    out.write(ordered ? '$index. ' : '* ');
+    _appendMarkdown(child.nodes, out);
+    out.write('\n');
+    index++;
+  }
+  out.write('\n');
 }
 
 /// A log's HTML as one plain line, for lists and for matching.
 String plainLogText(String html) =>
     htmlToPlainText(html).replaceAll(RegExp(r'\s+'), ' ').trim();
 
-bool _isBlockElement(String? name) =>
-    name != null && (_blockTags.contains(name) || _headingTag.hasMatch(name));
+/// The site's log HTML as editor content, so an edit opens with its words.
+List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) =>
+    logDeltaJsonFromMarkdown(logMarkdownFromHtml(html));
 
-/// Wraps top-level inline and text runs so every block is separated.
-String _wrapInlineHtml(String html) {
-  final fragment = html_parser.parseFragment(html);
-  final output = StringBuffer();
-  final inline = StringBuffer();
-
-  void flushInline() {
-    final content = inline.toString().trim();
-    if (content.isNotEmpty) output.write('<p>$content</p>');
-    inline.clear();
-  }
-
-  for (final node in fragment.nodes) {
-    if (node is dom.Element && _isBlockElement(node.localName)) {
-      flushInline();
-      output.write(node.outerHtml);
-      continue;
-    }
-    if (node is dom.Text) {
-      inline.write(const HtmlEscape().convert(node.data));
-    } else if (node is dom.Element) {
-      inline.write(node.outerHtml);
-    }
-  }
-  flushInline();
-  return output.toString();
-}
-
-/// The site's HTML as editor content, so an edit opens with the original text.
-///
-/// A tag the converter cannot read falls back to the plain text, never to an
-/// empty editor that would save over the log.
-List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) {
-  final blocks = _wrapInlineHtml(_normaliseForEditor(html));
-  // HtmlToDelta joins lines without a space, so keep word breaks first.
-  final singleLine = blocks
-      .replaceAll(RegExp(r'>\s*\n\s*<'), '><')
-      .replaceAll(RegExp(r'\s*\n\s*'), ' ');
-  final List<Map<String, dynamic>> json;
-  try {
-    json = HtmlToDelta(isBlockValidator: _isBlockElement)
-        .convert(singleLine)
-        .toJson();
-  } on Object {
+/// Geocaching Markdown as Quill Delta JSON, for editor content.
+List<Map<String, dynamic>> logDeltaJsonFromMarkdown(String markdown) {
+  // Keep literal image syntax as text so a draft cannot become a media embed.
+  const marker = '\uE000';
+  final delta = MarkdownToDelta(
+    markdownDocument: md.Document(encodeHtml: false),
+    softLineBreak: true,
+  ).convert(markdown.replaceAll('![', marker));
+  final json = delta.toJson();
+  if (json.isEmpty) {
     return [
-      {'insert': '${plainLogText(singleLine)}\n'},
+      {'insert': '\n'},
     ];
   }
-  // A log with no text is legal, and quill refuses an empty document.
-  return json.isEmpty
-      ? [
-          {'insert': '\n'},
-        ]
-      : json;
+  return json.map((op) {
+    final insert = op['insert'];
+    if (insert is String && insert.contains(marker)) {
+      return {...op, 'insert': insert.replaceAll(marker, '![')};
+    }
+    return op;
+  }).toList();
 }
 
-/// The site's log text: the editor's Delta as geocaching Markdown.
+/// The editor's Delta as geocaching Markdown for the site.
 String logMarkdownFrom(QuillController controller) =>
-    _markdownFromDocument(controller.document);
-
-/// The site's log HTML as the same geocaching Markdown, for edit matching.
-String logMarkdownFromHtml(String html) =>
-    _markdownFromDocument(Document.fromJson(logDeltaJsonFromHtml(html)));
+    logMarkdownFromHtml(_markdownFromDocument(controller.document));
 
 String _markdownFromDocument(Document document) {
   final markdown = DeltaToMarkdown(
+    customEmbedHandlers: {'divider': (embed, out) => out.write('\n\n---\n\n')},
     customContentHandler: (text, out) => out.write(text.value),
     customTextAttrsHandlers: {
       Attribute.italic.key: CustomAttributeHandler(
@@ -333,17 +366,67 @@ String _markdownFromDocument(Document document) {
       Attribute.strikeThrough.key: CustomAttributeHandler(),
     },
   ).convert(document.toDelta());
-  return _stripHtmlTags(
-    markdown
-        .trim()
-        .replaceAll(RegExp(r'^(\s*)- ', multiLine: true), r'$1* ')
-        .replaceAllMapped(RegExp(r'^(#{1,6}) (.+)$', multiLine: true), (match) {
-          final hashes = match[1]!;
-          final text = match[2]!.trim();
-          if (text.endsWith(' $hashes')) return '$hashes $text';
-          return '$hashes $text $hashes';
-        }),
-  );
+  final lines = markdown
+      .trim()
+      .replaceAllMapped(
+        RegExp(r'^(\s*)- ', multiLine: true),
+        (match) => '${match[1]}* ',
+      )
+      .replaceAllMapped(RegExp(r'^(#{1,6}) (.+)$', multiLine: true), (match) {
+        final hashes = match[1]!;
+        final text = match[2]!.trim();
+        if (text.endsWith(' $hashes')) return '$hashes $text';
+        return '$hashes $text $hashes';
+      })
+      .split('\n');
+  final spaced = <String>[];
+  for (final line in lines) {
+    if (!_markdownHeading.hasMatch(line)) {
+      spaced.add(line);
+      continue;
+    }
+    if (spaced.isNotEmpty && spaced.last.isNotEmpty) spaced.add('');
+    spaced.add(line);
+    spaced.add('');
+  }
+  return spaced
+      .join('\n')
+      .replaceAll(RegExp(r'[ \t]+\n'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+
+class _DividerEmbedBuilder extends EmbedBuilder {
+  const _DividerEmbedBuilder();
+
+  @override
+  String get key => 'divider';
+
+  @override
+  String toPlainText(Embed node) => '---';
+
+  @override
+  Widget build(BuildContext context, EmbedContext embedContext) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 4),
+      child: SizedBox(width: 80, child: Divider(height: 1)),
+    );
+  }
+}
+
+class _ImageEmbedBuilder extends EmbedBuilder {
+  const _ImageEmbedBuilder();
+
+  @override
+  String get key => 'image';
+
+  @override
+  String toPlainText(Embed node) => '![](${node.value.data})';
+
+  @override
+  Widget build(BuildContext context, EmbedContext embedContext) {
+    return const Text('[image]');
+  }
 }
 
 /// The log text as the site's editor offers it: a formatting row over an
@@ -370,18 +453,29 @@ class LogEditor extends StatefulWidget {
 
 class LogEditorState extends State<LogEditor> with WidgetsBindingObserver {
   final _focus = FocusNode();
+  late String _lastDelta;
 
   bool get hasFocus => _focus.hasFocus;
 
   void requestFocus() => _focus.requestFocus();
 
-  void _notify() => widget.onChanged?.call();
+  String get _delta =>
+      jsonEncode(widget.controller.document.toDelta().toJson());
+
+  void _notify() {
+    final delta = _delta;
+    if (delta == _lastDelta) return;
+    _lastDelta = delta;
+    if (mounted) setState(() {});
+    widget.onChanged?.call();
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.controller.readOnly = !widget.enabled;
+    _lastDelta = _delta;
     widget.controller.addListener(_notify);
     _focus.addListener(_scheduleReveal);
   }
@@ -419,6 +513,7 @@ class LogEditorState extends State<LogEditor> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_notify);
+      _lastDelta = _delta;
       widget.controller.addListener(_notify);
     }
     widget.controller.readOnly = !widget.enabled;
@@ -468,6 +563,10 @@ class LogEditorState extends State<LogEditor> with WidgetsBindingObserver {
                     padding: EdgeInsets.all(16),
                     scrollable: false,
                     expands: false,
+                    embedBuilders: [
+                      _DividerEmbedBuilder(),
+                      _ImageEmbedBuilder(),
+                    ],
                   ),
                 ),
                 AnimatedBuilder(

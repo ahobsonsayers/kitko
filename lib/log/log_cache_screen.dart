@@ -112,6 +112,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   bool _posting = false;
   bool _finishing = false;
+  bool _closing = false;
   bool _confirming = false;
   String? _textError;
   String? _error;
@@ -462,12 +463,9 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     _actions
       ..clear()
       ..addAll(saved.trackables);
-    try {
-      final delta = jsonDecode(saved.deltaJson);
-      if (delta is List) _editor.document = Document.fromJson(delta);
-    } on Object {
-      // A malformed draft keeps the empty editor.
-    }
+    _editor.document = Document.fromJson(
+      logDeltaJsonFromMarkdown(saved.markdown),
+    );
     if (!mounted) return;
     setState(() {});
   }
@@ -491,7 +489,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       SavedLogDraft(
         typeId: typeId,
         date: _date,
-        deltaJson: jsonEncode(_editor.document.toDelta().toJson()),
+        markdown: logMarkdownFrom(_editor),
         favorite: _favorite,
         trackables: Map.of(_actions),
         problem: _problem,
@@ -794,7 +792,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
             geocode: widget.cache.geocode,
             typeId: typeId,
             date: _date,
-            markdown: logMarkdownFrom(_editor),
+            markdown: _submittedMarkdown(),
             favorite: _favorite && _canFavorite,
             imageGuids: _keptPhotoGuids,
           ),
@@ -813,7 +811,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           geocode: widget.cache.geocode,
           typeId: typeId,
           date: _date,
-          markdown: logMarkdownFrom(_editor),
+          markdown: _submittedMarkdown(),
           favorite: _favorite && _canFavorite,
           trackables: trackables,
         ),
@@ -897,7 +895,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       dayFirst: deviceDayFirst,
       format: dateFormat,
     );
-    final current = _normaliseLogMarkdown(logMarkdownFrom(_editor));
+    final current = _normaliseLogMarkdown(_submittedMarkdown());
     final site = _normaliseLogMarkdown(logMarkdownFromHtml(log.text));
     final rawSite = _normaliseLogMarkdown(log.text);
     return LogType.fromName(log.type)?.id == typeId &&
@@ -908,6 +906,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         date.day == _date.day &&
         log.favorite == _favorite;
   }
+
+  String _submittedMarkdown() => logMarkdownFrom(_editor);
 
   static String _normaliseLogMarkdown(String value) => value
       .replaceAll('\r\n', '\n')
@@ -1028,7 +1028,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   }
 
   Future<void> _close() async {
-    if (_posting) return;
+    if (_posting || _closing) return;
+    _closing = true;
     if (_postedReference != null) {
       final typeId = _postedTypeId;
       if (typeId != null) {
@@ -1062,7 +1063,11 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         ],
       ),
     );
-    if (discard == true && mounted) _discard();
+    if (discard == true && mounted) {
+      _discard();
+      return;
+    }
+    _closing = false;
   }
 
   @override

@@ -13,9 +13,7 @@ void main() {
   SavedLogDraft draft() => SavedLogDraft(
     typeId: 3,
     date: DateTime(2026, 11, 1, 12),
-    deltaJson: jsonEncode([
-      {'insert': 'TFTC\n'},
-    ]),
+    markdown: 'TFTC',
     favorite: true,
     trackables: const {'TB1': TrackableActionKind.visit},
     problem: 'logWet',
@@ -28,7 +26,7 @@ void main() {
 
     expect(read.typeId, 3);
     expect(read.date, DateTime(2026, 11, 1, 12));
-    expect(read.deltaJson, draft().deltaJson);
+    expect(read.markdown, 'TFTC');
     expect(read.favorite, isTrue);
     expect(read.trackables, const {'TB1': TrackableActionKind.visit});
     expect(read.problem, 'logWet');
@@ -40,9 +38,7 @@ void main() {
       SavedLogDraft(
         typeId: 2,
         date: DateTime(2026, 11, 1, 12),
-        deltaJson: jsonEncode([
-          {'insert': 'TFTC\n'},
-        ]),
+        markdown: 'TFTC',
       ),
     );
 
@@ -53,7 +49,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'logDraft.GC1': jsonEncode({
         'date': DateTime(2026, 1, 1).toIso8601String(),
-        'delta': '[]',
+        'markdown': '',
         'problem': 45,
       }),
     });
@@ -65,6 +61,36 @@ void main() {
     SharedPreferences.setMockInitialValues({'logDraft.GC1': 'not json'});
 
     expect(await store.read('GC1'), isNull);
+  });
+
+  test('a missing draft text reads as null', () async {
+    SharedPreferences.setMockInitialValues({
+      'logDraft.GC1': jsonEncode({
+        'date': DateTime(2026, 1, 1).toIso8601String(),
+      }),
+    });
+
+    expect(await store.read('GC1'), isNull);
+  });
+
+  test('an old rich-text draft keeps its words', () async {
+    SharedPreferences.setMockInitialValues({
+      'logDraft.GC1': jsonEncode({
+        'date': DateTime(2026, 1, 1).toIso8601String(),
+        'delta': jsonEncode([
+          {'insert': 'Found '},
+          {
+            'insert': 'it',
+            'attributes': {'bold': true},
+          },
+          {'insert': '\n'},
+        ]),
+      }),
+    });
+
+    final read = (await store.read('GC1'))!;
+
+    expect(read.markdown, 'Found it\n');
   });
 
   test('clear removes the key', () async {
@@ -91,7 +117,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'logDraft.GC1': jsonEncode({
         'date': DateTime(2026, 1, 1).toIso8601String(),
-        'delta': '[]',
+        'markdown': '',
         'trackables': {'TB1': 'dance'},
       }),
     });

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' show SemanticsAction;
 
@@ -54,9 +53,11 @@ void main() {
     LogEditTarget? editing,
     CacheDetails? details,
     String? siteDateFormat,
+    NavigatorObserver? observer,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
+        navigatorObservers: [?observer],
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF388E3C)),
         ),
@@ -148,6 +149,13 @@ void main() {
       .document
       .toPlainText()
       .trim();
+
+  Finder photoField(int index) => find
+      .descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      )
+      .at(index);
 
   Future<void> openProblems(WidgetTester tester) async {
     await tester.tap(tile('Report a problem'));
@@ -275,6 +283,17 @@ void main() {
       isTrue,
     );
     expect(logger.createCalls, 0);
+  });
+
+  testWidgets('typed html tags become markdown before posting', (tester) async {
+    await open(tester);
+    type(tester, '<p>Found <strong>it</strong></p>');
+    await tester.pump();
+
+    await tester.tap(find.text('Post find'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.markdown, 'Found **it**');
   });
 
   testWidgets('posting sends the draft and pops with the type', (tester) async {
@@ -557,8 +576,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('photo-0')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), 'Red Bug');
-    await tester.enterText(find.byType(TextField).at(1), 'On the trail');
+    await tester.enterText(photoField(0), 'Red Bug');
+    await tester.enterText(photoField(1), 'On the trail');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     type(tester, 'TFTC');
@@ -831,9 +850,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 2,
       date: DateTime(2026, 11, 1, 12),
-      deltaJson: jsonEncode([
-        {'insert': 'TFTC\n'},
-      ]),
+      markdown: 'TFTC',
       trackables: const {'TB20': TrackableActionKind.visit},
     );
     await open(tester);
@@ -1106,7 +1123,7 @@ void main() {
     await addPhoto(tester);
     await tester.tap(find.byKey(const ValueKey('photo-0')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), 'Red Bug');
+    await tester.enterText(photoField(0), 'Red Bug');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     type(tester, 'TFTC');
@@ -1136,7 +1153,7 @@ void main() {
     await addPhoto(tester);
     await tester.tap(find.byKey(const ValueKey('photo-0')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), 'Red Bug');
+    await tester.enterText(photoField(0), 'Red Bug');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     type(tester, 'TFTC');
@@ -1168,9 +1185,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 3,
       date: DateTime(2026, 11, 1, 12),
-      deltaJson: jsonEncode([
-        {'insert': 'TFTC\n'},
-      ]),
+      markdown: 'TFTC',
       trackables: const {'TB0': TrackableActionKind.visit},
     );
     await open(tester);
@@ -1192,9 +1207,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 3,
       date: DateTime(2026, 11, 1, 12),
-      deltaJson: jsonEncode([
-        {'insert': 'TFTC\n'},
-      ]),
+      markdown: 'TFTC',
     );
     await open(tester);
 
@@ -1207,7 +1220,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(store.writes, 1);
-    expect(store.saved['GC12345']!.deltaJson, contains('TFTC'));
+    expect(store.saved['GC12345']!.markdown, contains('TFTC'));
+  });
+
+  testWidgets('formatting a draft writes it again', (tester) async {
+    await open(tester);
+    type(tester, 'Found it');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(store.writes, 1);
+
+    final editor = tester.widget<LogEditor>(find.byType(LogEditor));
+    editor.controller.updateSelection(
+      const TextSelection(baseOffset: 0, extentOffset: 8),
+      ChangeSource.local,
+    );
+    await tester.pump();
+    final bold = tester
+        .widgetList<QuillToolbarToggleStyleButton>(
+          find.byType(QuillToolbarToggleStyleButton),
+        )
+        .firstWhere((button) => button.attribute == Attribute.bold);
+    await tester.tap(find.byWidget(bold));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(store.writes, 2);
+    expect(store.saved['GC12345']!.markdown, '**Found it**');
   });
 
   testWidgets('pausing the app writes the draft', (tester) async {
@@ -1217,7 +1254,7 @@ void main() {
     await tester.pump();
 
     expect(store.writes, greaterThanOrEqualTo(1));
-    expect(store.saved['GC12345']!.deltaJson, contains('TFTC'));
+    expect(store.saved['GC12345']!.markdown, contains('TFTC'));
   });
 
   testWidgets('closing while the form is loading keeps the saved draft', (
@@ -1227,9 +1264,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 2,
       date: DateTime(2026, 11, 1, 12),
-      deltaJson: jsonEncode([
-        {'insert': 'TFTC\n'},
-      ]),
+      markdown: 'TFTC',
     );
     await open(tester, settle: false);
 
@@ -1248,9 +1283,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 2,
       date: DateTime.now(),
-      deltaJson: jsonEncode([
-        {'insert': 'old text\n'},
-      ]),
+      markdown: 'old text',
     );
     await open(tester);
     setText(tester, '');
@@ -1377,7 +1410,7 @@ void main() {
     await reveal(tester, find.byKey(const ValueKey('photo-0')));
     await tester.tap(find.byKey(const ValueKey('photo-0')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), 'The view');
+    await tester.enterText(photoField(0), 'The view');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
@@ -1417,7 +1450,7 @@ void main() {
     await addPhoto(tester);
     await tester.tap(find.byKey(const ValueKey('photo-1')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), 'New photo');
+    await tester.enterText(photoField(0), 'New photo');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
@@ -1472,12 +1505,12 @@ void main() {
     await reveal(tester, find.byKey(const ValueKey('photo-0')));
     await tester.tap(find.byKey(const ValueKey('photo-0')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), 'Changed');
+    await tester.enterText(photoField(0), 'Changed');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('photo-0')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(0), 'The gate');
+    await tester.enterText(photoField(0), 'The gate');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
@@ -1514,7 +1547,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 2,
       date: DateTime(2026, 12, 7, 12),
-      deltaJson: '[{"insert":"draft\\n"}]',
+      markdown: 'draft',
     );
     await open(tester, editing: sampleEdit);
     type(tester, ' changed');
@@ -1877,9 +1910,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 2,
       date: DateTime(2026, 11, 1, 12),
-      deltaJson: jsonEncode([
-        {'insert': 'TFTC\n'},
-      ]),
+      markdown: 'TFTC',
     );
     await open(tester);
 
@@ -2105,9 +2136,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 45,
       date: DateTime(2026, 12, 1, 12),
-      deltaJson: jsonEncode([
-        {'insert': 'This geocacher reported that the logbook is wet.\n'},
-      ]),
+      markdown: 'This geocacher reported that the logbook is wet.',
       problem: 'logWet',
     );
     await open(tester);
@@ -2151,9 +2180,7 @@ void main() {
     store.saved['GC12345'] = SavedLogDraft(
       typeId: 45,
       date: DateTime(2026, 12, 1, 12),
-      deltaJson: jsonEncode([
-        {'insert': 'This geocacher reported that the logbook is wet.\n'},
-      ]),
+      markdown: 'This geocacher reported that the logbook is wet.',
       problem: 'logWet',
     );
     await open(tester);
@@ -2193,6 +2220,22 @@ void main() {
     expect(grid.left - screen.left, closeTo(screen.right - grid.right, 1));
     expect(button.width, 528);
     expect(button.left, grid.left);
+  });
+
+  testWidgets('two quick close taps pop the form once', (tester) async {
+    final observer = _PopObserver();
+    store.clearGate = Completer<void>();
+    await open(tester, observer: observer);
+    final before = observer.pops;
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump();
+    store.clearGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(observer.pops - before, 1);
   });
 
   testWidgets('the log editor scrolls above the keyboard when it opens', (
@@ -2237,6 +2280,7 @@ class _MemoryDraftStore implements LogDraftStore {
   int reads = 0;
   int writes = 0;
   int clears = 0;
+  Completer<void>? clearGate;
 
   @override
   Future<SavedLogDraft?> read(String geocode) async {
@@ -2253,7 +2297,18 @@ class _MemoryDraftStore implements LogDraftStore {
   @override
   Future<void> clear(String geocode) async {
     clears++;
+    final gate = clearGate;
+    if (gate != null) await gate.future;
     saved.remove(geocode);
+  }
+}
+
+class _PopObserver extends NavigatorObserver {
+  int pops = 0;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    pops++;
   }
 }
 
