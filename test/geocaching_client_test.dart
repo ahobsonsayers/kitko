@@ -258,6 +258,98 @@ void main() {
     expect((await store.cookies())['gspkauth'], 'tok123');
   });
 
+  test('two searches read each session storage key once', () async {
+    final storage = _CountingStorage();
+    final store = SessionStore(storage);
+    await store.save({'gspkauth': 'tok123'});
+    await store.saveUserAgent('TestUA/1.0');
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        return Response(fixtureRaw, 200);
+      }),
+    );
+
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    await client.searchViewport(lat: 51.46, lon: -2.60, box: box);
+
+    expect(storage.reads['gc_session_cookies'], 1);
+    expect(storage.reads['gc_user_agent'], 1);
+  });
+
+  test('parallel searches read each session storage key once', () async {
+    final storage = _CountingStorage()..gateNextRead = true;
+    final store = SessionStore(storage);
+    await store.save({'gspkauth': 'tok123'});
+    await store.saveUserAgent('TestUA/1.0');
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        return Response(fixtureRaw, 200);
+      }),
+    );
+
+    final first = client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    await storage.readEntered.future;
+    final second = client.searchViewport(lat: 51.46, lon: -2.60, box: box);
+    storage.releaseRead.complete();
+    await Future.wait([first, second]);
+
+    expect(storage.reads['gc_session_cookies'], 1);
+    expect(storage.reads['gc_user_agent'], 1);
+  });
+
+  test('a Set-Cookie merge refreshes the cached headers', () async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    await store.saveUserAgent('TestUA/1.0');
+    var searches = 0;
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        searches++;
+        if (searches == 1) {
+          return Response(
+            fixtureRaw,
+            200,
+            headers: {'set-cookie': 'extra=1; Path=/'},
+          );
+        }
+        return Response(fixtureRaw, 200);
+      }),
+    );
+
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+
+    expect(requests.last.headers['Cookie'], 'gspkauth=tok123; extra=1');
+  });
+
+  test('resetSession rereads changed session cookies', () async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    await store.saveUserAgent('TestUA/1.0');
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        return Response(fixtureRaw, 200);
+      }),
+    );
+
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    client.resetSession();
+    await store.save({'gspkauth': 'new-session'});
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+
+    expect(requests.last.headers['Cookie'], 'gspkauth=new-session');
+  });
+
   test(
     'waitForCookieWrites waits for in-flight merge before a clear',
     () async {
@@ -889,6 +981,24 @@ void main() {
     );
     expect(requests, hasLength(1));
   });
+}
+
+class _CountingStorage extends InMemorySecureStorage {
+  final reads = <String, int>{};
+  bool gateNextRead = false;
+  final readEntered = Completer<void>();
+  final releaseRead = Completer<void>();
+
+  @override
+  Future<String?> read(String key) async {
+    reads[key] = (reads[key] ?? 0) + 1;
+    if (gateNextRead) {
+      gateNextRead = false;
+      readEntered.complete();
+      await releaseRead.future;
+    }
+    return super.read(key);
+  }
 }
 
 class _GatedWriteStorage implements SecureStorageGateway {

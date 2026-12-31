@@ -134,7 +134,12 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     this.now = DateTime.now,
   }) {
     _rawClient = client ?? http.Client();
-    _client = _CookieSavingClient(_rawClient, _session, () => _sessionEpoch);
+    _client = _CookieSavingClient(
+      _rawClient,
+      _session,
+      () => _sessionEpoch,
+      _invalidateHeaders,
+    );
   }
 
   static const _base = 'https://www.geocaching.com';
@@ -194,12 +199,28 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// account hub must not read it twice.
   UserProfile? _cachedProfile;
 
+  /// Session headers are cached per session and refreshed on cookie changes.
+  Map<String, String> _cachedCookies = const {};
+  String? _cachedUserAgent;
+  bool _headersLoaded = false;
+  Future<void>? _headerLoad;
+  int _headersVersion = 0;
+
+  void _invalidateHeaders() {
+    _headersVersion++;
+    _headersLoaded = false;
+    _headerLoad = null;
+    _cachedCookies = const {};
+    _cachedUserAgent = null;
+  }
+
   /// Forgets everything the current session earned: the token and every page
   /// parsed with it. A new sign-in must not read the previous user's pages.
   void resetSession() {
     _sessionEpoch++;
     _clearToken();
     _csrf = null;
+    _invalidateHeaders();
     _cachedProfile = null;
     _cards.clear();
     _resetDnf();
@@ -739,8 +760,28 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// The header set an established third-party client sends: the User-Agent
   /// the login WebView was captured with plus the client name, and the
   /// client's own charset, language and XHR markers.
-  Future<Map<String, String>> _headers() async =>
-      _headersFor(await _session.cookies(), await _session.userAgent());
+  Future<Map<String, String>> _headers() async {
+    while (!_headersLoaded) {
+      final load = _headerLoad ??= _loadHeaders();
+      try {
+        await load;
+      } finally {
+        if (identical(_headerLoad, load)) _headerLoad = null;
+      }
+    }
+    return _headersFor(_cachedCookies, _cachedUserAgent);
+  }
+
+  Future<void> _loadHeaders() async {
+    final version = _headersVersion;
+    final epoch = _sessionEpoch;
+    final cookies = await _session.cookies();
+    final userAgent = await _session.userAgent();
+    if (_stale(epoch) || version != _headersVersion) return;
+    _cachedCookies = cookies;
+    _cachedUserAgent = userAgent;
+    _headersLoaded = true;
+  }
 
   /// The header set for the legacy HTML pages: the site treats them as normal
   /// page loads, not XHR calls.
@@ -1958,11 +1999,17 @@ class _UserLogsPager {
 /// Merges Set-Cookie replies into the stored session, so cookies the site
 /// issues mid-session (like the CSRF cookie) are sent on later requests.
 class _CookieSavingClient extends http.BaseClient {
-  _CookieSavingClient(this._inner, this._session, this._epoch);
+  _CookieSavingClient(
+    this._inner,
+    this._session,
+    this._epoch,
+    this._onCookiesSaved,
+  );
 
   final http.Client _inner;
   final SessionStore _session;
   final int Function() _epoch;
+  final void Function() _onCookiesSaved;
   Future<void> _cookieQueue = Future<void>.value();
 
   bool _stale(int epoch) => epoch != _epoch();
@@ -2017,6 +2064,8 @@ class _CookieSavingClient extends http.BaseClient {
       });
       if (_stale(epoch)) return;
       await _session.save(merged);
+      if (_stale(epoch)) return;
+      _onCookiesSaved();
     } on Exception {
       // A storage failure must not fail a response the site already sent.
     }
