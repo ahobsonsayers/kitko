@@ -1,3 +1,5 @@
+import 'package:kitko/api/log_kind.dart';
+
 /// The site's cache availability.
 enum CacheStatus { active, disabled, archived, unknown }
 
@@ -185,7 +187,10 @@ class Cache {
   /// and Webcam Photo Taken are finds; a Did Not Find only shows when no find
   /// exists.
   Cache afterLog(int logTypeId) => switch (logTypeId) {
-    2 || 10 || 11 => copyWith(userFound: true, userDidNotFind: false),
+    _ when isFindLogType(logTypeId) => copyWith(
+      userFound: true,
+      userDidNotFind: false,
+    ),
     3 => copyWith(userDidNotFind: true),
     _ => this,
   };

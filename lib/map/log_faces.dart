@@ -1,30 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:kitko/api/cache_details.dart';
+import 'package:kitko/api/log_kind.dart';
+import 'package:kitko/log/log_type.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import 'cache_pin.dart';
 
-/// What a log says about the cache: the answer, or the kind of activity.
-enum LogKind { found, dnf, note, maintenance, other }
+export 'package:kitko/api/log_kind.dart' show LogKind;
 
-const _foundTypes = {'found it', 'attended', 'webcam photo taken'};
-const _dnfTypes = {"didn't find it"};
-const _noteTypes = {'write note'};
-const _maintenanceTypes = {
-  'needs maintenance',
-  'owner maintenance',
-  'owner attention requested',
-  'reviewer attention requested',
-};
-
-LogKind logKindOf(String type) {
-  final normalised = type.trim().replaceAll('\u2019', "'").toLowerCase();
-  if (_foundTypes.contains(normalised)) return LogKind.found;
-  if (_dnfTypes.contains(normalised)) return LogKind.dnf;
-  if (_maintenanceTypes.contains(normalised)) return LogKind.maintenance;
-  if (_noteTypes.contains(normalised)) return LogKind.note;
-  return LogKind.other;
-}
+LogKind logKindOf(String type) => LogType.fromName(type)?.kind ?? LogKind.other;
 
 /// One log's status, as the face the pins and lists already wear.
 class LogFace extends StatelessWidget {

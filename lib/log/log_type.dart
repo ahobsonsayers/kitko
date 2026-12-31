@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kitko/api/log_kind.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 /// One kind of log the site offers, keyed by its numeric id.
@@ -10,7 +11,7 @@ class LogType {
     this.id,
     this.label,
     this.icon, {
-    this.isFind = false,
+    this.kind = LogKind.other,
     this.confirms = false,
   });
 
@@ -18,26 +19,45 @@ class LogType {
   final String label;
   final IconData icon;
 
+  /// What the log says about the cache.
+  final LogKind kind;
+
   /// Whether the site counts this log as a find.
-  final bool isFind;
+  bool get isFind => kind == LogKind.found;
 
   /// Whether the log reports a problem, so the form asks first.
   final bool confirms;
 
   static const all = <int, LogType>{
-    2: LogType(2, 'Found it', PhosphorIconsFill.smiley, isFind: true),
-    3: LogType(3, "Didn't find it", PhosphorIconsFill.smileySad),
-    4: LogType(4, 'Write note', PhosphorIconsFill.notepad),
+    2: LogType(2, 'Found it', PhosphorIconsFill.smiley, kind: LogKind.found),
+    3: LogType(
+      3,
+      "Didn't find it",
+      PhosphorIconsFill.smileySad,
+      kind: LogKind.dnf,
+    ),
+    4: LogType(4, 'Write note', PhosphorIconsFill.notepad, kind: LogKind.note),
     5: LogType(5, 'Archive', PhosphorIconsFill.archive, confirms: true),
-    7: LogType(7, 'Reviewer attention', PhosphorIconsFill.flag, confirms: true),
+    7: LogType(
+      7,
+      'Reviewer attention',
+      PhosphorIconsFill.flag,
+      kind: LogKind.maintenance,
+      confirms: true,
+    ),
 
     9: LogType(9, 'Will attend', PhosphorIconsFill.calendarCheck),
-    10: LogType(10, 'Attended', PhosphorIconsFill.usersThree, isFind: true),
+    10: LogType(
+      10,
+      'Attended',
+      PhosphorIconsFill.usersThree,
+      kind: LogKind.found,
+    ),
     11: LogType(
       11,
       'Webcam photo taken',
       PhosphorIconsFill.camera,
-      isFind: true,
+      kind: LogKind.found,
     ),
     12: LogType(12, 'Unarchive', PhosphorIconsFill.archiveBox),
     18: LogType(18, 'Post reviewer note', PhosphorIconsFill.sealCheck),
@@ -53,9 +73,15 @@ class LogType {
       45,
       'Report a problem',
       PhosphorIconsFill.wrench,
+      kind: LogKind.maintenance,
       confirms: true,
     ),
-    46: LogType(46, 'Owner maintenance', PhosphorIconsFill.wrench),
+    46: LogType(
+      46,
+      'Owner maintenance',
+      PhosphorIconsFill.wrench,
+      kind: LogKind.maintenance,
+    ),
     47: LogType(47, 'Update coordinates', PhosphorIconsFill.crosshair),
     74: LogType(74, 'Announcement', PhosphorIconsFill.megaphone),
     76: LogType(76, 'Submit for review', PhosphorIconsFill.paperPlaneTilt),

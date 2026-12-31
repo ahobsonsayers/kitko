@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kitko/api/log_kind.dart';
 import 'package:kitko/log/log_type.dart';
 
 void main() {
@@ -42,6 +43,30 @@ void main() {
     expect(LogType.of(45)!.confirms, isTrue);
     expect(LogType.of(7)!.confirms, isTrue);
     expect(LogType.of(5)!.confirms, isTrue);
+  });
+
+  test('found types and the shared find id set agree', () {
+    final findIds = {
+      for (final type in LogType.all.values)
+        if (type.isFind) type.id,
+    };
+    expect(findIds, findLogTypeIds);
+  });
+
+  test('legacy names take the kind of their current label', () {
+    const legacyLabels = {
+      'Needs maintenance': 'Report a problem',
+      'Owner attention requested': 'Report a problem',
+      'Needs archived': 'Reviewer attention',
+      'Reviewer attention requested': 'Reviewer attention',
+    };
+    for (final MapEntry(key: legacy, value: label) in legacyLabels.entries) {
+      expect(
+        LogType.fromName(legacy)?.kind,
+        LogType.fromName(label)?.kind,
+        reason: legacy,
+      );
+    }
   });
 
   test('the site names find their types', () {

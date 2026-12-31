@@ -10,6 +10,7 @@ import 'package:kitko/api/cache_details_loader.dart';
 import 'package:kitko/api/cache_logger.dart';
 import 'package:kitko/api/cache_page_parser.dart';
 import 'package:kitko/api/coordinate_parser.dart';
+import 'package:kitko/api/log_kind.dart';
 import 'package:kitko/api/log_models.dart';
 import 'package:kitko/api/log_page_parser.dart';
 import 'package:kitko/api/trackable.dart';
@@ -424,9 +425,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   Future<void> _fillFoundDates(SearchPage page) async {
     final epoch = _sessionEpoch;
     final deadline = DateTime.now().add(logDateTimeout);
-    // Found it, Attended and Webcam Photo Taken are the log types the site
-    // counts as finds. Each has its own My Logs filter.
-    const foundLts = [2, 10, 11];
+    // Each find type has its own My Logs filter.
+    final foundLts = findLogTypeIds.toList();
     const pageBudget = 10;
     bool allDated() => page.caches.every(
       (cache) => _isLab(cache) || _foundDates.containsKey(cache.geocode),
@@ -1416,7 +1416,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       typeName: typeName,
       lat: point.lat,
       lon: point.lon,
-      userFound: logType == 2 || logType == 10 || logType == 11,
+      userFound: logType != null && isFindLogType(logType),
       userDidNotFind: logType == 3,
       premiumOnly: premiumOnly,
     );
