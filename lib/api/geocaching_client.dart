@@ -843,10 +843,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   @override
-  Future<LogFormInfo> loadLogForm(String geocode) async {
-    final response = await _writeGet(
-      Uri.parse('$_base/live/geocache/$geocode/log'),
-    );
+  Future<LogFormInfo> loadLogForm(String geocode, {String? logCode}) async {
+    final path = logCode == null
+        ? '/live/geocache/$geocode/log'
+        : '/live/geocache/$geocode/log/$logCode/edit';
+    final response = await _writeGet(Uri.parse('$_base$path'));
     final html = utf8.decode(response.bodyBytes, allowMalformed: true);
     if (_isSignInPage(html_parser.parse(html))) throw SessionExpiredException();
     // A browser page can change shape. The write does not need it: a normal

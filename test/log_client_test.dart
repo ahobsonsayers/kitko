@@ -58,6 +58,17 @@ void main() {
     expect(page.headers['Authorization'], 'Bearer at-1');
   });
 
+  test('an edit reads the log edit page', () async {
+    final client = clientWith((_) async => Response(logPage, 200));
+
+    await client.loadLogForm('GC12345', logCode: 'GL1');
+
+    final page = requests.singleWhere(
+      (r) => r.url.path == '/live/geocache/GC12345/log/GL1/edit',
+    );
+    expect(page.headers['Authorization'], 'Bearer at-1');
+  });
+
   test('a page we cannot read falls back to the local types', () async {
     final client = clientWith(
       (_) async => Response('<html>sign in</html>', 200),

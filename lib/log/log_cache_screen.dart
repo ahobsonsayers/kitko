@@ -178,8 +178,19 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     }
   }
 
-  List<LogType> get _types =>
-      _info == null ? const [] : LogType.selectable(_info!.logTypes);
+  List<LogType> get _types {
+    final info = _info;
+    return info == null ? const [] : _selectableTypes(info);
+  }
+
+  List<LogType> _selectableTypes(LogFormInfo info) {
+    final editing = widget.editing;
+    return LogType.selectable([
+      ...info.logTypes,
+      if (editing != null && !info.logTypes.contains(editing.typeId))
+        editing.typeId,
+    ]);
+  }
 
   bool get _photosChanged {
     final original = widget.editing?.photos ?? const <LogEditPhoto>[];
@@ -281,9 +292,12 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       _sessionExpired = false;
     });
     try {
-      final info = await widget.logger.loadLogForm(widget.cache.geocode);
+      final info = await widget.logger.loadLogForm(
+        widget.cache.geocode,
+        logCode: widget.editing?.code,
+      );
       if (!mounted) return;
-      final types = LogType.selectable(info.logTypes);
+      final types = _selectableTypes(info);
       setState(() {
         _info = info;
         _loading = false;

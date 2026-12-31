@@ -2931,7 +2931,7 @@ class _CardLogger extends FakeDetailsLoader implements CacheLogger {
   Completer<void>? deleteGate;
 
   @override
-  Future<LogFormInfo> loadLogForm(String geocode) async =>
+  Future<LogFormInfo> loadLogForm(String geocode, {String? logCode}) async =>
       const LogFormInfo(logTypes: [2]);
 
   @override

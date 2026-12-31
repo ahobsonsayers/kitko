@@ -1359,6 +1359,25 @@ void main() {
     expect(store.clears, 0);
   });
 
+  testWidgets('an edit reads the log edit page and keeps its type', (
+    tester,
+  ) async {
+    logger.form = const LogFormInfo(logTypes: [2, 4]);
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 10,
+        date: DateTime(2026, 12, 1, 12),
+        html: '<p>TFTC</p>',
+        favorite: false,
+      ),
+    );
+
+    expect(logger.lastFormCode, 'GL1');
+    expect(find.text('Attended'), findsOneWidget);
+  });
+
   testWidgets('edit mode removes an existing photo on save', (tester) async {
     await open(
       tester,

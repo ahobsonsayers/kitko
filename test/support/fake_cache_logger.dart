@@ -62,6 +62,7 @@ class FakeCacheLogger implements CacheLogger {
   int deletePhotoCalls = 0;
 
   LogDraft? lastDraft;
+  String? lastFormCode;
   Uint8List? lastPhoto;
   String? lastUploadedCode;
   String? describedName;
@@ -71,8 +72,9 @@ class FakeCacheLogger implements CacheLogger {
   final calls = <String>[];
 
   @override
-  Future<LogFormInfo> loadLogForm(String geocode) async {
+  Future<LogFormInfo> loadLogForm(String geocode, {String? logCode}) async {
     formCalls++;
+    lastFormCode = logCode;
     final gate = formGate;
     if (gate != null) return gate.future;
     final error = formError;

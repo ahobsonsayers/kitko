@@ -8,7 +8,8 @@ import 'user_profile.dart';
 /// the form can be tested without a website session.
 abstract interface class CacheLogger {
   /// The site's log page for [geocode]: its type list and the first inventory.
-  Future<LogFormInfo> loadLogForm(String geocode);
+  /// An edit reads [logCode]'s own edit page, as c:geo does.
+  Future<LogFormInfo> loadLogForm(String geocode, {String? logCode});
 
   /// How many favourite points the account may still give, or null.
   Future<int?> loadFavoritePoints(String referenceCode);
