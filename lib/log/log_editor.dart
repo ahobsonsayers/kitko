@@ -146,6 +146,13 @@ bool _containsHtml(String text) {
   return false;
 }
 
+bool _hasMarkupTag(String text) {
+  for (final match in _htmlCandidate.allMatches(text)) {
+    if (!_isTextTag(match.group(0)!, text)) return true;
+  }
+  return false;
+}
+
 /// Escapes tag-like text that only looks like HTML before the parser runs.
 String _protectTextTags(String html) {
   return html.replaceAllMapped(_htmlCandidate, (match) {
@@ -205,7 +212,13 @@ String logMarkdownFromHtml(String html) {
 void _appendMarkdown(Iterable<dom.Node> nodes, StringBuffer out) {
   for (final node in nodes) {
     if (node is dom.Text) {
-      out.write(node.data);
+      // Old logs can hold HTML once more encoded as text.
+      if (_hasMarkupTag(node.data)) {
+        final nested = html_parser.parseFragment(_protectTextTags(node.data));
+        _appendMarkdown(nested.nodes, out);
+      } else {
+        out.write(node.data);
+      }
     } else if (node is dom.Element) {
       _appendElement(node, out);
     }

@@ -58,6 +58,24 @@ void main() {
     }
   });
 
+  test('escaped html tags in old logs become markdown', () {
+    for (final (html, expected) in [
+      ('&lt;p&gt;One&lt;br /&gt;Two&lt;/p&gt;', 'One\nTwo'),
+      ('&lt;div&gt;One&lt;/div&gt;&lt;div&gt;Two&lt;/div&gt;', 'One\n\nTwo'),
+      ('&lt;p&gt;Found &lt;GC1234&gt;&lt;/p&gt;', 'Found <GC1234>'),
+      (
+        '&lt;p&gt;Found &lt;strong&gt;it&lt;/strong&gt;&lt;/p&gt;',
+        'Found **it**',
+      ),
+    ]) {
+      expect(logMarkdownFromHtml(html), expected, reason: html);
+    }
+    final document = Document.fromJson(
+      logDeltaJsonFromHtml('&lt;p&gt;One&lt;br /&gt;Two&lt;/p&gt;'),
+    );
+    expect(document.toPlainText().trim(), 'One\nTwo');
+  });
+
   test('angle bracket text survives beside site html', () {
     expect(logMarkdownFromHtml('<p>Found <GC1234></p>'), 'Found <GC1234>');
     expect(logMarkdownFromHtml('<p>a <b and c> d</p>'), 'a <b and c> d');
