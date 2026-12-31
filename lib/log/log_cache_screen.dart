@@ -779,7 +779,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       return;
     }
     final text = _editor.document.toPlainText().trim();
-    if (text.isEmpty && !_isEdit) {
+    if (text.isEmpty) {
       setState(() => _textError = 'Add a comment before posting');
       _editorKey.currentState?.requestFocus();
       return;

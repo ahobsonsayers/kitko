@@ -1815,24 +1815,23 @@ void main() {
     expect(result, 3);
   });
 
-  testWidgets('a log with no text can still be saved', (tester) async {
-    await open(
-      tester,
-      editing: LogEditTarget(
-        code: 'GL1',
-        typeId: 3,
-        date: DateTime(2026, 12, 1, 12),
-        html: '',
-        favorite: false,
-      ),
-    );
+  for (final (name, text) in [('no text', ''), ('only spaces', '   ')]) {
+    testWidgets('an edit with $name cannot be saved', (tester) async {
+      await open(tester, editing: sampleEdit);
+      setText(tester, text);
+      await tester.pump();
 
-    await tester.tap(find.text('Save changes'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
 
-    expect(logger.updateCalls, 1);
-    expect(result, 3);
-  });
+      expect(logger.updateCalls, 0);
+      expect(result, isNull);
+      expect(
+        find.text('Add a comment before posting', skipOffstage: false),
+        findsOneWidget,
+      );
+    });
+  }
 
   testWidgets('a favourite find turned into a note sends no favourite', (
     tester,
