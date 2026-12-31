@@ -30,6 +30,7 @@ void main() {
     String body = '',
     int searchStatus = 200,
     int tokenStatus = 200,
+    String? tokenBody,
   }) async {
     final store = SessionStore(InMemorySecureStorage());
     await store.save({'gspkauth': 'tok123', 'other': 'v'});
@@ -41,6 +42,7 @@ void main() {
         if (request.url.path.contains('oauth/token')) {
           tokenCalls++;
           if (tokenStatus != 200) return Response('', tokenStatus);
+          if (tokenBody != null) return Response(tokenBody, 200);
           return tokenResponse();
         }
         return Response(body.isEmpty ? fixtureRaw : body, searchStatus);
@@ -268,6 +270,19 @@ void main() {
       );
     },
   );
+
+  test('a 200 sign-in page for the token routes to sign-in', () async {
+    final client = await clientWith(
+      tokenBody:
+          '<html><form action="/account/signin">'
+          '<input name="UsernameOrEmail"></form></html>',
+    );
+    await expectLater(
+      client.searchViewport(lat: 51.45, lon: -2.59, box: box),
+      throwsA(isA<SessionExpiredException>()),
+    );
+    expect(tokenCalls, greaterThanOrEqualTo(1));
+  });
 
   test('a missing longitude is skipped, not a pin at lon 0', () async {
     final client = await clientWith(

@@ -1574,6 +1574,10 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       }
       throw SearchFailedException(response.statusCode);
     }
+    if (_isSignInBody(response.body)) {
+      _clearToken();
+      throw SessionExpiredException();
+    }
     final json = _decodeJsonOrNull(response.body);
     if (json is! Map<String, dynamic>) {
       throw SearchFailedException(-1);
