@@ -103,6 +103,7 @@ void main() {
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
         clearCookies: () async {},
+        clearImageCache: () async {},
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
       ),
@@ -159,6 +160,7 @@ void main() {
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
         clearCookies: () async {},
+        clearImageCache: () async {},
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
       ),
@@ -521,6 +523,7 @@ void main() {
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
         clearCookies: () async {},
+        clearImageCache: () async {},
       ),
     );
     await tester.pump();
@@ -540,6 +543,75 @@ void main() {
     expect(client.resets, 1, reason: 'the next sign-in must start clean');
     expect(await SharedPreferencesSearchHistoryStore().read(), isEmpty);
     expect(await SharedPreferencesLogDraftStore().read('GC12345'), isNull);
+  });
+
+  testWidgets('logging out forgets the stored view and cached images', (
+    tester,
+  ) async {
+    final gateway = InMemorySecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'tok'});
+    final viewStore = FakeViewStore((lat: 48.86, lon: 2.35));
+    var cacheClears = 0;
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        if (request.url.path.contains('serverparameters/params')) {
+          return Response(
+            '{"user:info":{"isLoggedIn":true,"username":"MapFan"}}',
+            200,
+          );
+        }
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+        viewStore: viewStore,
+        clearCookies: () async {},
+        clearImageCache: () async {
+          cacheClears++;
+        },
+        loginBuilder: (context, _, onLoggedIn) =>
+            TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Log out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
+    await tester.pumpAndSettle();
+
+    expect(viewStore.stored, isNull);
+    expect(cacheClears, 1);
+
+    await tester.tap(find.text('Log in to Geocaching'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.tap(find.text('STUB-LOGIN'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      tester.widget<HomeShell>(find.byType(HomeShell)).initialView,
+      isNull,
+    );
   });
 
   testWidgets('disposing the app closes its client once', (tester) async {
@@ -579,6 +651,7 @@ void main() {
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
         clearCookies: () async {},
+        clearImageCache: () async {},
       ),
     );
     await tester.pump();
@@ -632,6 +705,7 @@ void main() {
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
         clearCookies: () async {},
+        clearImageCache: () async {},
       ),
     );
     await tester.pump();
@@ -673,6 +747,7 @@ void main() {
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
         clearCookies: () async {},
+        clearImageCache: () async {},
       ),
     );
     await tester.pump();
@@ -734,6 +809,7 @@ void main() {
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
         clearCookies: () async {},
+        clearImageCache: () async {},
         loginBuilder: (context, session, onLoggedIn) => TextButton(
           onPressed: () async {
             await session.save({'gspkauth': 'new'});

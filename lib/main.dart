@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/auth/login_screen.dart';
 import 'package:kitko/auth/session_store.dart';
@@ -58,6 +59,7 @@ class KitkoApp extends StatefulWidget {
     this.themeStore,
     this.searchHistoryStore,
     this.clearCookies,
+    this.clearImageCache,
     this.initialThemeMode = ThemeMode.system,
   });
 
@@ -72,6 +74,9 @@ class KitkoApp extends StatefulWidget {
 
   /// Test seam for the WebView cookie store; production clears the real one.
   final Future<void> Function()? clearCookies;
+
+  /// Test seam for clearing cached images; production empties the cache.
+  final Future<void> Function()? clearImageCache;
 
   /// Read before the first frame so a stored dark theme never flashes light.
   final ThemeMode initialThemeMode;
@@ -168,10 +173,22 @@ class _KitkoAppState extends State<KitkoApp> {
       final clearCookies =
           widget.clearCookies ?? WebviewCookieManager().clearCookies;
       await _ignore(clearCookies);
+      final clearView =
+          widget.viewStore?.clear ?? SharedPreferencesMapViewStore().clear;
+      await _ignore(clearView);
+      final clearImages = widget.clearImageCache ?? _clearImageCache;
+      await _ignore(clearImages);
       await _drainDrafts();
     } finally {
+      _initialView = null;
       if (mounted) setState(() => _clearing = false);
     }
+  }
+
+  Future<void> _clearImageCache() async {
+    await DefaultCacheManager().emptyCache();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
   }
 
   Future<void> _clearStoredSession() async {

@@ -12,6 +12,9 @@ abstract interface class MapViewStore {
 
   /// Replaces the stored view; a failed write costs the next launch's start.
   Future<void> save(MapView view);
+
+  /// Forgets the stored view so the next boot starts fresh.
+  Future<void> clear();
 }
 
 /// The view in shared preferences, under one key.
@@ -46,6 +49,15 @@ class SharedPreferencesMapViewStore implements MapViewStore {
       );
     } on Object {
       // A failed save must not break backgrounding.
+    }
+  }
+
+  @override
+  Future<void> clear() async {
+    try {
+      await (await SharedPreferences.getInstance()).remove(_key);
+    } on Object {
+      // A failed clear costs privacy on the next boot, not a crash.
     }
   }
 }

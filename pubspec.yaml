@@ -22,6 +22,7 @@ dependencies:
   flutter_tabler_icons: ^1.43.0
   flutter_widget_from_html_core: ^0.17.4
   cached_network_image: ^4.0.7
+  flutter_cache_manager: ^3.5.0
   latlong2: ^0.9.1
   phosphor_glyphs: ^2.1.2+2
   geolocator: ^14.1.2

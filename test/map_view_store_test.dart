@@ -26,6 +26,15 @@ void main() {
     expect(await store.read(), (lat: 48.86, lon: 2.35));
   });
 
+  test('clear forgets the stored view', () async {
+    final store = SharedPreferencesMapViewStore();
+    await store.save((lat: 48.86, lon: 2.35));
+
+    await store.clear();
+
+    expect(await store.read(), isNull);
+  });
+
   test('corrupt and impossible stored views are ignored', () async {
     for (final raw in [
       'not json',

@@ -15,4 +15,9 @@ class FakeViewStore implements MapViewStore {
     stored = view;
     saves++;
   }
+
+  @override
+  Future<void> clear() async {
+    stored = null;
+  }
 }
