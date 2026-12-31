@@ -14,6 +14,7 @@ import 'package:kitko/log/log_edit_target.dart';
 import 'package:kitko/log/log_editor.dart';
 import 'package:kitko/log/my_logs_fetch.dart';
 import 'package:kitko/log/log_type.dart';
+import 'package:kitko/widgets/error_retry_row.dart';
 
 /// My own logs on one cache: see them, edit one, or delete one.
 class MyLogsScreen extends StatefulWidget {
@@ -303,15 +304,10 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         if (_error != null) ...[
-          Text(
-            _error!,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-          TextButton(
-            onPressed: () => unawaited(_load()),
-            child: const Text('Retry'),
+          ErrorRetryRow(
+            message: _error!,
+            onRetry: () => unawaited(_load()),
+            padding: EdgeInsets.zero,
           ),
           const SizedBox(height: 12),
         ],

@@ -6,6 +6,7 @@ import '../api/geocaching_client.dart';
 import '../map/map_reference.dart';
 import '../widgets/cache_summary_tile.dart';
 import '../widgets/error_card.dart';
+import '../widgets/error_retry_row.dart';
 
 /// One of the user's lists, each a paged search of their own logs.
 class PagedCacheList extends StatefulWidget {
@@ -185,14 +186,10 @@ class _PagedCacheListState extends State<PagedCacheList> {
 
   Widget _footer() {
     if (_error != null) {
-      return Padding(
+      return ErrorRetryRow(
+        message: _error!,
+        onRetry: () => _load(),
         padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Expanded(child: Text(_error!)),
-            TextButton(onPressed: () => _load(), child: const Text('Retry')),
-          ],
-        ),
       );
     }
     if (_loading) {

@@ -13,6 +13,7 @@ import 'package:kitko/log/log_cache_screen.dart';
 import 'package:kitko/log/my_logs_screen.dart';
 import 'package:kitko/format/coordinates.dart';
 import 'package:kitko/format/date.dart';
+import 'package:kitko/widgets/error_retry_row.dart';
 import 'package:kitko/widgets/external_link.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
@@ -201,7 +202,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
           if (_loadingPage && page == null)
             const _DetailSkeleton(key: ValueKey('details-loading')),
           if (_pageError != null)
-            _ErrorRow(
+            ErrorRetryRow(
               key: const ValueKey('details-error'),
               message: _pageError!,
               onRetry: () => unawaited(_card!.refreshPage()),
@@ -349,7 +350,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
             label: 'Loading photos…',
           ),
         if (_galleryError != null)
-          _ErrorRow(
+          ErrorRetryRow(
             key: const ValueKey('photos-error'),
             message: _galleryError!,
             onRetry: () => unawaited(_card!.retryGallery()),
@@ -484,7 +485,7 @@ class _CacheDetailsViewState extends State<CacheDetailsView>
             label: 'Loading logs…',
           ),
         if (_logsError != null)
-          _ErrorRow(
+          ErrorRetryRow(
             key: const ValueKey('logs-error'),
             message: _logsError!,
             onRetry: () => unawaited(_card!.retryLogs()),
@@ -1441,26 +1442,6 @@ class _LoadingRow extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(child: Text(label)),
-        ],
-      ),
-    );
-  }
-}
-
-class _ErrorRow extends StatelessWidget {
-  const _ErrorRow({super.key, required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
-      child: Row(
-        children: [
-          Expanded(child: Text(message)),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
         ],
       ),
     );

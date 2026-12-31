@@ -12,6 +12,7 @@ import '../api/geocaching_client.dart';
 import '../api/trackable.dart';
 import '../map/map_reference.dart';
 import '../widgets/cache_summary_tile.dart';
+import '../widgets/error_retry_row.dart';
 import '../widgets/external_link.dart';
 import 'place_search.dart';
 import 'search_history_store.dart';
@@ -705,7 +706,12 @@ class _SearchScreenState extends State<SearchScreen> {
       controller: _scroll,
       children: [
         if (suggestions.isNotEmpty) ..._recentItems(theme, suggestions),
-        for (final notice in _notices) _buildNotice(theme, notice),
+        for (final notice in _notices)
+          ErrorRetryRow(
+            message: notice,
+            onRetry: _submit,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          ),
         if (_nameLocal) _buildLocalNote(theme),
         if (_caches.isNotEmpty) ...[
           _sectionHeader(theme, 'Caches'),
@@ -812,26 +818,6 @@ class _SearchScreenState extends State<SearchScreen> {
           onTap: () => _rerun(term),
         ),
     ];
-  }
-
-  Widget _buildNotice(ThemeData theme, String notice) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              notice,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.error,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(onPressed: _submit, child: const Text('Retry')),
-        ],
-      ),
-    );
   }
 
   Widget _sectionHeader(ThemeData theme, String title) {

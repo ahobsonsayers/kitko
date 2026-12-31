@@ -15,6 +15,7 @@ import '../api/error_message.dart';
 import '../api/geocaching_client.dart';
 import '../theme/motion.dart';
 import '../theme/scroll_feel.dart';
+import '../widgets/error_retry_row.dart';
 import 'cache_filter.dart';
 import 'cache_filter_sheet.dart';
 import 'cache_pin.dart';
@@ -1773,26 +1774,16 @@ class _MapScreenState extends State<MapScreen>
                 right: 16,
                 bottom: 24,
                 child: Card(
-                  child: Padding(
+                  child: ErrorRetryRow(
+                    // The position error comes first: without a fix the map
+                    // cannot centre on the user at all.
+                    message: _locationError ?? _searchError!,
+                    onRetry: _retry,
+                    onDismiss: _errorDismissible && _locationError == null
+                        ? _dismissSearchError
+                        : null,
+                    dismissKey: const ValueKey('dismiss-search-error'),
                     padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        // The position error comes first: without a fix the map
-                        // cannot centre on the user at all.
-                        Expanded(child: Text(_locationError ?? _searchError!)),
-                        if (_errorDismissible && _locationError == null)
-                          IconButton(
-                            key: const ValueKey('dismiss-search-error'),
-                            tooltip: 'Dismiss',
-                            onPressed: _dismissSearchError,
-                            icon: const Icon(Icons.close),
-                          ),
-                        TextButton(
-                          onPressed: _retry,
-                          child: const Text('Retry'),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
               ),
