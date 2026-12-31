@@ -775,6 +775,17 @@ void main() {
       name: 'Red Bug',
       description: '',
     );
+
+    final put = requests.singleWhere(
+      (r) => r.url.path == '/api/live/v1/images/GL123/g1/replace',
+    );
+    expect(put.method, 'PUT');
+    expect(put.headers['CSRF-Token'], 'csrf-1');
+    expect(put.headers['content-type'], contains('multipart/form-data'));
+    final raw = String.fromCharCodes(put.bodyBytes);
+    expect(raw, contains('name="name"'));
+    expect(raw, contains('Red Bug'));
+    expect(raw, isNot(contains('name="description"')));
   });
 
   test('deleteLogPhoto sends the log code and guid', () async {
