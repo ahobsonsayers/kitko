@@ -6,6 +6,12 @@ import 'package:latlong2/latlong.dart';
 /// What the map still needs for a settled view.
 enum CacheFetchNeed { none, quiet, visible }
 
+class CacheFetchPlan {
+  const CacheFetchPlan(this.need, this.missing);
+  final CacheFetchNeed need;
+  final LatLng? missing;
+}
+
 class _Area {
   _Area({
     required this.box,
@@ -183,23 +189,30 @@ class LoadedCacheStore {
         cache.hasCoordinates && _inBox(view, cache.lat, cache.lon),
   ).map((item) => item.cache).toList();
 
-  CacheFetchNeed fetchNeed(SearchBox view, DateTime now) {
+  CacheFetchPlan fetchPlan(SearchBox view, DateTime now) {
     final missing = missingPoint(view, now);
-    if (missing == null) return CacheFetchNeed.none;
-    if (_areas.any((area) => area.coversView(view))) {
-      return CacheFetchNeed.quiet;
+    if (missing == null) {
+      return const CacheFetchPlan(CacheFetchNeed.none, null);
     }
-    return CacheFetchNeed.visible;
+    final need = _areas.any((area) => area.coversView(view))
+        ? CacheFetchNeed.quiet
+        : CacheFetchNeed.visible;
+    return CacheFetchPlan(need, missing);
   }
 
+  CacheFetchNeed fetchNeed(SearchBox view, DateTime now) =>
+      fetchPlan(view, now).need;
+
   LatLng? missingPoint(SearchBox view, DateTime now) {
+    final fresh = [
+      for (final area in _areas)
+        if (area.isFresh(now, ttl)) area,
+    ];
     for (var latStep = 0; latStep <= 4; latStep++) {
       final lat = view.minLat + (view.maxLat - view.minLat) * latStep / 4;
       for (var lonStep = 0; lonStep <= 4; lonStep++) {
         final lon = view.minLon + (view.maxLon - view.minLon) * lonStep / 4;
-        final covered = _areas.any(
-          (area) => area.isFresh(now, ttl) && area.coversPoint(lat, lon),
-        );
+        final covered = fresh.any((area) => area.coversPoint(lat, lon));
         if (!covered) return LatLng(lat, lon);
       }
     }

@@ -625,7 +625,8 @@ class _MapScreenState extends State<MapScreen>
       setState(_rebuildMarkers);
     }
     final now = DateTime.now();
-    final need = _store.fetchNeed(visible, now);
+    final plan = _store.fetchPlan(visible, now);
+    final need = plan.need;
     if (need == CacheFetchNeed.none) {
       _cancelSettleSearch();
       _settleLoader();
@@ -651,7 +652,7 @@ class _MapScreenState extends State<MapScreen>
     final showLoader = need == CacheFetchNeed.visible;
     final hasCachedPins = _store.cachesIn(visible).isNotEmpty;
     final origin = showLoader && hasCachedPins
-        ? (_store.missingPoint(visible, now) ?? camera.center)
+        ? (plan.missing ?? camera.center)
         : camera.center;
     _cancelSettleSearch();
     _settleSearch = Timer(_settleDelay, () {

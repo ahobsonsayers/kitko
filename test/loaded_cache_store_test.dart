@@ -104,6 +104,31 @@ void main() {
   });
 
   test(
+    'fetchPlan matches fetchNeed and missingPoint for none, quiet and visible',
+    () {
+      final empty = LoadedCacheStore();
+      final visible = empty.fetchPlan(view, at);
+      expect(visible.need, empty.fetchNeed(view, at));
+      expect(visible.need, CacheFetchNeed.visible);
+      expect(visible.missing, empty.missingPoint(view, at));
+
+      final store = LoadedCacheStore()
+        ..storeComplete(box: view, caches: pins, now: at);
+      final fresh = store.fetchPlan(view, at);
+      expect(fresh.need, store.fetchNeed(view, at));
+      expect(fresh.need, CacheFetchNeed.none);
+      expect(fresh.missing, store.missingPoint(view, at));
+      expect(fresh.missing, isNull);
+
+      final later = at.add(const Duration(minutes: 10, seconds: 1));
+      final stale = store.fetchPlan(view, later);
+      expect(stale.need, store.fetchNeed(view, later));
+      expect(stale.need, CacheFetchNeed.quiet);
+      expect(stale.missing, store.missingPoint(view, later));
+    },
+  );
+
+  test(
     'capped answers keep their view and reach and miss ground beyond it',
     () {
       const origin = LatLng(51.45, -2.55);
