@@ -132,7 +132,10 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     this.probeTimeout = _defaultProbeTimeout,
     this.logDateTimeout = _defaultLogDateTimeout,
     this.now = DateTime.now,
-  }) : _client = _CookieSavingClient(client ?? http.Client(), _session);
+  }) {
+    _rawClient = client ?? http.Client();
+    _client = _CookieSavingClient(_rawClient, _session, () => _sessionEpoch);
+  }
 
   static const _base = 'https://www.geocaching.com';
   static const _tokenPath = '/account/oauth/token';
@@ -167,7 +170,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   static const _rad = '16000';
 
   final SessionStore _session;
-  final http.Client _client;
+  late final http.Client _rawClient;
+  late final _CookieSavingClient _client;
 
   /// How long [probeSession] waits for the site to answer.
   final Duration probeTimeout;
@@ -183,6 +187,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// When the cached bearer token stops being safe to reuse.
   DateTime? _tokenExpiry;
 
+  /// Bumped on [resetSession] so stale work cannot write state back.
+  int _sessionEpoch = 0;
+
   /// The account's profile, read once per session; the search row and the
   /// account hub must not read it twice.
   UserProfile? _cachedProfile;
@@ -190,7 +197,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// Forgets everything the current session earned: the token and every page
   /// parsed with it. A new sign-in must not read the previous user's pages.
   void resetSession() {
+    _sessionEpoch++;
     _clearToken();
+    _csrf = null;
     _cachedProfile = null;
     _cards.clear();
     _resetDnf();
@@ -198,6 +207,11 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     _foundDates.clear();
     _labDates = null;
   }
+
+  bool _stale(int epoch) => epoch != _sessionEpoch;
+
+  /// Waits for any in-flight cookie merge so teardown's clear is not undone.
+  Future<void> waitForCookieWrites() => _client._cookieQueue;
 
   /// The cache card's fetches, kept for the app run; only successes are stored
   /// so a Retry starts a fresh request.
@@ -225,7 +239,12 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     if (card != null) _cards[key] = card;
   }
 
-  void _rememberCard(String key, void Function(_CardCache card) update) {
+  void _rememberCard(
+    String key,
+    void Function(_CardCache card) update,
+    int epoch,
+  ) {
+    if (_stale(epoch)) return;
     final card = _cards.remove(key) ?? _CardCache();
     update(card);
     _cards[key] = card;
@@ -235,21 +254,25 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   /// Keeps a card page, newest last, so the cap drops the oldest whole card.
-  void _rememberDetails(CacheDetails details) {
+  void _rememberDetails(CacheDetails details, int epoch) {
     _rememberCard(details.geocode.toUpperCase(), (card) {
       if (card.details?.galleryGuid != details.galleryGuid) {
         card.gallery = null;
       }
       card.details = details;
-    });
+    }, epoch);
   }
 
-  void _rememberLogs(String geocode, List<CacheLog> logs) {
-    _rememberCard(geocode.toUpperCase(), (card) => card.logs = logs);
+  void _rememberLogs(String geocode, List<CacheLog> logs, int epoch) {
+    _rememberCard(geocode.toUpperCase(), (card) => card.logs = logs, epoch);
   }
 
-  void _rememberGallery(String geocode, List<CacheImage> photos) {
-    _rememberCard(geocode.toUpperCase(), (card) => card.gallery = photos);
+  void _rememberGallery(String geocode, List<CacheImage> photos, int epoch) {
+    _rememberCard(
+      geocode.toUpperCase(),
+      (card) => card.gallery = photos,
+      epoch,
+    );
   }
 
   /// The DNF list is built lazily from My Logs and cached per refresh.
@@ -332,6 +355,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     int skip = 0,
     bool includeLogDates = false,
   }) async {
+    final epoch = _sessionEpoch;
     final page = await _searchPage(
       _searchUri(
         fb: username,
@@ -344,6 +368,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       ),
       allowMissingPremiumCoordinates: true,
     );
+    if (_stale(epoch)) throw SessionExpiredException();
     if (!includeLogDates) return page;
     if (skip == 0) {
       _foundLogs.clear();
@@ -356,8 +381,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       await _fillFoundDates(page).timeout(logDateTimeout);
     } on TimeoutException {
       // The list must still load; the abandoned pass keeps only dates.
-      _foundLogs.clear();
+      if (!_stale(epoch)) _foundLogs.clear();
     }
+    if (_stale(epoch)) throw SessionExpiredException();
 
     final dates = <String, String>{};
     for (final cache in page.caches) {
@@ -373,6 +399,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   Future<void> _fillFoundDates(SearchPage page) async {
+    final epoch = _sessionEpoch;
     final deadline = DateTime.now().add(logDateTimeout);
     // Found it, Attended and Webcam Photo Taken are the log types the site
     // counts as finds. Each has its own My Logs filter.
@@ -383,7 +410,9 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     );
 
     final headers = await _htmlHeaders();
+    if (_stale(epoch)) return;
     for (final lt in foundLts) {
+      if (_stale(epoch)) return;
       if (allDated() || !DateTime.now().isBefore(deadline)) break;
       try {
         final pager = _foundLogs.putIfAbsent(
@@ -397,6 +426,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
             DateTime.now().isBefore(deadline)) {
           await pager.readNext(headers);
           pagesRead++;
+          if (_stale(epoch)) return;
           for (final entry in pager.entries) {
             _foundDates.putIfAbsent(entry.geocode, () => entry.date);
           }
@@ -418,6 +448,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
     final remaining = deadline.difference(DateTime.now());
     final labDates = _labDates ?? await _readLabDates(remaining);
+    if (_stale(epoch)) return;
     _labDates = labDates;
     for (final cache in labCaches) {
       final date =
@@ -447,16 +478,20 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
   Future<Map<String, String>> _readLabDates(Duration timeout) async {
     if (timeout <= Duration.zero) return const {};
+    final epoch = _sessionEpoch;
     try {
       final headers = await _htmlHeaders();
+      if (_stale(epoch)) return const {};
       var response = await _client
           .get(Uri.parse(_labLogsUrl), headers: headers)
           .timeout(timeout);
+      if (_stale(epoch)) return const {};
       var document = _labDocument(response);
       if (_isSignInPage(document)) {
         response = await _client
             .get(Uri.parse(_labLoginUrl), headers: headers)
             .timeout(timeout);
+        if (_stale(epoch)) return const {};
         document = _labDocument(response);
       }
       if (response.statusCode != 200 || _isSignInPage(document)) {
@@ -670,12 +705,15 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     ({double lat, double lon})? distanceOrigin,
     bool allowMissingPremiumCoordinates = false,
   }) async {
+    final epoch = _sessionEpoch;
     var response = await _search(uri);
+    if (_stale(epoch)) throw SessionExpiredException();
     // A cached token can go stale while the website session is still fine:
     // refresh it once and retry before giving up.
     if (_authFailed(response.statusCode)) {
       _clearToken();
       response = await _search(uri);
+      if (_stale(epoch)) throw SessionExpiredException();
       if (_authFailed(response.statusCode)) {
         _clearToken();
         throw SessionExpiredException();
@@ -742,7 +780,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   ) async {
     final http.Response response;
     try {
-      response = await _client
+      response = await _rawClient
           .get(
             Uri.parse('$_base$_tokenPath'),
             headers: _headersFor(cookies, userAgent),
@@ -767,6 +805,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// still a 200, so `isLoggedIn` decides whether the session is alive.
   @override
   Future<UserProfile> profile() async {
+    final epoch = _sessionEpoch;
     final cached = _cachedProfile;
     if (cached != null) return cached;
     final response = await _client
@@ -775,6 +814,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           headers: await _headers(),
         )
         .timeout(_timeout);
+    if (_stale(epoch)) throw SessionExpiredException();
     _checkStatus(response);
     final body = utf8.decode(response.bodyBytes, allowMalformed: true);
     final start = body.indexOf('{');
@@ -828,14 +868,17 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// A page fetch that uses the bearer token, refreshing it once if the site
   /// rejects a cached token while the cookie session is still live.
   Future<http.Response> _writeGet(Uri uri) async {
+    final epoch = _sessionEpoch;
     var response = await _client
         .get(uri, headers: await _writeHeaders())
         .timeout(_timeout);
+    if (_stale(epoch)) throw SessionExpiredException();
     if (_authFailed(response.statusCode)) {
       _clearToken();
       response = await _client
           .get(uri, headers: await _writeHeaders())
           .timeout(_timeout);
+      if (_stale(epoch)) throw SessionExpiredException();
       if (_authFailed(response.statusCode)) _clearToken();
     }
     _checkStatus(response);
@@ -898,6 +941,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     Future<http.Response> Function(String csrf) send, {
     bool refreshFirst = true,
   }) async {
+    final epoch = _sessionEpoch;
     Future<http.Response> attempt({required bool refresh}) async {
       final csrf = await _csrfToken(refresh: refresh);
       return send(csrf);
@@ -905,14 +949,18 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
 
     try {
       final response = await attempt(refresh: refreshFirst);
+      if (_stale(epoch)) throw SessionExpiredException();
       if (response.statusCode != 403) return response;
     } on SessionExpiredException {
+      if (_stale(epoch)) rethrow;
       // A stale bearer token can make the CSRF fetch answer 403.
     }
     // A 403 can mean a stale CSRF token or a stale bearer token. Refresh both.
     _clearToken();
     _csrf = null;
-    return attempt(refresh: true);
+    final response = await attempt(refresh: true);
+    if (_stale(epoch)) throw SessionExpiredException();
+    return response;
   }
 
   void _clearToken() {
@@ -1091,11 +1139,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   String? _csrf;
 
   Future<String> _csrfToken({bool refresh = false}) async {
+    final epoch = _sessionEpoch;
     final cached = _csrf;
     if (!refresh && cached != null) return cached;
     final response = await _client
         .get(Uri.parse('$_base/api/auth/csrf'), headers: await _writeHeaders())
         .timeout(_timeout);
+    if (_stale(epoch)) throw SessionExpiredException();
     _checkStatus(response);
     if (_isSignInBody(response.body)) throw SessionExpiredException();
     final decoded = _decodeJsonOrNull(response.body);
@@ -1251,6 +1301,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   Future<Cache> _lookupCodePage(String code) async {
+    final epoch = _sessionEpoch;
     final response = await _client
         .get(
           Uri.parse('$_base/geocache/$code')
@@ -1258,6 +1309,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           headers: await _headers(),
         )
         .timeout(_timeout);
+    if (_stale(epoch)) throw SessionExpiredException();
     if (response.statusCode == 404) {
       throw CacheLookupException('No cache with code $code');
     }
@@ -1329,6 +1381,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     try {
       _rememberDetails(
         parseCacheDetailsDocument(document, html, geocode: cache.geocode),
+        epoch,
       );
     } on FormatException {
       // No card details on this page; the pin is still usable.
@@ -1346,6 +1399,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     String geocode, {
     bool refresh = false,
   }) async {
+    final epoch = _sessionEpoch;
     final code = geocode.trim().toUpperCase();
     if (!refresh) {
       final cached = _cards[code]?.details;
@@ -1361,6 +1415,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           headers: await _headers(),
         )
         .timeout(_timeout);
+    if (_stale(epoch)) throw SessionExpiredException();
     if (response.statusCode == 404) {
       _cards.remove(code);
       throw CacheGoneException(code);
@@ -1378,7 +1433,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     } on FormatException {
       throw CacheDetailsException('Could not read cache $code');
     }
-    _rememberDetails(details);
+    _rememberDetails(details, epoch);
     return details;
   }
 
@@ -1389,6 +1444,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     bool refresh = false,
     int logPage = 1,
   }) async {
+    final epoch = _sessionEpoch;
     final code = page.geocode.toUpperCase();
     if (logPage == 1 && !refresh) {
       final cached = _cards[code]?.logs;
@@ -1398,7 +1454,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       }
     }
     final logs = await _fetchLogbook(page, logPage: logPage);
-    if (logPage == 1) _rememberLogs(code, logs);
+    if (_stale(epoch)) throw SessionExpiredException();
+    if (logPage == 1) _rememberLogs(code, logs, epoch);
     return logs;
   }
 
@@ -1408,6 +1465,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     CacheDetails page, {
     bool refresh = false,
   }) async {
+    final epoch = _sessionEpoch;
     final code = page.geocode.toUpperCase();
     if (!refresh) {
       final cached = _cards[code]?.gallery;
@@ -1425,12 +1483,13 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           headers: await _headers(),
         )
         .timeout(_timeout);
+    if (_stale(epoch)) throw SessionExpiredException();
     _checkStatus(response);
     final body = utf8.decode(response.bodyBytes, allowMalformed: true);
     if (_isSignInBody(body)) throw SessionExpiredException();
 
     final photos = parseGallery(body);
-    _rememberGallery(code, photos);
+    _rememberGallery(code, photos, epoch);
     return photos;
   }
 
@@ -1553,6 +1612,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   }
 
   Future<String> _authorization(Map<String, String> headers) async {
+    final epoch = _sessionEpoch;
     final cached = _token;
     final expiry = _tokenExpiry;
     if (cached != null && (expiry == null || now().isBefore(expiry))) {
@@ -1562,6 +1622,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final response = await _client
         .get(Uri.parse('$_base$_tokenPath'), headers: headers)
         .timeout(_timeout);
+    if (_stale(epoch)) throw SessionExpiredException();
     if (response.statusCode != 200) {
       if (response.statusCode == 429) {
         throw RateLimitedException(_retryAfter(response));
@@ -1897,24 +1958,30 @@ class _UserLogsPager {
 /// Merges Set-Cookie replies into the stored session, so cookies the site
 /// issues mid-session (like the CSRF cookie) are sent on later requests.
 class _CookieSavingClient extends http.BaseClient {
-  _CookieSavingClient(this._inner, this._session);
+  _CookieSavingClient(this._inner, this._session, this._epoch);
 
   final http.Client _inner;
   final SessionStore _session;
+  final int Function() _epoch;
   Future<void> _cookieQueue = Future<void>.value();
+
+  bool _stale(int epoch) => epoch != _epoch();
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final epoch = _epoch();
     final response = await _inner.send(request);
     final headers = response.headersSplitValues['set-cookie'];
-    if (headers != null) await _saveCookies(headers);
+    if (headers != null && !_stale(epoch)) {
+      await _saveCookies(headers, epoch);
+    }
     return response;
   }
 
   @override
   void close() => _inner.close();
 
-  Future<void> _saveCookies(List<String> headers) async {
+  Future<void> _saveCookies(List<String> headers, int epoch) async {
     final cookies = <String, String?>{};
     for (final header in headers) {
       try {
@@ -1931,14 +1998,15 @@ class _CookieSavingClient extends http.BaseClient {
     }
     if (cookies.isEmpty) return;
     final pending = _cookieQueue;
-    final next = pending.then((_) => _mergeCookies(cookies));
+    final next = pending.then((_) => _mergeCookies(cookies, epoch));
     _cookieQueue = next;
     await next;
   }
 
-  Future<void> _mergeCookies(Map<String, String?> cookies) async {
+  Future<void> _mergeCookies(Map<String, String?> cookies, int epoch) async {
     try {
       final current = await _session.cookies();
+      if (_stale(epoch)) return;
       final merged = {...current};
       cookies.forEach((name, value) {
         if (value == null || value.isEmpty) {
@@ -1947,6 +2015,7 @@ class _CookieSavingClient extends http.BaseClient {
           merged[name] = value;
         }
       });
+      if (_stale(epoch)) return;
       await _session.save(merged);
     } on Exception {
       // A storage failure must not fail a response the site already sent.

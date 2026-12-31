@@ -162,6 +162,140 @@ void main() {
     },
   );
 
+  test('a token reply after resetSession is not cached and fails', () async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    final tokenStarted = Completer<void>();
+    final tokenReply = Completer<Response>();
+    var tokenCalls = 0;
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) {
+          tokenCalls++;
+          if (tokenCalls == 1) {
+            tokenStarted.complete();
+            return tokenReply.future;
+          }
+          return tokenResponse('at-new');
+        }
+        return Response(fixtureRaw, 200);
+      }),
+    );
+
+    final first = client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    await tokenStarted.future;
+    client.resetSession();
+    tokenReply.complete(tokenResponse('at-old'));
+
+    await expectLater(first, throwsA(isA<SessionExpiredException>()));
+    expect(tokenCalls, 1);
+
+    await client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    expect(tokenCalls, 2);
+  });
+
+  test('a profile reply after resetSession is not cached', () async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    final profileStarted = Completer<void>();
+    final profileReply = Completer<Response>();
+    var profileCalls = 0;
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        profileCalls++;
+        if (profileCalls == 1) {
+          profileStarted.complete();
+          return profileReply.future;
+        }
+        return Response(
+          '{"user:info":{"isLoggedIn":true,"username":"NewUser"}}',
+          200,
+        );
+      }),
+    );
+
+    final first = client.profile();
+    await profileStarted.future;
+    client.resetSession();
+    profileReply.complete(
+      Response('{"user:info":{"isLoggedIn":true,"username":"OldUser"}}', 200),
+    );
+
+    await expectLater(first, throwsA(isA<SessionExpiredException>()));
+    final profile = await client.profile();
+    expect(profile.username, 'NewUser');
+    expect(profileCalls, 2);
+  });
+
+  test('a Set-Cookie search reply after resetSession is not stored', () async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'tok123'});
+    final searchStarted = Completer<void>();
+    final searchReply = Completer<Response>();
+    final client = GeocachingClient(
+      store,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        searchStarted.complete();
+        return searchReply.future;
+      }),
+    );
+
+    final search = client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+    await searchStarted.future;
+    client.resetSession();
+    searchReply.complete(
+      Response(
+        fixtureRaw,
+        200,
+        headers: {'set-cookie': 'gspkauth=stale; Path=/'},
+      ),
+    );
+
+    await expectLater(search, throwsA(isA<SessionExpiredException>()));
+    expect((await store.cookies())['gspkauth'], 'tok123');
+  });
+
+  test(
+    'waitForCookieWrites waits for in-flight merge before a clear',
+    () async {
+      final storage = _GatedWriteStorage();
+      final store = SessionStore(storage);
+      await store.save({'gspkauth': 'old'});
+      storage.gateNextWrite = true;
+      final client = GeocachingClient(
+        store,
+        client: MockClient((request) async {
+          if (request.url.path.contains('oauth/token')) return tokenResponse();
+          return Response(
+            fixtureRaw,
+            200,
+            headers: {'set-cookie': 'gspkauth=merged; Path=/'},
+          );
+        }),
+      );
+
+      final search = client.searchViewport(lat: 51.45, lon: -2.59, box: box);
+      await storage.writeEntered.future;
+      var drained = false;
+      final drain = client.waitForCookieWrites().then((_) => drained = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(drained, isFalse);
+      expect((await store.cookies())['gspkauth'], 'old');
+
+      storage.releaseWrite.complete();
+      await drain;
+      expect(drained, isTrue);
+      await search;
+      expect((await store.cookies())['gspkauth'], 'merged');
+
+      await store.clear();
+      expect(await store.cookies(), isEmpty);
+    },
+  );
+
   test('token and search requests carry the client identity headers', () async {
     final client = await clientWith();
 
@@ -600,6 +734,27 @@ void main() {
     },
   );
 
+  test('probeSession does not store Set-Cookie from the probe', () async {
+    final store = SessionStore(InMemorySecureStorage());
+    await store.save({'gspkauth': 'stored'});
+    final client = GeocachingClient(
+      store,
+      client: MockClient(
+        (request) async => Response(
+          tokenResponse().body,
+          200,
+          headers: {'set-cookie': 'gspkauth=probe; Path=/'},
+        ),
+      ),
+    );
+
+    expect(
+      await client.probeSession({'gspkauth': 'candidate'}, 'TestUA/1.0'),
+      SessionProbeResult.live,
+    );
+    expect((await store.cookies())['gspkauth'], 'stored');
+  });
+
   test('a refused session is not live', () async {
     final client = await clientWith(tokenStatus: 403);
 
@@ -734,4 +889,24 @@ void main() {
     );
     expect(requests, hasLength(1));
   });
+}
+
+class _GatedWriteStorage implements SecureStorageGateway {
+  final data = <String, String>{};
+  bool gateNextWrite = false;
+  final writeEntered = Completer<void>();
+  final releaseWrite = Completer<void>();
+
+  @override
+  Future<String?> read(String key) async => data[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (gateNextWrite) {
+      gateNextWrite = false;
+      writeEntered.complete();
+      await releaseWrite.future;
+    }
+    data[key] = value;
+  }
 }

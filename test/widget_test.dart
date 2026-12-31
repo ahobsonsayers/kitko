@@ -632,6 +632,191 @@ void main() {
     expect(await SharedPreferencesLogDraftStore().read('GC12345'), isNull);
   });
 
+  testWidgets('a failed session clear retries and the next boot stays out', (
+    tester,
+  ) async {
+    final gateway = _FailFirstClearStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'dead'});
+    gateway.failWrites = 2;
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+        clearCookies: () async {},
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+    final home = tester.widget<HomeShell>(find.byType(HomeShell));
+
+    home.onLogout();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Log in to Geocaching'), findsOneWidget);
+    expect(gateway.data['gc_session_cookies'] ?? '', isEmpty);
+    expect(
+      (await SharedPreferences.getInstance()).getBool(
+        'auth.sessionClearPending',
+      ),
+      isNot(true),
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (session) => GeocachingClient(
+          session,
+          client: MockClient((request) async => Response('', 200)),
+        ),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Log in to Geocaching'), findsOneWidget);
+    expect(find.byType(HomeShell), findsNothing);
+  });
+
+  testWidgets('a new login clears a pending clear marker', (tester) async {
+    final gateway = _FailFirstClearStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'dead'});
+    gateway.failWrites = 8;
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+        clearCookies: () async {},
+        loginBuilder: (context, session, onLoggedIn) => TextButton(
+          onPressed: () async {
+            await session.save({'gspkauth': 'new'});
+            onLoggedIn();
+          },
+          child: const Text('STUB-LOGIN'),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+    final home = tester.widget<HomeShell>(find.byType(HomeShell));
+
+    home.onLogout();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Log in to Geocaching'), findsOneWidget);
+    expect(
+      (await SharedPreferences.getInstance()).getBool(
+        'auth.sessionClearPending',
+      ),
+      isTrue,
+    );
+
+    gateway.failWrites = 0;
+    await tester.tap(find.text('Log in to Geocaching'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.tap(find.text('STUB-LOGIN'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(
+      (await SharedPreferences.getInstance()).getBool(
+        'auth.sessionClearPending',
+      ),
+      isNot(true),
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (session) => GeocachingClient(
+          session,
+          client: MockClient((request) async {
+            if (request.url.path.contains('oauth/token')) {
+              return tokenResponse();
+            }
+            return Response(_fixtureCacheBody, 200);
+          }),
+        ),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(HomeShell), findsOneWidget);
+    expect(find.text('Log in to Geocaching'), findsNothing);
+  });
+
+  testWidgets('a pending session clear fails closed on boot', (tester) async {
+    SharedPreferences.setMockInitialValues({'auth.sessionClearPending': true});
+    final gateway = RecordingSecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'dead'});
+    gateway.failing = true;
+
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (session) => GeocachingClient(
+          session,
+          client: MockClient((request) async => Response('', 200)),
+        ),
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Log in to Geocaching'), findsOneWidget);
+    expect(find.byType(HomeShell), findsNothing);
+    expect(
+      (await SharedPreferences.getInstance()).getBool(
+        'auth.sessionClearPending',
+      ),
+      isTrue,
+    );
+  });
+
   testWidgets('a theme change is not animated', (tester) async {
     await tester.pumpWidget(KitkoApp(sessionGateway: InMemorySecureStorage()));
     await tester.pump();
@@ -678,6 +863,23 @@ class FakeThemeStore implements ThemeStore {
   Future<void> save(ThemeMode value) async {
     saved = value;
     mode = value;
+  }
+}
+
+class _FailFirstClearStorage implements SecureStorageGateway {
+  final Map<String, String> data = {};
+  int failWrites = 0;
+
+  @override
+  Future<String?> read(String key) async => data[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (failWrites > 0) {
+      failWrites--;
+      throw Exception('write failed');
+    }
+    data[key] = value;
   }
 }
 

@@ -18,6 +18,7 @@ import 'package:kitko/search/search_history_store.dart';
 import 'package:kitko/theme/app_theme.dart';
 import 'package:kitko/theme/scroll_feel.dart';
 import 'package:kitko/theme/theme_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_cookie_manager_plus/webview_cookie_manager_plus.dart';
 
 Future<void> main() async {
@@ -91,6 +92,8 @@ class _KitkoAppState extends State<KitkoApp> {
   bool _clearing = false;
   bool _clearDrafts = false;
 
+  static const _sessionClearPendingKey = 'auth.sessionClearPending';
+
   @override
   void initState() {
     super.initState();
@@ -118,6 +121,15 @@ class _KitkoAppState extends State<KitkoApp> {
         _initialView = null;
       }
     }
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_sessionClearPendingKey) ?? false) {
+      try {
+        await _session.clear();
+        await prefs.remove(_sessionClearPendingKey);
+      } on Object {
+        return false;
+      }
+    }
     return _session.isLoggedIn();
   }
 
@@ -142,15 +154,41 @@ class _KitkoAppState extends State<KitkoApp> {
   /// Stale cookies and history must not survive; a new login waits for this
   /// cleanup so it cannot race it. Explicit logout also clears saved drafts.
   Future<void> _clearSession() async {
-    await _ignore(_session.clear);
-    await _ignore(_searchHistory.clear);
-    await _drainDrafts();
-    final clearCookies =
-        widget.clearCookies ?? WebviewCookieManager().clearCookies;
-    await _ignore(clearCookies);
-    await _drainDrafts();
-    if (!mounted) return;
-    setState(() => _clearing = false);
+    try {
+      await _ignore(_client.waitForCookieWrites);
+      await _clearStoredSession();
+      await _ignore(_searchHistory.clear);
+      await _drainDrafts();
+      final clearCookies =
+          widget.clearCookies ?? WebviewCookieManager().clearCookies;
+      await _ignore(clearCookies);
+      await _drainDrafts();
+    } finally {
+      if (mounted) setState(() => _clearing = false);
+    }
+  }
+
+  Future<void> _clearStoredSession() async {
+    SharedPreferences? prefs;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_sessionClearPendingKey, true);
+    } on Object {
+      prefs = null;
+    }
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await _session.clear();
+        try {
+          await prefs?.remove(_sessionClearPendingKey);
+        } on Object {
+          // Marker removal is best effort; a new login clears it too.
+        }
+        return;
+      } on Object {
+        // Retry once; the marker stays so the next boot clears first.
+      }
+    }
   }
 
   Future<void> _drainDrafts() async {
@@ -173,10 +211,18 @@ class _KitkoAppState extends State<KitkoApp> {
     _themeStore.save(mode).ignore();
   }
 
-  void _loggedIn() => setState(() {
-    _forceLogin = false;
-    _hasSession = Future.value(true);
-  });
+  void _loggedIn() {
+    unawaited(_ignore(_clearSessionClearPending));
+    setState(() {
+      _forceLogin = false;
+      _hasSession = Future.value(true);
+    });
+  }
+
+  Future<void> _clearSessionClearPending() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_sessionClearPendingKey);
+  }
 
   @override
   Widget build(BuildContext context) {
