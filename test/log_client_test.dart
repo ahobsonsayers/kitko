@@ -208,6 +208,7 @@ void main() {
 
   LogDraft draft({
     bool favorite = false,
+    bool? includeFavorite,
     List<TrackableAction> trackables = const [],
     List<String> imageGuids = const [],
   }) => LogDraft(
@@ -216,6 +217,7 @@ void main() {
     date: DateTime(2026, 12, 7, 14, 5),
     markdown: 'TFTC',
     favorite: favorite,
+    includeFavorite: includeFavorite ?? favorite,
     trackables: trackables,
     imageGuids: imageGuids,
   );
@@ -572,25 +574,71 @@ void main() {
     expect(creates, 2);
   });
 
-  test('a tRPC error message is shown', () async {
-    final client = writeClient(
-      create: (_) async => Response(
-        '[{"error":{"json":{"message":"You already logged this cache."}}}]',
-        400,
-      ),
-    );
-
-    expect(
-      client.createLog(draft()),
-      throwsA(
-        isA<LogPostException>().having(
-          (error) => error.message,
-          'message',
+  for (final (name, pattern, status, message, action)
+      in <
+        (
+          String,
+          String,
+          int,
+          String,
+          Future<Object?> Function(GeocachingClient),
+        )
+      >[
+        (
+          'a create',
+          'createGeocacheLog',
+          400,
           'You already logged this cache.',
+          (client) => client.createLog(draft()),
         ),
-      ),
-    );
-  });
+        (
+          'an update',
+          'updateGeocacheLog',
+          200,
+          'This log cannot be updated.',
+          (client) => client.updateLog('GL1', draft()),
+        ),
+        (
+          'a 200 delete',
+          'deleteGeocacheLog',
+          200,
+          'This log cannot be deleted.',
+          (client) => client.deleteLog('GL1'),
+        ),
+        (
+          'a 400 delete',
+          'deleteGeocacheLog',
+          400,
+          'This log cannot be deleted.',
+          (client) => client.deleteLog('GL1'),
+        ),
+      ]) {
+    test('$name refusal keeps the site message', () async {
+      final client = clientWith((request) async {
+        if (request.url.path == '/api/auth/csrf') {
+          return Response('{"csrfToken":"csrf-1"}', 200);
+        }
+        if (request.url.path.contains(pattern)) {
+          return Response(
+            '[{"error":{"json":{"message":"$message"}}}]',
+            status,
+          );
+        }
+        return Response('', 404);
+      });
+
+      await expectLater(
+        action(client),
+        throwsA(
+          isA<LogPostException>().having(
+            (error) => error.message,
+            'message',
+            message,
+          ),
+        ),
+      );
+    });
+  }
 
   test('uploadLogPhoto posts one jpeg part', () async {
     final picture = clientWith((request) async {
@@ -846,7 +894,10 @@ void main() {
         return Response('{"csrfToken":"csrf-1"}', 200);
       }
       if (request.url.path.contains('updateGeocacheLog')) {
-        return Response('', 200);
+        return Response(
+          '[{"result":{"data":{"logReferenceCode":"GL1"}}}]',
+          200,
+        );
       }
       return Response('', 404);
     });
@@ -869,28 +920,75 @@ void main() {
     expect(body['trackables'], isEmpty);
   });
 
-  test('an update without a favourite sends false, not nothing', () async {
-    final client = clientWith((request) async {
-      if (request.url.path == '/api/auth/csrf') {
-        return Response('{"csrfToken":"csrf-1"}', 200);
+  for (final (name, pattern, action, favorite, includeFavorite, expected)
+      in <
+        (
+          String,
+          String,
+          Future<void> Function(GeocachingClient, LogDraft),
+          bool,
+          bool,
+          bool?,
+        )
+      >[
+        (
+          'a basic account edit omits usedFavoritePoint',
+          'updateGeocacheLog',
+          (client, draft) => client.updateLog('GL1', draft),
+          false,
+          false,
+          null,
+        ),
+        (
+          'a basic account create omits usedFavoritePoint',
+          'createGeocacheLog',
+          (client, draft) async {
+            await client.createLog(draft);
+          },
+          false,
+          false,
+          null,
+        ),
+        (
+          'a premium edit without a favourite sends false',
+          'updateGeocacheLog',
+          (client, draft) => client.updateLog('GL1', draft),
+          false,
+          true,
+          false,
+        ),
+      ]) {
+    test(name, () async {
+      final client = clientWith((request) async {
+        if (request.url.path == '/api/auth/csrf') {
+          return Response('{"csrfToken":"csrf-1"}', 200);
+        }
+        if (request.url.path.contains(pattern)) {
+          return Response(
+            '[{"result":{"data":{"logReferenceCode":"GL1"}}}]',
+            200,
+          );
+        }
+        return Response('', 404);
+      });
+
+      await action(
+        client,
+        draft(favorite: favorite, includeFavorite: includeFavorite),
+      );
+
+      final call = requests.singleWhere((r) => r.url.path.contains(pattern));
+      final body =
+          ((jsonDecode(call.body) as Map<String, dynamic>)['0']
+                  as Map<String, dynamic>)['body']
+              as Map<String, dynamic>;
+      if (expected == null) {
+        expect(body.containsKey('usedFavoritePoint'), isFalse);
+      } else {
+        expect(body['usedFavoritePoint'], expected);
       }
-      if (request.url.path.contains('updateGeocacheLog')) {
-        return Response('', 200);
-      }
-      return Response('', 404);
     });
-
-    await client.updateLog('GL1', draft());
-
-    final call = requests.singleWhere(
-      (r) => r.url.path.contains('updateGeocacheLog'),
-    );
-    final body =
-        ((jsonDecode(call.body) as Map<String, dynamic>)['0']
-                as Map<String, dynamic>)['body']
-            as Map<String, dynamic>;
-    expect(body['usedFavoritePoint'], isFalse);
-  });
+  }
 
   test('a delete posts the code and a reason', () async {
     final client = clientWith((request) async {
@@ -951,32 +1049,6 @@ void main() {
     await expectLater(
       client.updateLog('GL1', draft()),
       throwsA(isA<SessionExpiredException>()),
-    );
-  });
-
-  test('a delete refusal keeps the site message', () async {
-    final client = clientWith((request) async {
-      if (request.url.path == '/api/auth/csrf') {
-        return Response('{"csrfToken":"csrf-1"}', 200);
-      }
-      if (request.url.path.contains('deleteGeocacheLog')) {
-        return Response(
-          '[{"error":{"json":{"message":"This log cannot be deleted."}}}]',
-          400,
-        );
-      }
-      return Response('', 404);
-    });
-
-    await expectLater(
-      client.deleteLog('GL1'),
-      throwsA(
-        isA<LogPostException>().having(
-          (error) => error.message,
-          'message',
-          'This log cannot be deleted.',
-        ),
-      ),
     );
   });
 

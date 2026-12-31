@@ -38,6 +38,7 @@ class LogDraft {
     required this.date,
     required this.markdown,
     this.favorite = false,
+    this.includeFavorite = false,
     this.trackables = const [],
     this.imageGuids = const [],
   });
@@ -47,6 +48,10 @@ class LogDraft {
   final DateTime date;
   final String markdown;
   final bool favorite;
+
+  /// Whether the write body includes usedFavoritePoint. c:geo sends it only
+  /// for premium accounts.
+  final bool includeFavorite;
   final List<TrackableAction> trackables;
 
   /// The photos already on the log, kept by an edit. Empty when creating.

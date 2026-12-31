@@ -798,6 +798,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       _error = null;
       _unknown = false;
     });
+    final favorite = _favorite && _canFavorite;
+    final includeFavorite = _profile?.isPremium == true;
     try {
       if (_isEdit) {
         await widget.logger.updateLog(
@@ -807,7 +809,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
             typeId: typeId,
             date: _date,
             markdown: _submittedMarkdown(),
-            favorite: _favorite && _canFavorite,
+            favorite: favorite,
+            includeFavorite: includeFavorite,
             imageGuids: _keptPhotoGuids,
           ),
         );
@@ -826,7 +829,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
           typeId: typeId,
           date: _date,
           markdown: _submittedMarkdown(),
-          favorite: _favorite && _canFavorite,
+          favorite: favorite,
+          includeFavorite: includeFavorite,
           trackables: trackables,
         ),
       );

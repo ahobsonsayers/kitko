@@ -890,15 +890,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   @override
   Future<String> createLog(LogDraft draft) async {
     final response = await _writeWithFreshCsrf((csrf) => _postLog(draft, csrf));
-    _checkWrite(response);
-    final body = _decodeJsonOrNull(response.body);
-    final reference = _logReference(body);
-    if (reference != null) return reference;
-    final message = _trpcMessage(body);
-    if (message != null) {
-      throw LogPostException(message, statusCode: response.statusCode);
-    }
-    throw SearchFailedException(-1);
+    return _writtenLogReference(response);
   }
 
   /// One CSRF refresh and resend, as the site's stale-token answer needs.
@@ -934,6 +926,24 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       _throwWriteFailure(response);
     }
     if (_isSignInBody(response.body)) throw SessionExpiredException();
+  }
+
+  /// A 2xx tRPC answer can carry `[0].error`, so check its message too.
+  void _checkTrpcError(Object? body, int statusCode) {
+    final message = _trpcMessage(body);
+    if (message != null) {
+      throw LogPostException(message, statusCode: statusCode);
+    }
+  }
+
+  /// Reads a log write's reply, or throws the site's answer.
+  String _writtenLogReference(http.Response response) {
+    _checkWrite(response);
+    final body = _decodeJsonOrNull(response.body);
+    _checkTrpcError(body, response.statusCode);
+    final reference = _logReference(body);
+    if (reference == null) throw SearchFailedException(-1);
+    return reference;
   }
 
   Never _throwWriteFailure(http.Response response) {
@@ -988,7 +998,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
     final response = await _writeWithFreshCsrf(
       (csrf) => _updateLog(code, draft, csrf),
     );
-    _checkWrite(response);
+    _writtenLogReference(response);
   }
 
   Future<http.Response> _updateLog(String code, LogDraft draft, String csrf) {
@@ -1002,7 +1012,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
           'logType': draft.typeId,
           'trackables': <Object>[],
           'geocacheReferenceCode': '',
-          'usedFavoritePoint': draft.favorite,
+          if (draft.includeFavorite) 'usedFavoritePoint': draft.favorite,
         },
       },
     };
@@ -1019,6 +1029,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       (csrf) => _deleteLog(code, csrf),
     );
     _checkWrite(response);
+    _checkTrpcError(_decodeJsonOrNull(response.body), response.statusCode);
   }
 
   Future<http.Response> _deleteLog(String code, String csrf) {
@@ -1051,7 +1062,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
                 },
           ],
           'geocacheReferenceCode': '',
-          if (draft.favorite) 'usedFavoritePoint': true,
+          if (draft.includeFavorite) 'usedFavoritePoint': draft.favorite,
         },
       },
     };
@@ -1171,6 +1182,7 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
       (csrf) => _deleteLogPhoto(logReferenceCode, guid, csrf),
     );
     _checkWrite(response);
+    _checkTrpcError(_decodeJsonOrNull(response.body), response.statusCode);
   }
 
   Future<http.Response> _deleteLogPhoto(

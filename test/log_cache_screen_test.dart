@@ -1378,6 +1378,53 @@ void main() {
     expect(find.text('Attended'), findsOneWidget);
   });
 
+  for (final (name, favorite, premium, expectedFavorite, expectedInclude) in [
+    (
+      'editing a favourite log keeps its favourite point',
+      true,
+      false,
+      true,
+      false,
+    ),
+    (
+      'a basic account edit omits usedFavoritePoint',
+      false,
+      false,
+      false,
+      false,
+    ),
+    (
+      'a premium edit without a favourite sends false',
+      false,
+      true,
+      false,
+      true,
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      logger.profileValue = UserProfile(
+        username: 'TestCacher',
+        isPremium: premium,
+      );
+      await open(
+        tester,
+        editing: LogEditTarget(
+          code: 'GL1',
+          typeId: 2,
+          date: DateTime(2026, 12, 1, 12),
+          html: '<p>TFTC</p>',
+          favorite: favorite,
+        ),
+      );
+
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+
+      expect(logger.lastUpdateDraft!.favorite, expectedFavorite);
+      expect(logger.lastUpdateDraft!.includeFavorite, expectedInclude);
+    });
+  }
+
   testWidgets('edit mode removes an existing photo on save', (tester) async {
     await open(
       tester,
