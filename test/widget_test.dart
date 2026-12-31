@@ -71,6 +71,7 @@ void main() {
   testWidgets('session expiry routes to login; re-login returns to the map', (
     tester,
   ) async {
+    var cookieClears = 0;
     var searchStatus = 401;
     final gateway = InMemorySecureStorage();
     final session = SessionStore(gateway);
@@ -102,7 +103,9 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
-        clearCookies: () async {},
+        clearCookies: () async {
+          cookieClears++;
+        },
         clearImageCache: () async {},
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
@@ -118,6 +121,11 @@ void main() {
     expect(find.text('Log in to Geocaching'), findsOneWidget);
     await tester.tap(find.text('Log in to Geocaching'));
     await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(
+      cookieClears,
+      1,
+      reason: 'expiry cleanup must clear the WebView cookies',
+    );
     expect(find.text('STUB-LOGIN'), findsOneWidget);
     expect(gateway.data['gc_session_cookies'] ?? '', isEmpty);
     expect(await SharedPreferencesSearchHistoryStore().read(), isEmpty);
@@ -141,6 +149,7 @@ void main() {
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'dead'});
     final history = _GatedHistoryStore();
+    var cookieClears = 0;
     final client = GeocachingClient(
       session,
       client: MockClient((request) async {
@@ -159,7 +168,9 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
-        clearCookies: () async {},
+        clearCookies: () async {
+          cookieClears++;
+        },
         clearImageCache: () async {},
         loginBuilder: (context, _, onLoggedIn) =>
             TextButton(onPressed: onLoggedIn, child: const Text('STUB-LOGIN')),
@@ -175,6 +186,11 @@ void main() {
     await tester.pump();
     await tester.pump();
 
+    expect(
+      cookieClears,
+      1,
+      reason: 'expiry cleanup must clear the WebView cookies',
+    );
     expect(find.text('Log in to Geocaching'), findsOneWidget);
   });
 
@@ -514,6 +530,7 @@ void main() {
         return Response(_fixtureCacheBody, 200);
       }),
     );
+    var cookieClears = 0;
 
     await tester.pumpWidget(
       KitkoApp(
@@ -522,7 +539,9 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
-        clearCookies: () async {},
+        clearCookies: () async {
+          cookieClears++;
+        },
         clearImageCache: () async {},
       ),
     );
@@ -540,9 +559,67 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
     await tester.pumpAndSettle();
 
+    expect(
+      cookieClears,
+      1,
+      reason: 'logout cleanup must clear the WebView cookies',
+    );
     expect(client.resets, 1, reason: 'the next sign-in must start clean');
     expect(await SharedPreferencesSearchHistoryStore().read(), isEmpty);
     expect(await SharedPreferencesLogDraftStore().read('GC12345'), isNull);
+  });
+
+  testWidgets('a failed cookie clear still shows the login screen', (
+    tester,
+  ) async {
+    final gateway = InMemorySecureStorage();
+    final session = SessionStore(gateway);
+    await session.save({'gspkauth': 'tok'});
+    final client = GeocachingClient(
+      session,
+      client: MockClient((request) async {
+        if (request.url.path.contains('oauth/token')) return tokenResponse();
+        if (request.url.path.contains('serverparameters/params')) {
+          return Response(
+            '{"user:info":{"isLoggedIn":true,"username":"MapFan"}}',
+            200,
+          );
+        }
+        return Response(_fixtureCacheBody, 200);
+      }),
+    );
+    var cookieClears = 0;
+
+    await tester.pumpWidget(
+      KitkoApp(
+        sessionGateway: gateway,
+        clientBuilder: (_) => client,
+        positionStream: () =>
+            Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+        mapLayer: const SizedBox.shrink(),
+        clearCookies: () async {
+          cookieClears++;
+          throw Exception('no cookie store');
+        },
+        clearImageCache: () async {},
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Log out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
+    await tester.pumpAndSettle();
+
+    expect(cookieClears, 1, reason: 'logout attempts the cookie clear once');
+    expect(find.text('Log in to Geocaching'), findsOneWidget);
   });
 
   testWidgets('logging out forgets the stored view and cached images', (
@@ -553,6 +630,7 @@ void main() {
     await session.save({'gspkauth': 'tok'});
     final viewStore = FakeViewStore((lat: 48.86, lon: 2.35));
     var cacheClears = 0;
+    var cookieClears = 0;
     final client = GeocachingClient(
       session,
       client: MockClient((request) async {
@@ -575,7 +653,9 @@ void main() {
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
         viewStore: viewStore,
-        clearCookies: () async {},
+        clearCookies: () async {
+          cookieClears++;
+        },
         clearImageCache: () async {
           cacheClears++;
         },
@@ -599,6 +679,7 @@ void main() {
 
     expect(viewStore.stored, isNull);
     expect(cacheClears, 1);
+    expect(cookieClears, 1);
 
     await tester.tap(find.text('Log in to Geocaching'));
     await tester.pumpAndSettle(const Duration(seconds: 1));
@@ -636,6 +717,7 @@ void main() {
     final gateway = RecordingSecureStorage();
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'tok'});
+    var cookieClears = 0;
     final client = GeocachingClient(
       session,
       client: MockClient((request) async {
@@ -650,7 +732,9 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
-        clearCookies: () async {},
+        clearCookies: () async {
+          cookieClears++;
+        },
         clearImageCache: () async {},
       ),
     );
@@ -671,6 +755,11 @@ void main() {
     await tester.pump();
 
     expect(gateway.writes, 2);
+    expect(
+      cookieClears,
+      1,
+      reason: 'duplicate expiries must share one cookie clear',
+    );
     expect(find.text('Log in to Geocaching'), findsOneWidget);
   });
 
@@ -681,6 +770,7 @@ void main() {
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'tok'});
     final history = _GatedHistoryStore();
+    var cookieClears = 0;
     await SharedPreferencesLogDraftStore().write(
       'GC12345',
       SavedLogDraft(
@@ -704,7 +794,9 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
-        clearCookies: () async {},
+        clearCookies: () async {
+          cookieClears++;
+        },
         clearImageCache: () async {},
       ),
     );
@@ -721,6 +813,11 @@ void main() {
     history.gate.complete();
     await tester.pumpAndSettle();
 
+    expect(
+      cookieClears,
+      1,
+      reason: 'logout during expiry cleanup must clear cookies once',
+    );
     expect(await SharedPreferencesLogDraftStore().read('GC12345'), isNull);
   });
 
@@ -731,6 +828,7 @@ void main() {
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'dead'});
     gateway.failWrites = 2;
+    var cookieClears = 0;
     final client = GeocachingClient(
       session,
       client: MockClient((request) async {
@@ -746,7 +844,9 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
-        clearCookies: () async {},
+        clearCookies: () async {
+          cookieClears++;
+        },
         clearImageCache: () async {},
       ),
     );
@@ -759,6 +859,7 @@ void main() {
     home.onLogout();
     await tester.pumpAndSettle();
 
+    expect(cookieClears, 1);
     expect(find.text('Log in to Geocaching'), findsOneWidget);
     expect(gateway.data['gc_session_cookies'] ?? '', isEmpty);
     expect(
@@ -793,6 +894,7 @@ void main() {
     final session = SessionStore(gateway);
     await session.save({'gspkauth': 'dead'});
     gateway.failWrites = 8;
+    var cookieClears = 0;
     final client = GeocachingClient(
       session,
       client: MockClient((request) async {
@@ -808,7 +910,9 @@ void main() {
         positionStream: () =>
             Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
         mapLayer: const SizedBox.shrink(),
-        clearCookies: () async {},
+        clearCookies: () async {
+          cookieClears++;
+        },
         clearImageCache: () async {},
         loginBuilder: (context, session, onLoggedIn) => TextButton(
           onPressed: () async {
@@ -828,6 +932,7 @@ void main() {
     home.onLogout();
     await tester.pumpAndSettle();
 
+    expect(cookieClears, 1);
     expect(find.text('Log in to Geocaching'), findsOneWidget);
     expect(
       (await SharedPreferences.getInstance()).getBool(
