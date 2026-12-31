@@ -756,27 +756,55 @@ class _SectionDivider extends StatelessWidget {
   }
 }
 
-class _Description extends StatelessWidget {
+class _Description extends StatefulWidget {
   const _Description({
     required this.details,
     required this.pageUrl,
     required this.openUrl,
   });
 
-  static const _imageIndexAttribute = 'data-kitko-image-index';
-
   final CacheDetails details;
   final Uri pageUrl;
   final Future<bool> Function(Uri url) openUrl;
 
   @override
+  State<_Description> createState() => _DescriptionState();
+}
+
+class _DescriptionState extends State<_Description> {
+  static const _imageIndexAttribute = 'data-kitko-image-index';
+
+  late List<CacheImage> _images;
+  late String _shortHtml;
+  late String _longHtml;
+
+  @override
+  void initState() {
+    super.initState();
+    _prepareDescription();
+  }
+
+  @override
+  void didUpdateWidget(_Description oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.details, oldWidget.details) ||
+        widget.pageUrl != oldWidget.pageUrl) {
+      _prepareDescription();
+    }
+  }
+
+  void _prepareDescription() {
+    final images = <CacheImage>[];
+    _shortHtml = _prepare(widget.details.shortDescriptionHtml, images);
+    _longHtml = _prepare(widget.details.descriptionHtml, images);
+    _images = images;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final short = details.shortDescriptionHtml;
-    final long = details.descriptionHtml;
-    final images = <CacheImage>[];
-    final shortHtml = _prepare(short, images);
-    final longHtml = _prepare(long, images);
+    final short = widget.details.shortDescriptionHtml;
+    final long = widget.details.descriptionHtml;
     return Column(
       key: const ValueKey('description'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -796,24 +824,21 @@ class _Description extends StatelessWidget {
         if (short.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: _html(
-              context,
-              shortHtml,
-              theme.textTheme.bodyMedium,
-              images,
-            ),
+            child: _html(context, _shortHtml, theme.textTheme.bodyMedium),
           ),
         if (long.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _html(context, longHtml, theme.textTheme.bodyMedium, images),
+            child: _html(context, _longHtml, theme.textTheme.bodyMedium),
           ),
       ],
     );
   }
 
   String _prepare(String html, List<CacheImage> images) {
-    final fragment = html_parser.parseFragment(resolveHtmlLinks(html, pageUrl));
+    final fragment = html_parser.parseFragment(
+      resolveHtmlLinks(html, widget.pageUrl),
+    );
     for (final element in fragment.querySelectorAll('img')) {
       if (_linkOf(element) != null) continue;
       final src = element.attributes['src'];
@@ -824,32 +849,23 @@ class _Description extends StatelessWidget {
     return fragment.outerHtml;
   }
 
-  Widget _html(
-    BuildContext context,
-    String html,
-    TextStyle? style,
-    List<CacheImage> images,
-  ) {
+  Widget _html(BuildContext context, String html, TextStyle? style) {
     return HtmlWidget(
       html,
-      baseUrl: pageUrl,
+      baseUrl: widget.pageUrl,
       renderMode: RenderMode.column,
       textStyle: style,
       factoryBuilder: _CachedHtmlFactory.new,
       onTapUrl: (url) {
-        _openWebLink(url, openUrl);
+        _openWebLink(url, widget.openUrl);
         return true;
       },
       customWidgetBuilder: (element) =>
-          element.localName == 'img' ? _image(context, element, images) : null,
+          element.localName == 'img' ? _image(context, element) : null,
     );
   }
 
-  Widget _image(
-    BuildContext context,
-    dom.Element element,
-    List<CacheImage> images,
-  ) {
+  Widget _image(BuildContext context, dom.Element element) {
     final src = element.attributes['src'];
     if (src == null || src.isEmpty) return const SizedBox.shrink();
     final caption = element.attributes['alt'];
@@ -870,10 +886,10 @@ class _Description extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () {
           if (link != null) {
-            _openWebLink(link, openUrl);
+            _openWebLink(link, widget.openUrl);
           } else {
             final index = int.parse(element.attributes[_imageIndexAttribute]!);
-            unawaited(showCacheImages(context, images, index: index));
+            unawaited(showCacheImages(context, _images, index: index));
           }
         },
         child: image,
@@ -1507,7 +1523,7 @@ class _LoadMore extends StatelessWidget {
   }
 }
 
-class _LogTile extends StatelessWidget {
+class _LogTile extends StatefulWidget {
   const _LogTile({
     super.key,
     required this.index,
@@ -1524,7 +1540,30 @@ class _LogTile extends StatelessWidget {
   final String? dateFormat;
 
   @override
+  State<_LogTile> createState() => _LogTileState();
+}
+
+class _LogTileState extends State<_LogTile> {
+  late String _resolvedText;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolvedText = resolveHtmlLinks(widget.log.text, widget.pageUrl);
+  }
+
+  @override
+  void didUpdateWidget(_LogTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.log, oldWidget.log) ||
+        widget.pageUrl != oldWidget.pageUrl) {
+      _resolvedText = resolveHtmlLinks(widget.log.text, widget.pageUrl);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final log = widget.log;
     final theme = Theme.of(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return Padding(
@@ -1535,7 +1574,7 @@ class _LogTile extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: LogFace(
-              key: ValueKey('log-face-$index'),
+              key: ValueKey('log-face-${widget.index}'),
               kind: logKindOf(log.type),
               size: 16,
             ),
@@ -1553,12 +1592,12 @@ class _LogTile extends StatelessWidget {
                 ),
                 if (log.text.isNotEmpty)
                   HtmlWidget(
-                    resolveHtmlLinks(log.text, pageUrl),
-                    baseUrl: pageUrl,
+                    _resolvedText,
+                    baseUrl: widget.pageUrl,
                     renderMode: RenderMode.column,
                     textStyle: theme.textTheme.bodyMedium,
                     onTapUrl: (url) {
-                      _openWebLink(url, openUrl);
+                      _openWebLink(url, widget.openUrl);
                       return true;
                     },
                   ),
@@ -1578,7 +1617,9 @@ class _LogTile extends StatelessWidget {
                               log.images[imageIndex].caption ??
                               'Photo ${imageIndex + 1}',
                           child: GestureDetector(
-                            key: ValueKey('log-image-$index-$imageIndex'),
+                            key: ValueKey(
+                              'log-image-${widget.index}-$imageIndex',
+                            ),
                             behavior: HitTestBehavior.opaque,
                             onTap: () => unawaited(
                               showCacheImages(
@@ -1610,7 +1651,7 @@ class _LogTile extends StatelessWidget {
                     ],
                   ),
                 Text(
-                  '${log.author} · ${formatSiteDate(log.date, format: dateFormat)}',
+                  '${log.author} · ${formatSiteDate(log.date, format: widget.dateFormat)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

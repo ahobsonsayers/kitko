@@ -2690,6 +2690,63 @@ void main() {
     });
   }
 
+  testWidgets('description and log HTML survive a rebuild', (tester) async {
+    final opened = <Uri>[];
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        descriptionHtml:
+            '<p>Riverside description.</p>'
+            '<p><img src="/images/x.jpg" alt="x"></p>',
+      ),
+      logs: [
+        const CacheLog(
+          type: 'Found it',
+          author: 'Linker',
+          date: '05/03/2026',
+          text: '<a href="../seek/x">linked log</a>',
+        ),
+        ..._makeLogs(29),
+      ],
+    );
+    await pumpCard(
+      tester,
+      loader: loader,
+      openUrl: (uri) async {
+        opened.add(uri);
+        return true;
+      },
+    );
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('logs-more')));
+    await tester.tap(find.byKey(const ValueKey('logs-more')));
+    await tester.pumpAndSettle();
+
+    final description = find.textContaining(
+      'Riverside description',
+      findRichText: true,
+    );
+    await scrollTo(tester, description);
+    expect(description, findsOneWidget);
+
+    final logLink = find.textContaining('linked log', findRichText: true);
+    await scrollTo(tester, logLink);
+    expect(logLink, findsOneWidget);
+    await tester.tapOnText(find.textRange.ofSubstring('linked log'));
+    await tester.pumpAndSettle();
+    expect(opened.single.toString(), 'https://www.geocaching.com/seek/x');
+
+    final picture = find.byKey(
+      const ValueKey(
+        'description-image-https://www.geocaching.com/images/x.jpg',
+      ),
+    );
+    expect(picture, findsOneWidget);
+    await tapVisible(tester, picture);
+    expect(find.text('1 / 1'), findsOneWidget);
+  });
+
   testWidgets('a log picture opens the viewer at its own index', (
     tester,
   ) async {
