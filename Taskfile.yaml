@@ -28,6 +28,18 @@ tasks:
     cmds:
       - dart format lib test
 
+  format:check:
+    desc: Check Dart formatting without rewriting files
+    cmds:
+      - dart format --output=none --set-exit-if-changed lib test
+
+  check:
+    desc: Run format check, static analysis and host tests
+    cmds:
+      - task: format:check
+      - task: analyze
+      - task: test
+
   build:apk:
     desc: Build release APK, split per ABI (one APK per device architecture)
     cmds:

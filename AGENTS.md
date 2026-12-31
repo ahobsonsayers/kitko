@@ -13,7 +13,7 @@ Binding instructions for every session in this repo.
 - **Always build for release:** `task build:apk` runs `flutter build apk --release --split-per-abi`, and `task run` runs `flutter run --release`. The owner judges speed on release builds.
 - **Always build per ABI.** Never produce or install a fat APK.
 - **No emulator, ever.** The agent never launches or connects to an emulator. The user tests on their own Android device. State what to install and check, then wait.
-- Agent verification: `task analyze`, `task test` (host fixtures only), `task format`. `task analyze` must be clean before any commit.
+- Agent verification: `task check` runs format check, static analysis and host tests (`task analyze`, `task test`, `task format:check` individually). `task analyze` must be clean before any commit.
 - **TDD:** production code only lands with a test that was watched failing first.
 - Judge UI with a scratch golden PNG at 2x DPR using real fonts, then read it back. No browser or emulator. `scratch/` is gitignored but still linted by `task analyze`.
 - `scratch/` is the local working area. Nothing in it is committed.

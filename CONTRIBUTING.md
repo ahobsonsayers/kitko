@@ -35,20 +35,18 @@ Connect an Android device, then use the [Taskfile](Taskfile.yaml) tasks:
 task run          # install and launch a release build on the connected device
 task analyze      # static analysis
 task test         # host tests (fixtures only, no device)
-task format
+task format       # rewrite Dart files to the standard format
+task format:check # check formatting without rewriting files
+task check        # format check, static analysis and host tests
 task build:apk    # release APK split per ABI
 ```
-
-Tests can also be run directly with `flutter test`.
 
 ## Pull requests
 
 Before opening a pull request, run:
 
 ```sh
-task format
-task analyze
-task test
+task check
 ```
 
 Keep changes focused. Describe what changed and how you tested it.
