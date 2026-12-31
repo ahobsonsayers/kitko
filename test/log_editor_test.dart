@@ -278,6 +278,89 @@ void main() {
     editor.dispose();
   });
 
+  test('line breaks and blocks save as written', () {
+    for (final (json, expected) in [
+      (
+        <Map<String, dynamic>>[
+          {'insert': 'One\nTwo\n'},
+        ],
+        'One\nTwo',
+      ),
+      (
+        <Map<String, dynamic>>[
+          {'insert': 'One\n\nTwo\n'},
+        ],
+        'One\n\nTwo',
+      ),
+      (
+        <Map<String, dynamic>>[
+          {'insert': 'Steps:\n1. Park\n2. Walk\n'},
+        ],
+        'Steps:\n1\\. Park\n2\\. Walk',
+      ),
+      (
+        <Map<String, dynamic>>[
+          {'insert': '# One\nTwo\n'},
+        ],
+        '\\# One\nTwo',
+      ),
+      (
+        <Map<String, dynamic>>[
+          {'insert': '- item\n'},
+        ],
+        '\\- item',
+      ),
+      (
+        <Map<String, dynamic>>[
+          {'insert': 'Before\n'},
+          {
+            'insert': 'One\n',
+            'attributes': {'list': 'bullet'},
+          },
+          {
+            'insert': 'Two\n',
+            'attributes': {'list': 'bullet'},
+          },
+          {'insert': 'After\n'},
+        ],
+        'Before\n\n* One\n* Two\n\nAfter',
+      ),
+      (
+        <Map<String, dynamic>>[
+          {'insert': 'Before\n'},
+          {
+            'insert': 'Park\n',
+            'attributes': {'list': 'ordered'},
+          },
+          {
+            'insert': 'Walk\n',
+            'attributes': {'list': 'ordered'},
+          },
+          {'insert': 'After\n'},
+        ],
+        'Before\n\n1. Park\n2. Walk\n\nAfter',
+      ),
+      (
+        <Map<String, dynamic>>[
+          {
+            'insert': 'Quote 1\nQuote 2\n',
+            'attributes': {'blockquote': true},
+          },
+          {'insert': 'After\n'},
+        ],
+        '> Quote 1\n> Quote 2\n\nAfter',
+      ),
+    ]) {
+      final editor = QuillController(
+        document: Document.fromJson(json),
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+
+      expect(logMarkdownFrom(editor), expected);
+      editor.dispose();
+    }
+  });
+
   test('lists and headings save as geocaching markdown', () {
     final editor = QuillController(
       document: Document.fromJson([
@@ -302,6 +385,109 @@ void main() {
 
     expect(logMarkdownFrom(editor), '* One\n* Two\n\n# Title #');
     editor.dispose();
+  });
+
+  test('markdown syntax in plain text stays literal', () {
+    for (final text in [
+      '# One\nTwo',
+      '- item',
+      '1. Park\n2. Walk',
+      '> quote',
+      '*star* and **bold**',
+      '[link](https://example.com)',
+      '![photo](https://example.com/photo.jpg)',
+      'Tom &amp; Jerry',
+    ]) {
+      final editor = QuillController(
+        document: Document.fromJson([
+          {'insert': '$text\n'},
+        ]),
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      final markdown = logMarkdownFrom(editor);
+      final loaded = Document.fromJson(logDeltaJsonFromMarkdown(markdown));
+      expect(loaded.toPlainText().trim(), text, reason: text);
+      final again = QuillController(
+        document: loaded,
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      expect(logMarkdownFrom(again), markdown, reason: text);
+      editor.dispose();
+      again.dispose();
+    }
+  });
+
+  test('old html markdown-like text stays literal', () {
+    for (final (html, text) in [
+      ('<p>- item</p>', '- item'),
+      ('<p># note</p>', '# note'),
+      ('<p>1. Park<br>2. Walk</p>', '1. Park\n2. Walk'),
+      ('<p>**not bold**</p>', '**not bold**'),
+      ('<p>*star*</p>', '*star*'),
+      ('<p>Tom &amp;amp; Jerry</p>', 'Tom &amp; Jerry'),
+    ]) {
+      final editor = QuillController(
+        document: Document.fromJson(logDeltaJsonFromHtml(html)),
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      expect(editor.document.toPlainText().trim(), text, reason: html);
+      final loaded = Document.fromJson(
+        logDeltaJsonFromMarkdown(logMarkdownFrom(editor)),
+      );
+      expect(loaded.toPlainText().trim(), text, reason: html);
+      editor.dispose();
+    }
+  });
+
+  test('paragraphs keep their blank lines through an edit', () {
+    for (final html in ['<p>One</p><p>Two</p>', '<p>One<br><br>Two</p>']) {
+      final editor = QuillController(
+        document: Document.fromJson(logDeltaJsonFromHtml(html)),
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+
+      expect(editor.document.toPlainText().trim(), 'One\n\nTwo');
+      expect(logMarkdownFrom(editor), 'One\n\nTwo');
+      editor.dispose();
+    }
+    final editor = QuillController(
+      document: Document.fromJson(logDeltaJsonFromMarkdown('One\n\nTwo')),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    expect(editor.document.toPlainText().trim(), 'One\n\nTwo');
+    expect(logMarkdownFrom(editor), 'One\n\nTwo');
+    editor.dispose();
+  });
+
+  test('site html images keep their markdown', () {
+    const html =
+        '<p>Before</p><p><img src="https://example.com/a.jpg"></p><p>After</p>';
+    const markdown = 'Before\n\n![](https://example.com/a.jpg)\n\nAfter';
+    expect(logMarkdownFromHtml(html), markdown);
+
+    final json = logDeltaJsonFromHtml(html);
+    expect(json.toString(), contains('image'));
+    final editor = QuillController(
+      document: Document.fromJson(json),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    expect(logMarkdownFrom(editor), markdown);
+    editor.dispose();
+  });
+
+  test('typed html entities stay literal', () {
+    for (final text in ['Tom &amp; Jerry', '&copy; 2026']) {
+      final editor = QuillController(
+        document: Document.fromJson([
+          {'insert': '$text\n'},
+        ]),
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+      final markdown = logMarkdownFrom(editor);
+      final loaded = Document.fromJson(logDeltaJsonFromMarkdown(markdown));
+      expect(loaded.toPlainText().trim(), text, reason: text);
+      editor.dispose();
+    }
   });
 
   test('typed html tags become markdown on save', () {
@@ -384,7 +570,10 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(controller.document.toPlainText().trim(), markdown);
-    expect(logMarkdownFrom(controller), markdown);
+    expect(
+      logMarkdownFrom(controller),
+      r'!\[photo\](https://example.com/photo.jpg)',
+    );
   });
 
   testWidgets('pasted image embeds render and save as markdown', (

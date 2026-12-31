@@ -1359,6 +1359,16 @@ void main() {
     expect(store.clears, 0);
   });
 
+  testWidgets('editing paragraphs keeps blank lines on save', (tester) async {
+    await open(tester, editing: editTarget(html: '<p>One</p><p>Two</p>'));
+
+    expect(editorText(tester), 'One\n\nTwo');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastUpdateDraft!.markdown, 'One\n\nTwo');
+  });
+
   testWidgets('an edit reads the log edit page and keeps its type', (
     tester,
   ) async {
