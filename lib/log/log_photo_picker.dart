@@ -10,8 +10,17 @@ abstract interface class LogPhotoPicker {
   Future<Uint8List?> pick(LogPhotoSource source);
 }
 
+bool isCompleteJpeg(Uint8List bytes) =>
+    bytes.length >= 4 &&
+    bytes[0] == 0xFF &&
+    bytes[1] == 0xD8 &&
+    bytes[2] == 0xFF &&
+    bytes[bytes.length - 2] == 0xFF &&
+    bytes[bytes.length - 1] == 0xD9;
+
 /// JPEG bytes, re-encoding anything else: the site accepts only JPEG.
 Uint8List jpegBytes(Uint8List bytes) {
+  if (isCompleteJpeg(bytes)) return bytes;
   final image.Image? decoded;
   try {
     decoded = image.decodeImage(bytes);
@@ -19,12 +28,6 @@ Uint8List jpegBytes(Uint8List bytes) {
     throw const FormatException('Could not read the photo');
   }
   if (decoded == null) throw const FormatException('Could not read the photo');
-  final isJpeg =
-      bytes.length >= 3 &&
-      bytes[0] == 0xFF &&
-      bytes[1] == 0xD8 &&
-      bytes[2] == 0xFF;
-  if (isJpeg) return bytes;
   return image.encodeJpg(decoded, quality: 85);
 }
 

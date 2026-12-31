@@ -19,6 +19,24 @@ void main() {
     expect(identical(jpegBytes(original), original), isTrue);
   });
 
+  test('complete JPEG bytes pass the fast-path check', () {
+    final original = jpegBytes(kTinyPng);
+
+    expect(isCompleteJpeg(original), isTrue);
+  });
+
+  test('incomplete or malformed JPEG bytes fail the fast-path check', () {
+    expect(
+      isCompleteJpeg(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0x00])),
+      isFalse,
+    );
+    expect(isCompleteJpeg(Uint8List.fromList([0xFF, 0xD8, 0xFF])), isFalse);
+    expect(
+      isCompleteJpeg(Uint8List.fromList([0x00, 0xFF, 0xD8, 0xFF, 0xFF, 0xD9])),
+      isFalse,
+    );
+  });
+
   test('undecodable bytes are rejected', () {
     expect(
       () => jpegBytes(Uint8List.fromList([1, 2, 3])),
