@@ -138,7 +138,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   @override
   void initState() {
     super.initState();
-    _editor = QuillController.basic();
+    _editor = logQuillController();
     _siteDateFormat = widget.siteDateFormat;
     final editing = widget.editing;
     if (editing != null) {

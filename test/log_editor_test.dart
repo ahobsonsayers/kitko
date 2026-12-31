@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill/quill_delta.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/log/log_editor.dart';
 
@@ -102,6 +103,123 @@ void main() {
 
   test('plain log text decodes HTML entities and drops tags', () {
     expect(plainLogText('<p>Tom &amp; Jerry &lt;3</p>'), 'Tom & Jerry <3');
+  });
+
+  test('normaliseLogDelta keeps supported attributes and strips others', () {
+    final keep = Delta()
+      ..insert('Bold', {'bold': true, 'color': '#000000'})
+      ..insert('Italic', {'italic': true, 'background': '#ffffff'})
+      ..insert('Link', {'link': 'https://coord.info/GC1', 'underline': true})
+      ..insert('\n', {'header': 2, 'align': 'center'})
+      ..insert('Item')
+      ..insert('\n', {'list': 'bullet', 'indent': 1})
+      ..insert('Ordered')
+      ..insert('\n', {'list': 'ordered', 'direction': 'rtl'})
+      ..insert('Quote')
+      ..insert('\n', {'blockquote': true, 'code-block': true})
+      ..insert('Strike', {'strike': true, 'code': true})
+      ..insert('\n', {'list': 'checked', 'blockquote': true});
+    final normalized = normaliseLogDelta(keep);
+
+    expect(normalized.toJson(), [
+      {
+        'insert': 'Bold',
+        'attributes': {'bold': true},
+      },
+      {
+        'insert': 'Italic',
+        'attributes': {'italic': true},
+      },
+      {
+        'insert': 'Link',
+        'attributes': {'link': 'https://coord.info/GC1'},
+      },
+      {
+        'insert': '\n',
+        'attributes': {'header': 2},
+      },
+      {'insert': 'Item'},
+      {
+        'insert': '\n',
+        'attributes': {'list': 'bullet'},
+      },
+      {'insert': 'Ordered'},
+      {
+        'insert': '\n',
+        'attributes': {'list': 'ordered'},
+      },
+      {'insert': 'Quote'},
+      {
+        'insert': '\n',
+        'attributes': {'blockquote': true},
+      },
+      {'insert': 'Strike'},
+      {
+        'insert': '\n',
+        'attributes': {'blockquote': true},
+      },
+    ]);
+  });
+
+  test('normaliseLogDelta keeps divider and image embeds only', () {
+    final delta = Delta()
+      ..insert({'divider': true})
+      ..insert({'image': 'https://example.com/a.jpg'})
+      ..insert({'video': 'https://example.com/a.mp4'})
+      ..insert('Text\n');
+
+    expect(normaliseLogDelta(delta).toJson(), [
+      {
+        'insert': {'divider': true},
+      },
+      {
+        'insert': {'image': 'https://example.com/a.jpg'},
+      },
+      {'insert': 'Text\n'},
+    ]);
+  });
+
+  test(
+    'logQuillController cleans external rich paste before insertion',
+    () async {
+      final controller = logQuillController();
+      // ignore: experimental_member_use
+      final config = controller.config.clipboardConfig!;
+      final pasted = Delta()
+        ..insert('Keep', {
+          'color': '#000000',
+          'background': '#ffffff',
+          'font': 'Roboto',
+          'size': '18px',
+        })
+        ..insert('bold', {'bold': true, 'color': '#000000'});
+
+      // ignore: experimental_member_use
+      final cleaned = await config.onRichTextPaste!(pasted, true);
+
+      expect(cleaned!.toJson(), [
+        {'insert': 'Keep'},
+        {
+          'insert': 'bold',
+          'attributes': {'bold': true},
+        },
+      ]);
+      controller.dispose();
+    },
+  );
+
+  test('markdown load strips unsupported formatting', () {
+    final document = Document.fromJson(
+      logDeltaJsonFromMarkdown('**bold** `x`'),
+    );
+
+    expect(document.toDelta().toJson(), [
+      {
+        'insert': 'bold',
+        'attributes': {'bold': true},
+      },
+      {'insert': ' x\n'},
+    ]);
   });
 
   late QuillController controller;

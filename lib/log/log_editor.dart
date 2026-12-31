@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill/quill_delta.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:kitko/api/cache_page_parser.dart';
@@ -323,6 +324,71 @@ void _appendList(
   out.write('\n');
 }
 
+/// A controller whose rich paste is normalised to supported log formatting.
+QuillController logQuillController({Document? document}) => QuillController(
+  document: document ?? Document(),
+  selection: const TextSelection.collapsed(offset: 0),
+  config: QuillControllerConfig(
+    // ignore: experimental_member_use
+    clipboardConfig: QuillClipboardConfig(
+      // ignore: experimental_member_use
+      onRichTextPaste: (delta, _) async => normaliseLogDelta(delta),
+    ),
+  ),
+);
+
+Map<String, dynamic>? _normaliseLogAttributes(
+  Map<String, dynamic>? attributes,
+) {
+  if (attributes == null) return null;
+  final clean = <String, dynamic>{};
+  for (final entry in attributes.entries) {
+    final value = entry.value;
+    switch (entry.key) {
+      case 'bold':
+      case 'italic':
+        if (value == true) clean[entry.key] = true;
+      case 'link':
+        if (value is String && value.isNotEmpty) clean[entry.key] = value;
+      case 'header':
+        if (value is int && value >= 1 && value <= 6) {
+          clean[entry.key] = value;
+        }
+      case 'list':
+        if (value == 'bullet' || value == 'ordered') clean[entry.key] = value;
+      case 'blockquote':
+        if (value == true) clean[entry.key] = true;
+    }
+  }
+  return clean.isEmpty ? null : clean;
+}
+
+bool _isUnsupportedEmbed(Object? data) {
+  if (data is! Map) return false;
+  if (data.length != 1) return true;
+  final key = data.keys.single;
+  return key != 'divider' && key != 'image';
+}
+
+/// Keeps only the Quill attributes and embeds Geocaching Markdown supports.
+Delta normaliseLogDelta(Delta delta) {
+  final out = Delta();
+  for (final op in delta.operations) {
+    final attributes = _normaliseLogAttributes(op.attributes);
+    if (!op.isInsert) {
+      if (op.isRetain) {
+        out.retain(op.length!, attributes);
+      } else if (op.isDelete) {
+        out.delete(op.length!);
+      }
+      continue;
+    }
+    if (_isUnsupportedEmbed(op.data)) continue;
+    out.insert(op.data, attributes);
+  }
+  return out;
+}
+
 /// A log's HTML as one plain line, for lists and for matching.
 String plainLogText(String html) =>
     htmlToPlainText(html).replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -335,10 +401,12 @@ List<Map<String, dynamic>> logDeltaJsonFromHtml(String html) =>
 List<Map<String, dynamic>> logDeltaJsonFromMarkdown(String markdown) {
   // Keep literal image syntax as text so a draft cannot become a media embed.
   const marker = '\uE000';
-  final delta = MarkdownToDelta(
-    markdownDocument: md.Document(encodeHtml: false),
-    softLineBreak: true,
-  ).convert(markdown.replaceAll('![', marker));
+  final delta = normaliseLogDelta(
+    MarkdownToDelta(
+      markdownDocument: md.Document(encodeHtml: false),
+      softLineBreak: true,
+    ).convert(markdown.replaceAll('![', marker)),
+  );
   final json = delta.toJson();
   if (json.isEmpty) {
     return [
