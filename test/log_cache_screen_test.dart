@@ -12,6 +12,7 @@ import 'package:kitko/api/cache_details.dart';
 import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/api/log_models.dart';
 import 'package:kitko/api/user_profile.dart';
+import 'package:kitko/format/date.dart';
 import 'package:kitko/log/log_cache_screen.dart';
 import 'package:kitko/log/log_draft_store.dart';
 import 'package:kitko/log/log_edit_target.dart';
@@ -19,6 +20,7 @@ import 'package:kitko/log/log_editor.dart';
 import 'package:kitko/log/log_photo_picker.dart';
 import 'package:kitko/log/log_type_grid.dart';
 import 'package:kitko/theme/motion.dart';
+import 'package:kitko/widgets/error_card.dart';
 
 import 'support/fake_cache_logger.dart';
 import 'support/tiny_png.dart';
@@ -103,6 +105,16 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     }
+  }
+
+  void seedOfflineDraft() {
+    logger.formError = ClientException('offline');
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 45,
+      date: DateTime(2026, 11, 1, 12),
+      markdown: 'offline words',
+      problem: 'logWet',
+    );
   }
 
   void premium({int points = 3}) {
@@ -1292,6 +1304,102 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(editorText(tester), 'saved text');
+  });
+
+  testWidgets('a saved draft opens when the form fetch fails', (tester) async {
+    seedOfflineDraft();
+    await open(tester);
+
+    expect(editorText(tester), 'offline words');
+    expect(find.text('Offline. Showing your saved draft.'), findsOneWidget);
+    expect(find.byType(ErrorCard), findsNothing);
+    expect(find.text('Logbook is wet'), findsOneWidget);
+    expect(find.text(formatDate(DateTime(2026, 11, 1, 12))), findsOneWidget);
+    expect(find.text('Post log'), findsOneWidget);
+    expect(find.text('Post find'), findsNothing);
+  });
+
+  testWidgets('Retry after an offline draft recovers the site form', (
+    tester,
+  ) async {
+    seedOfflineDraft();
+    await open(tester);
+
+    expect(find.text('Offline. Showing your saved draft.'), findsOneWidget);
+    expect(editorText(tester), 'offline words');
+    expect(find.text('Logbook is wet'), findsOneWidget);
+
+    type(tester, 'edited ');
+    logger.formError = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Offline. Showing your saved draft.'), findsNothing);
+    expect(tile('Found it'), findsOneWidget);
+    expect(editorText(tester), 'edited offline words');
+    expect(find.text('Logbook is wet'), findsOneWidget);
+    expect(find.text(formatDate(DateTime(2026, 11, 1, 12))), findsOneWidget);
+    expect(find.text('Post log'), findsOneWidget);
+    expect(logger.formCalls, 2);
+  });
+
+  testWidgets('closing an untouched offline draft asks before clearing', (
+    tester,
+  ) async {
+    logger.formError = ClientException('offline');
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 3,
+      date: DateTime.now(),
+      markdown: '',
+    );
+    await open(tester);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsOneWidget);
+    expect(store.saved['GC12345'], isNotNull);
+  });
+
+  testWidgets('Retry keeps the draft when it is still in flight and closes', (
+    tester,
+  ) async {
+    logger.formError = ClientException('offline');
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 7,
+      date: DateTime.now(),
+      markdown: '',
+      problem: 'archive',
+    );
+    await open(tester);
+
+    logger.formError = null;
+    logger.formGate = Completer<LogFormInfo>();
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Discard this log?'), findsOneWidget);
+    expect(store.saved['GC12345'], isNotNull);
+    logger.formGate!.complete(logger.form);
+  });
+
+  testWidgets('Retry falls back when the saved type is not offered', (
+    tester,
+  ) async {
+    seedOfflineDraft();
+    await open(tester);
+
+    logger.form = const LogFormInfo(logTypes: [2, 3]);
+    logger.formError = null;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Post find'), findsOneWidget);
+    expect(find.text('Post log'), findsNothing);
+    expect(find.text('Logbook is wet'), findsNothing);
+    expect(editorText(tester), 'offline words');
   });
 
   testWidgets('a saved draft comes back', (tester) async {

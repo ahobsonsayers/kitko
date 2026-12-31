@@ -90,6 +90,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
 
   LogFormInfo? _info;
   bool _loading = true;
+  bool _offlineDraft = false;
   String? _infoError;
   int? _typeId;
   int? _defaultTypeId;
@@ -227,7 +228,8 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     final text = _editor.document.toPlainText().trim().isNotEmpty;
     final typeChanged = _defaultTypeId != null && _typeId != _defaultTypeId;
     final dateChanged = !_isToday(_date);
-    return text ||
+    return _offlineDraft ||
+        text ||
         _photosChanged ||
         typeChanged ||
         dateChanged ||
@@ -286,31 +288,32 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   }
 
   Future<void> _loadForm() async {
+    final wasOfflineDraft = _offlineDraft;
     setState(() {
       _loading = true;
       _infoError = null;
       _sessionExpired = false;
     });
+    SavedLogDraft? draft;
+    if (!_isEdit && !wasOfflineDraft) {
+      try {
+        draft = await _draftStore.read(widget.cache.geocode);
+      } on Object {
+        // A failed draft read leaves the form without a saved draft.
+      }
+    }
+    if (!mounted) return;
     try {
       final info = await widget.logger.loadLogForm(
         widget.cache.geocode,
         logCode: widget.editing?.code,
       );
       if (!mounted) return;
-      final types = _selectableTypes(info);
-      final draft = _isEdit
-          ? null
-          : await _draftStore.read(widget.cache.geocode);
-      if (!mounted) return;
-      setState(() {
-        _info = info;
-        _loading = false;
-        _trackables = info.trackables;
-        _actions.clear();
-        _typeId = widget.editing?.typeId ?? _defaultTypeOf(types);
-        _defaultTypeId = _typeId;
-        if (draft != null) _applyDraft(draft, types);
-      });
+      if (wasOfflineDraft) {
+        _applyInfoKeepingCurrent(info);
+      } else {
+        _applyForm(info, draft);
+      }
       unawaited(_loadExtras());
       if (info.trackables.isEmpty ||
           info.totalTrackables > info.trackables.length) {
@@ -324,11 +327,67 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       });
     } on Object catch (error) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _infoError = requestErrorMessage(error);
-      });
+      if (wasOfflineDraft) {
+        setState(() {
+          _loading = false;
+          _offlineDraft = true;
+        });
+        return;
+      }
+      final saved = draft;
+      if (_isEdit || saved == null) {
+        setState(() {
+          _loading = false;
+          _infoError = requestErrorMessage(error);
+        });
+        return;
+      }
+      final savedType = saved.typeId;
+      final typeId =
+          savedType != null && LogType.selectable([savedType]).isNotEmpty
+          ? savedType
+          : 4;
+      _applyForm(LogFormInfo(logTypes: [typeId]), saved, offline: true);
     }
+  }
+
+  void _applyInfoKeepingCurrent(LogFormInfo info) {
+    final types = _selectableTypes(info);
+    final defaultType = _defaultTypeOf(types);
+    final typeId = _typeId;
+    final offersType =
+        typeId != null &&
+        (types.any((type) => type.id == typeId) ||
+            typeId == 7 && types.any((type) => type.id == 45));
+    setState(() {
+      _info = info;
+      _loading = false;
+      _offlineDraft = false;
+      _trackables = info.trackables;
+      _defaultTypeId = defaultType;
+      if (!offersType) {
+        _typeId = defaultType;
+        _problem = null;
+      }
+    });
+  }
+
+  void _applyForm(
+    LogFormInfo info,
+    SavedLogDraft? draft, {
+    bool offline = false,
+  }) {
+    final types = _selectableTypes(info);
+    setState(() {
+      _info = info;
+      _loading = false;
+      _offlineDraft = offline;
+      _trackables = info.trackables;
+      _actions.clear();
+      _typeId = widget.editing?.typeId ?? _defaultTypeOf(types);
+      _defaultTypeId = _typeId;
+      if (draft != null) _applyDraft(draft, types);
+    });
   }
 
   static int? _defaultTypeOf(List<LogType> types) {
@@ -1293,6 +1352,21 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         children: [
           _cacheStrip(),
           const SizedBox(height: 8),
+          if (_offlineDraft) ...[
+            Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: const Icon(Icons.cloud_off_outlined),
+                title: const Text('Offline. Showing your saved draft.'),
+                trailing: TextButton(
+                  onPressed: () => unawaited(_loadForm()),
+                  child: const Text('Retry'),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           const Divider(height: 1),
           const SizedBox(height: 16),
           Text('What happened?', style: style),
