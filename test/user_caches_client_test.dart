@@ -441,6 +441,38 @@ var serverParameters = {
     expect(page.logDates, isEmpty);
   });
 
+  test(
+    'foundCaches retries a failed first My Logs page on the next search',
+    () async {
+      var foundLogPageGets = 0;
+      final client = clientWith((request) async {
+        if (request.url.path == '/my/logs.aspx') {
+          if (request.url.queryParameters['lt'] != '2') {
+            return Response(emptyLogs, 200);
+          }
+          foundLogPageGets++;
+          if (foundLogPageGets == 1) throw ClientException('offline');
+          return Response(foundLogs, 200);
+        }
+        return Response(foundRaw, 200);
+      });
+
+      final first = await client.foundCaches(
+        username: 'TestCacher',
+        includeLogDates: true,
+      );
+      final second = await client.foundCaches(
+        username: 'TestCacher',
+        skip: 1,
+        includeLogDates: true,
+      );
+
+      expect(first.logDates, isEmpty);
+      expect(foundLogPageGets, 2);
+      expect(second.logDates, {'GC7FND1': '11/19/2026'});
+    },
+  );
+
   test('foundCaches returns before a hanging My Logs date page', () async {
     final hung = Completer<Response>();
     final client = clientWith((request) {

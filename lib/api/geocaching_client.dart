@@ -1874,12 +1874,13 @@ class _UserLogsPager {
   Future<void> readNext(Map<String, String> headers) async {
     if (_finished) return;
     if (!_started) {
-      _started = true;
-      _uri = Uri.parse('${GeocachingClient._base}/my/logs.aspx')
+      final uri = Uri.parse('${GeocachingClient._base}/my/logs.aspx')
           .replace(queryParameters: {'s': '1', 'lt': '$lt'});
       final response = await _client._client
-          .get(_uri!, headers: headers)
+          .get(uri, headers: headers)
           .timeout(GeocachingClient._timeout);
+      _uri = uri;
+      _started = true;
       _consume(response);
       return;
     }
