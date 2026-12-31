@@ -353,13 +353,17 @@ List<CacheLog> parseCacheLogs(String body) {
     }
     final author = entry['UserName'];
     final text = entry['LogText'];
+    final latLon = entry['LatLonString'];
+    final locatedText =
+        '${latLon is String && latLon.isNotEmpty ? '$latLon<br/><br/>' : ''}'
+        '${text is String ? text : ''}';
     final rawId = entry['LogID'];
     logs.add(
       CacheLog(
         type: type,
         author: author is String ? author : '',
         date: visited,
-        text: text is String ? text : '',
+        text: locatedText,
         images: images,
         code: rawId is num ? logCodeFor(rawId.toInt()) : '',
         favorite: entry['FavoritePointUsed'] == true,

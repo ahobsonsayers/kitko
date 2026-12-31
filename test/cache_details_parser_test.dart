@@ -209,6 +209,12 @@ void main() {
     expect(picture.description, 'by the path');
   });
 
+  test('a log carries its coordinates in the log text', () {
+    final logs = parseCacheLogs(_fixture('logbook.json'));
+
+    expect(logs[1].text, 'N 51 27.100 W 002 35.200<br/><br/>Quick find.');
+  });
+
   test('a log carries its code, its favourite and its image ids', () {
     final logs = parseCacheLogs(_fixture('logbook.json'));
 
