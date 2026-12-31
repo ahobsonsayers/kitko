@@ -1728,7 +1728,7 @@ class _PhotoDetailsDialogState extends State<_PhotoDetailsDialog> {
           ),
           TextField(
             controller: _description,
-            maxLength: 250,
+            maxLength: 125,
             maxLines: 2,
             decoration: const InputDecoration(labelText: 'Description'),
           ),

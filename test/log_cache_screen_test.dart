@@ -592,6 +592,16 @@ void main() {
     expect(result, 2);
   });
 
+  testWidgets('photo details use the site length limits', (tester) async {
+    await open(tester);
+    await addPhoto(tester);
+    await tester.tap(find.byKey(const ValueKey('photo-0')));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<TextField>(photoField(0)).maxLength, 50);
+    expect(tester.widget<TextField>(photoField(1)).maxLength, 125);
+  });
+
   testWidgets('removing a photo takes it out', (tester) async {
     await open(tester);
     await addPhoto(tester);
