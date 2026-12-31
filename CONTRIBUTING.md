@@ -5,7 +5,7 @@
 You need:
 
 - Android phone
-- [Flutter](https://docs.flutter.dev/get-started/install) and the Android SDK
+- [Flutter 3.47.5](https://docs.flutter.dev/get-started/install) with Dart 3.13.4 and the Android SDK
 - [Task](https://taskfile.dev/installation/) for the tasks below
 
 `task run` and `task build:apk` need a local signing key. Create one once and keep it backed up:
