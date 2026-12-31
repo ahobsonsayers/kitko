@@ -46,6 +46,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
   static const _pageCap = 1000;
 
   final _items = <Cache>[];
+  final _geocodes = <String>{};
   final _dates = <String, String>{};
   final _scroll = ScrollController();
 
@@ -79,6 +80,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
     if (reset) {
       _seq++;
       _items.clear();
+      _geocodes.clear();
       _dates.clear();
       _skip = 0;
       _exhausted = false;
@@ -99,7 +101,7 @@ class _PagedCacheListState extends State<PagedCacheList> {
         _skip += page.caches.length;
         _dates.addAll(page.logDates);
         for (final cache in page.caches) {
-          if (_items.every((item) => item.geocode != cache.geocode)) {
+          if (_geocodes.add(cache.geocode)) {
             _items.add(cache);
           }
         }

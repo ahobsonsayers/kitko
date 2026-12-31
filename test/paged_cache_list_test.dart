@@ -174,6 +174,42 @@ void main() {
     pending.complete(SearchPage(caches: const [], total: 60));
   });
 
+  testWidgets('a duplicate across pages appears once and stops at total', (
+    tester,
+  ) async {
+    final skips = <int>[];
+    await pumpList(
+      tester,
+      fetch: (skip) async {
+        skips.add(skip);
+        final first = skip == 0 ? 1 : 11;
+        return SearchPage(
+          caches: [for (var n = first; n < first + 20; n++) cache(n)],
+          total: 30,
+        );
+      },
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.drag(find.byType(ListView), const Offset(0, -2000));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(skips, [0, 20]);
+    // 30 unique caches plus the footer row.
+    expect(
+      tester.widget<ListView>(find.byType(ListView)).semanticChildCount,
+      31,
+    );
+
+    await tester.drag(find.byType(ListView), const Offset(0, -100000));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(skips, [0, 20]);
+  });
+
   testWidgets('an empty list can still be pulled to refresh', (tester) async {
     final skips = <int>[];
     await pumpList(
