@@ -13,6 +13,7 @@ import 'package:kitko/log/log_cache_screen.dart';
 import 'package:kitko/log/my_logs_screen.dart';
 import 'package:kitko/format/coordinates.dart';
 import 'package:kitko/format/date.dart';
+import 'package:kitko/widgets/external_link.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
@@ -1660,23 +1661,14 @@ Future<void> _openInMap(
   BuildContext context,
   Uri link,
   Future<bool> Function(Uri) openUrl,
-) => _openOrReport(context, link, openUrl, 'No map app found');
+) => openExternalUrl(context, link, open: openUrl, failure: 'No map app found');
 
 Future<void> _openOrReport(
   BuildContext context,
   Uri url,
   Future<bool> Function(Uri) openUrl,
   String failure,
-) async {
-  bool opened;
-  try {
-    opened = await openUrl(url);
-  } on Exception {
-    opened = false;
-  }
-  if (opened || !context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure)));
-}
+) => openExternalUrl(context, url, open: openUrl, failure: failure);
 
 class _DetailRow extends StatelessWidget {
   const _DetailRow({super.key, required this.label, required this.child});

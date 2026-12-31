@@ -1,7 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:kitko/theme/app_theme.dart';
 import 'package:kitko/widgets/compact_dialog.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:kitko/widgets/external_link.dart';
 
 final _openFreeMap = Uri.parse('https://openfreemap.org');
 final _openMapTiles = Uri.parse('https://www.openmaptiles.org/');
@@ -44,7 +46,7 @@ class _AttributionLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => InkWell(
-    onTap: () => launchUrl(uri, mode: LaunchMode.externalApplication),
+    onTap: () => unawaited(openExternalUrl(context, uri)),
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Align(

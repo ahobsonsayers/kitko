@@ -1,5 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:kitko/widgets/external_link.dart';
 
 /// Pushes the licences and copyright page.
 void showLicences(BuildContext context) =>
@@ -28,8 +30,7 @@ class LicencesScreen extends StatelessWidget {
               '© OpenStreetMap contributors, under the ODbL',
             ),
             trailing: const Icon(Icons.open_in_new),
-            onTap: () =>
-                launchUrl(_copyright, mode: LaunchMode.externalApplication),
+            onTap: () => unawaited(openExternalUrl(context, _copyright)),
           ),
           ListTile(
             leading: const Icon(Icons.gavel_outlined),

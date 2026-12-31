@@ -26,6 +26,7 @@ import 'package:kitko/log/my_logs_fetch.dart';
 import 'package:kitko/map/cache_pin.dart';
 import 'package:kitko/theme/motion.dart';
 import 'package:kitko/widgets/error_card.dart';
+import 'package:kitko/widgets/external_link.dart';
 import 'package:http/http.dart' as http;
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
@@ -1125,15 +1126,16 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     await _post();
   }
 
-  Future<void> _checkOnSite() async {
-    final open = widget.openUrl;
-    if (open == null) return;
-    final opened = await open(
-      Uri.parse('https://www.geocaching.com/geocache/${widget.cache.geocode}'),
+  Future<void> _checkOnSite() {
+    final url = Uri.parse(
+      'https://www.geocaching.com/geocache/${widget.cache.geocode}',
     );
-    if (opened || !mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Could not open the site')));
+    return openExternalUrl(
+      context,
+      url,
+      open: widget.openUrl,
+      failure: 'Could not open the site',
+    );
   }
 
   /// Saves the draft, leaves the form, then runs the app's expiry path: the

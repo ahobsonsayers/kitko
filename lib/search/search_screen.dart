@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:string_search_algorithms/similarity.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../api/cache.dart';
 import '../api/error_message.dart';
@@ -13,6 +12,7 @@ import '../api/geocaching_client.dart';
 import '../api/trackable.dart';
 import '../map/map_reference.dart';
 import '../widgets/cache_summary_tile.dart';
+import '../widgets/external_link.dart';
 import 'place_search.dart';
 import 'search_history_store.dart';
 
@@ -600,21 +600,14 @@ class _SearchScreenState extends State<SearchScreen> {
     setState(() => _notices = [..._notices, message]);
   }
 
-  Future<void> _openTrackable(Trackable trackable) async {
+  Future<void> _openTrackable(Trackable trackable) {
     final uri = Uri.parse('$_base/track/details.aspx')
         .replace(queryParameters: {'tracker': trackable.code});
-    final open =
-        widget.openUrl ??
-        (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
-    bool opened;
-    try {
-      opened = await open(uri);
-    } on Exception {
-      opened = false;
-    }
-    if (opened || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Could not open geocaching.com')),
+    return openExternalUrl(
+      context,
+      uri,
+      open: widget.openUrl,
+      failure: 'Could not open geocaching.com',
     );
   }
 
