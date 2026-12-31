@@ -46,6 +46,7 @@ class MyLogsScreen extends StatefulWidget {
 
 class _MyLogsScreenState extends State<MyLogsScreen> {
   final _logs = <CacheLog>[];
+  final _deleting = <String>{};
   bool _loading = true;
   String? _error;
   String? _dateFormat;
@@ -160,41 +161,48 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
   }
 
   Future<void> _delete(CacheLog log) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete this log?'),
-        content: Text(
-          '${log.type} on ${formatSiteDate(log.date, format: _dateFormat)}',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final onChanged = widget.onChanged;
-    final onState = widget.onState;
+    if (!_deleting.add(log.code)) return;
+    setState(() {});
     try {
-      await widget.logger.deleteLog(log.code);
-      _landed(log.code, onChanged, onState);
-    } on LogPostException catch (error) {
-      if (error.statusCode >= 500) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Delete this log?'),
+          content: Text(
+            '${log.type} on ${formatSiteDate(log.date, format: _dateFormat)}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final onChanged = widget.onChanged;
+      final onState = widget.onState;
+      try {
+        await widget.logger.deleteLog(log.code);
+        _landed(log.code, onChanged, onState);
+      } on LogPostException catch (error) {
+        if (error.statusCode >= 500) {
+          await _resolveDelete(log.code, onChanged, onState);
+        } else {
+          _show(error.message);
+        }
+      } on SessionExpiredException {
+        _expireSession();
+      } on Object {
         await _resolveDelete(log.code, onChanged, onState);
-      } else {
-        _show(error.message);
       }
-    } on SessionExpiredException {
-      _expireSession();
-    } on Object {
-      await _resolveDelete(log.code, onChanged, onState);
+    } finally {
+      _deleting.remove(log.code);
+      if (mounted) setState(() {});
     }
   }
 
@@ -317,6 +325,7 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
   Widget _row(ThemeData theme, CacheLog log) {
     final type = LogType.fromName(log.type);
     final date = _dateOf(log);
+    final deleting = _deleting.contains(log.code);
     return Padding(
       key: ValueKey('my-log-${log.code}'),
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -371,12 +380,12 @@ class _MyLogsScreenState extends State<MyLogsScreen> {
           if (date != null && _editableType(type))
             TextButton(
               key: ValueKey('edit-${log.code}'),
-              onPressed: () => unawaited(_edit(log)),
+              onPressed: deleting ? null : () => unawaited(_edit(log)),
               child: const Text('Edit'),
             ),
           TextButton(
             key: ValueKey('delete-${log.code}'),
-            onPressed: () => unawaited(_delete(log)),
+            onPressed: deleting ? null : () => unawaited(_delete(log)),
             child: const Text('Delete'),
           ),
         ],

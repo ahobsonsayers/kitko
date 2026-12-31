@@ -186,6 +186,43 @@ void main() {
     expect(changes, 1);
   });
 
+  testWidgets('a delete in flight ignores a second confirm', (tester) async {
+    logger.myLogs = [log()];
+    logger.deleteGate = Completer<void>();
+    await open(tester);
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TextButton>(find.byKey(const ValueKey('edit-GL1')))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.byKey(const ValueKey('delete-GL1')))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('delete-GL1')));
+    await tester.pumpAndSettle();
+    if (tester.any(find.text('Delete this log?'))) {
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+    }
+
+    logger.deleteGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(logger.deleteCalls, 1);
+    expect(find.byKey(const ValueKey('my-log-GL1')), findsNothing);
+  });
+
   testWidgets('cancelling the delete keeps the row', (tester) async {
     await open(tester);
 
