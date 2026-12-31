@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:kitko/widgets/cache_visuals.dart';
 import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import '../api/cache.dart';
 import '../format/date.dart';
 import '../format/distance.dart';
-import '../map/cache_pin.dart';
 
 /// One cache row in the search or account lists.
 ///

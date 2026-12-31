@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../log/log_date.dart';
+import 'log_date.dart';
 
 /// True when the device writes the day first: the platform locale, not the
 /// app's, whose `en` support resolves without a country.

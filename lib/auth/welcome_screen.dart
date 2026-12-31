@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:kitko/widgets/cache_visuals.dart';
 
-import '../map/cache_pin.dart';
 import '../theme/motion.dart';
 import 'session_store.dart';
 
