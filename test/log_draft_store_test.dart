@@ -32,6 +32,24 @@ void main() {
     expect(read.problem, 'logWet');
   });
 
+  test('a draft is scoped to the account that wrote it', () async {
+    await store.write('GC1', draft(), account: 'ACC-A');
+
+    expect(await store.read('GC1', account: 'ACC-A'), isNotNull);
+    expect(await store.read('GC1', account: 'ACC-B'), isNull);
+    expect(await store.read('GC1'), isNull);
+  });
+
+  test(
+    'a legacy draft with no account is hidden from a scoped reader',
+    () async {
+      await store.write('GC1', draft());
+
+      expect(await store.read('GC1'), isNotNull);
+      expect(await store.read('GC1', account: 'ACC-A'), isNull);
+    },
+  );
+
   test('a draft without a problem reads null', () async {
     await store.write(
       'GC1',

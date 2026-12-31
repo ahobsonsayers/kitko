@@ -21,6 +21,7 @@ import 'package:kitko/log/log_photo_picker.dart';
 import 'package:kitko/log/log_type_grid.dart';
 import 'package:kitko/theme/motion.dart';
 import 'package:kitko/widgets/error_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_cache_logger.dart';
 import 'support/tiny_png.dart';
@@ -42,6 +43,7 @@ void main() {
   var sessionExpired = false;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     logger = FakeCacheLogger();
     picker = _FakePicker(kTinyPng);
     store = _MemoryDraftStore();
@@ -109,11 +111,14 @@ void main() {
 
   void seedOfflineDraft() {
     logger.formError = ClientException('offline');
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 45,
-      date: DateTime(2026, 11, 1, 12),
-      markdown: 'offline words',
-      problem: 'logWet',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 45,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'offline words',
+        problem: 'logWet',
+      ),
     );
   }
 
@@ -869,11 +874,14 @@ void main() {
   ) async {
     logger.form = pageWithTrackables(20, total: 21);
     logger.inventoryError = Exception('no');
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 2,
-      date: DateTime(2026, 11, 1, 12),
-      markdown: 'TFTC',
-      trackables: const {'TB20': TrackableActionKind.visit},
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 2,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'TFTC',
+        trackables: const {'TB20': TrackableActionKind.visit},
+      ),
     );
     await open(tester);
 
@@ -1288,10 +1296,13 @@ void main() {
   testWidgets('the form waits for a saved draft before it opens', (
     tester,
   ) async {
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 3,
-      date: DateTime(2026, 11, 1, 12),
-      markdown: 'saved text',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 3,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'saved text',
+      ),
     );
     store.readGate = Completer<void>();
     await open(tester, settle: false);
@@ -1347,10 +1358,9 @@ void main() {
     tester,
   ) async {
     logger.formError = ClientException('offline');
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 3,
-      date: DateTime.now(),
-      markdown: '',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(typeId: 3, date: DateTime.now(), markdown: ''),
     );
     await open(tester);
 
@@ -1365,11 +1375,14 @@ void main() {
     tester,
   ) async {
     logger.formError = ClientException('offline');
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 7,
-      date: DateTime.now(),
-      markdown: '',
-      problem: 'archive',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 7,
+        date: DateTime.now(),
+        markdown: '',
+        problem: 'archive',
+      ),
     );
     await open(tester);
 
@@ -1410,11 +1423,14 @@ void main() {
         InventoryTrackable(referenceCode: 'TB0', name: 'Bug 0'),
       ],
     );
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 3,
-      date: DateTime(2026, 11, 1, 12),
-      markdown: 'TFTC',
-      trackables: const {'TB0': TrackableActionKind.visit},
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 3,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'TFTC',
+        trackables: const {'TB0': TrackableActionKind.visit},
+      ),
     );
     await open(tester);
 
@@ -1430,12 +1446,88 @@ void main() {
     expect(logger.lastDraft!.date, DateTime(2026, 11, 1, 12));
   });
 
+  testWidgets('a draft from another account is not restored', (tester) async {
+    await writeDraftAccount('TestCacher');
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 3,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'other account draft',
+      ),
+      account: 'TestCacher',
+    );
+    logger.profileValue = const UserProfile(username: 'OtherCacher');
+    await open(tester);
+
+    expect(editorText(tester), isEmpty);
+    expect(store.saved['GC12345'], isNull);
+    expect(await readDraftAccount(), 'OtherCacher');
+  });
+
+  testWidgets('first sign-in keeps a legacy unscoped draft', (tester) async {
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 3,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'legacy draft',
+      ),
+      account: null,
+    );
+    await open(tester);
+
+    expect(editorText(tester), isEmpty);
+    expect(store.saved['GC12345'], isNotNull);
+    expect(await readDraftAccount(), 'TestCacher');
+  });
+
+  testWidgets('a draft from the same account is restored after expiry', (
+    tester,
+  ) async {
+    await writeDraftAccount('TestCacher');
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 3,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'same account draft',
+      ),
+    );
+    await open(tester);
+
+    expect(editorText(tester), 'same account draft');
+    expect(store.saved['GC12345'], isNotNull);
+    expect(await readDraftAccount(), 'TestCacher');
+  });
+
+  testWidgets('a stored account finds the draft when the profile fails', (
+    tester,
+  ) async {
+    await writeDraftAccount('TestCacher');
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 3,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'offline account draft',
+      ),
+    );
+    logger.profileError = Exception('offline');
+    await open(tester);
+
+    expect(editorText(tester), 'offline account draft');
+  });
+
   testWidgets('a saved type no longer offered falls back', (tester) async {
     logger.form = const LogFormInfo(logTypes: [2]);
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 3,
-      date: DateTime(2026, 11, 1, 12),
-      markdown: 'TFTC',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 3,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'TFTC',
+      ),
     );
     await open(tester);
 
@@ -1489,10 +1581,13 @@ void main() {
     tester,
   ) async {
     logger.formGate = Completer();
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 2,
-      date: DateTime(2026, 11, 1, 12),
-      markdown: 'TFTC',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 2,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'TFTC',
+      ),
     );
     await open(tester, settle: false);
 
@@ -1508,10 +1603,9 @@ void main() {
   testWidgets('clearing a restored draft then closing drops it', (
     tester,
   ) async {
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 2,
-      date: DateTime.now(),
-      markdown: 'old text',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(typeId: 2, date: DateTime.now(), markdown: 'old text'),
     );
     await open(tester);
     setText(tester, '');
@@ -1866,10 +1960,13 @@ void main() {
   });
 
   testWidgets('discarding an edit keeps a pending draft', (tester) async {
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 2,
-      date: DateTime(2026, 12, 7, 12),
-      markdown: 'draft',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 2,
+        date: DateTime(2026, 12, 7, 12),
+        markdown: 'draft',
+      ),
     );
     await open(tester, editing: sampleEdit);
     type(tester, ' changed');
@@ -2228,10 +2325,13 @@ void main() {
   });
 
   testWidgets('a successful post clears the draft', (tester) async {
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 2,
-      date: DateTime(2026, 11, 1, 12),
-      markdown: 'TFTC',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 2,
+        date: DateTime(2026, 11, 1, 12),
+        markdown: 'TFTC',
+      ),
     );
     await open(tester);
 
@@ -2453,11 +2553,14 @@ void main() {
   testWidgets('a restored archive draft keeps its type and reason', (
     tester,
   ) async {
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 7,
-      date: DateTime(2026, 12, 1, 12),
-      markdown: 'Abandoned since 2021',
-      problem: 'archive',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 7,
+        date: DateTime(2026, 12, 1, 12),
+        markdown: 'Abandoned since 2021',
+        problem: 'archive',
+      ),
     );
     await open(tester);
 
@@ -2474,11 +2577,14 @@ void main() {
     tester,
   ) async {
     logger.form = const LogFormInfo(logTypes: [2, 3]);
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 45,
-      date: DateTime(2026, 12, 1, 12),
-      markdown: 'This geocacher reported that the logbook is wet.',
-      problem: 'logWet',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 45,
+        date: DateTime(2026, 12, 1, 12),
+        markdown: 'This geocacher reported that the logbook is wet.',
+        problem: 'logWet',
+      ),
     );
     await open(tester);
 
@@ -2518,11 +2624,14 @@ void main() {
   });
 
   testWidgets('a restored draft keeps the reason row', (tester) async {
-    store.saved['GC12345'] = SavedLogDraft(
-      typeId: 45,
-      date: DateTime(2026, 12, 1, 12),
-      markdown: 'This geocacher reported that the logbook is wet.',
-      problem: 'logWet',
+    store.seed(
+      'GC12345',
+      SavedLogDraft(
+        typeId: 45,
+        date: DateTime(2026, 12, 1, 12),
+        markdown: 'This geocacher reported that the logbook is wet.',
+        problem: 'logWet',
+      ),
     );
     await open(tester);
 
@@ -2618,32 +2727,57 @@ void main() {
 
 class _MemoryDraftStore implements LogDraftStore {
   final saved = <String, SavedLogDraft>{};
+  final _accounts = <String, String?>{};
   int reads = 0;
   int writes = 0;
   int clears = 0;
   Completer<void>? readGate;
   Completer<void>? clearGate;
 
+  void seed(
+    String geocode,
+    SavedLogDraft draft, {
+    String? account = 'TestCacher',
+  }) {
+    saved[geocode] = draft;
+    _accounts[geocode] = account;
+  }
+
   @override
-  Future<SavedLogDraft?> read(String geocode) async {
+  Future<SavedLogDraft?> read(String geocode, {String? account}) async {
     reads++;
     final gate = readGate;
     if (gate != null) await gate.future;
-    return saved[geocode];
+    final draft = saved[geocode];
+    if (draft == null) return null;
+    if (_accounts[geocode] != account) return null;
+    return draft;
   }
 
   @override
-  Future<void> write(String geocode, SavedLogDraft draft) async {
+  Future<void> write(
+    String geocode,
+    SavedLogDraft draft, {
+    String? account,
+  }) async {
     writes++;
     saved[geocode] = draft;
+    _accounts[geocode] = account;
   }
 
   @override
-  Future<void> clear(String geocode) async {
+  Future<void> clear(String geocode, {String? account}) async {
     clears++;
     final gate = clearGate;
     if (gate != null) await gate.future;
     saved.remove(geocode);
+    _accounts.remove(geocode);
+  }
+
+  @override
+  Future<void> clearAll() async {
+    saved.clear();
+    _accounts.clear();
   }
 }
 

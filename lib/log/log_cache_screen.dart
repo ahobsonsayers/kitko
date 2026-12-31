@@ -133,6 +133,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   Timer? _draftTimer;
   String? _siteDateFormat;
   String? _initialDelta;
+  String? _accountKey;
 
   bool get _isEdit => widget.editing != null;
 
@@ -287,6 +288,28 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     return _isToday(_date) ? 'Today · $date' : date;
   }
 
+  Future<void> _resolveDraftAccount(UserProfile? profile) async {
+    if (profile == null) {
+      try {
+        _accountKey = await readDraftAccount();
+      } on Object {
+        // Without a stored account only legacy drafts are readable.
+      }
+      return;
+    }
+    final account = profile.referenceCode ?? profile.username;
+    _accountKey = account;
+    try {
+      final stored = await readDraftAccount();
+      if (stored != null && stored != account) {
+        await _draftStore.clearAll();
+      }
+      await writeDraftAccount(account);
+    } on Object {
+      // A failed account sync must not block the form.
+    }
+  }
+
   Future<void> _loadForm() async {
     final wasOfflineDraft = _offlineDraft;
     setState(() {
@@ -294,27 +317,40 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       _infoError = null;
       _sessionExpired = false;
     });
+    final profileFuture = widget.logger.profile().then<UserProfile?>(
+      (profile) => profile,
+      onError: (Object _) => null,
+    );
+    final formFuture = widget.logger.loadLogForm(
+      widget.cache.geocode,
+      logCode: widget.editing?.code,
+    );
+    formFuture.ignore();
+    final profile = await profileFuture;
+    if (!_isEdit) {
+      await _resolveDraftAccount(profile);
+    }
     SavedLogDraft? draft;
     if (!_isEdit && !wasOfflineDraft) {
       try {
-        draft = await _draftStore.read(widget.cache.geocode);
+        draft = await _draftStore.read(
+          widget.cache.geocode,
+          account: _accountKey,
+        );
       } on Object {
         // A failed draft read leaves the form without a saved draft.
       }
     }
     if (!mounted) return;
     try {
-      final info = await widget.logger.loadLogForm(
-        widget.cache.geocode,
-        logCode: widget.editing?.code,
-      );
+      final info = await formFuture;
       if (!mounted) return;
       if (wasOfflineDraft) {
         _applyInfoKeepingCurrent(info);
       } else {
         _applyForm(info, draft);
       }
-      unawaited(_loadExtras());
+      unawaited(_loadExtras(profile));
       if (info.trackables.isEmpty ||
           info.totalTrackables > info.trackables.length) {
         unawaited(_loadAllTrackables());
@@ -481,20 +517,15 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     );
   }
 
-  Future<void> _loadExtras() async {
-    UserProfile? profile;
-    try {
-      profile = await widget.logger.profile();
-      final dateFormat = profile.dateFormat;
-      if (!mounted) return;
-      setState(() {
-        _siteDateFormat ??= dateFormat;
-        _profile = profile;
-      });
-    } on Object {
-      // The favourite is optional; a failed profile leaves it out.
-    }
-    final reference = profile?.referenceCode;
+  Future<void> _loadExtras(UserProfile? profile) async {
+    if (profile == null) return;
+    final dateFormat = profile.dateFormat;
+    if (!mounted) return;
+    setState(() {
+      _siteDateFormat ??= dateFormat;
+      _profile = profile;
+    });
+    final reference = profile.referenceCode;
     if (reference == null) return;
     try {
       final points = await widget.logger.loadFavoritePoints(reference);
@@ -575,6 +606,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         trackables: Map.of(_actions),
         problem: _problem,
       ),
+      account: _accountKey,
     );
   }
 
@@ -606,7 +638,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   Future<void> _clearDraft() async {
     if (_isEdit) return;
     try {
-      await _draftStore.clear(widget.cache.geocode);
+      await _draftStore.clear(widget.cache.geocode, account: _accountKey);
     } on Object {
       // A failed clear must not block leaving the form.
     }

@@ -28,9 +28,10 @@ class SavedLogDraft {
 }
 
 abstract interface class LogDraftStore {
-  Future<SavedLogDraft?> read(String geocode);
-  Future<void> write(String geocode, SavedLogDraft draft);
-  Future<void> clear(String geocode);
+  Future<SavedLogDraft?> read(String geocode, {String? account});
+  Future<void> write(String geocode, SavedLogDraft draft, {String? account});
+  Future<void> clear(String geocode, {String? account});
+  Future<void> clearAll();
 }
 
 class SharedPreferencesLogDraftStore implements LogDraftStore {
@@ -39,13 +40,19 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
   static String _key(String geocode) => '$_prefix$geocode';
 
   @override
-  Future<SavedLogDraft?> read(String geocode) async {
+  Future<SavedLogDraft?> read(String geocode, {String? account}) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key(geocode));
     if (raw == null) return null;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
+      final storedAccount = decoded['account'];
+      if (storedAccount is String) {
+        if (storedAccount != account) return null;
+      } else if (account != null) {
+        return null;
+      }
       final date = DateTime.tryParse('${decoded['date']}');
       final rawMarkdown = decoded['markdown'];
       final markdown = rawMarkdown is String
@@ -76,11 +83,16 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
   }
 
   @override
-  Future<void> write(String geocode, SavedLogDraft draft) async {
+  Future<void> write(
+    String geocode,
+    SavedLogDraft draft, {
+    String? account,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _key(geocode),
       jsonEncode({
+        'account': ?account,
         if (draft.typeId != null) 'typeId': draft.typeId,
         'date': draft.date.toIso8601String(),
         'markdown': draft.markdown,
@@ -95,7 +107,7 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
   }
 
   @override
-  Future<void> clear(String geocode) async {
+  Future<void> clear(String geocode, {String? account}) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_key(geocode));
   }
@@ -119,10 +131,23 @@ class SharedPreferencesLogDraftStore implements LogDraftStore {
   }
 
   /// Removes every saved draft, so a new account cannot see an old one.
+  @override
   Future<void> clearAll() async {
     final prefs = await SharedPreferences.getInstance();
     for (final key in prefs.getKeys().where((key) => key.startsWith(_prefix))) {
       await prefs.remove(key);
     }
   }
+}
+
+/// The account that owns the saved drafts.
+Future<String?> readDraftAccount() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getString('logDraft.account');
+}
+
+/// Records the account that owns the saved drafts.
+Future<void> writeDraftAccount(String account) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString('logDraft.account', account);
 }
