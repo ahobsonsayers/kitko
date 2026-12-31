@@ -6,6 +6,7 @@ import 'package:kitko/api/geocaching_client.dart';
 import 'package:kitko/map/cache_card_controller.dart';
 
 import 'support/fake_details_loader.dart';
+import 'support/fake_details_logger.dart';
 
 const page = CacheDetails(
   geocode: 'GC9XKQ1',
@@ -20,6 +21,14 @@ List<CacheLog> namedLogs(String prefix, int count) => [
   for (var i = 0; i < count; i++)
     CacheLog(type: 'Found it', author: '$prefix $i', date: 'today', text: ''),
 ];
+
+CacheLog ownLog(String author) => CacheLog(
+  type: 'Found it',
+  author: author,
+  date: 'today',
+  text: '',
+  code: 'GL-$author',
+);
 
 void main() {
   test('start seeds the cached card before the refresh answers', () async {
@@ -314,4 +323,74 @@ void main() {
       expect(expired, 1);
     },
   );
+
+  test('overlapping own logs loads keep the latest result', () async {
+    final firstGate = Completer<void>();
+    final secondGate = Completer<void>();
+    final logger = FakeDetailsLogger(page: page);
+    final card = CacheCardController(
+      loader: logger,
+      geocode: 'GC9XKQ1',
+      onSessionExpired: () {},
+    );
+    await card.start();
+    expect(card.ownLogs, isEmpty);
+
+    logger
+      ..myLogs = [ownLog('first')]
+      ..myLogsGate = firstGate;
+    final first = card.refreshOwnLogs();
+    logger
+      ..myLogs = [ownLog('second')]
+      ..myLogsGate = secondGate;
+    final second = card.refreshOwnLogs();
+
+    secondGate.complete();
+    await second;
+    expect(card.ownLogs.single.author, 'second');
+
+    firstGate.complete();
+    await first;
+    expect(card.ownLogs.single.author, 'second');
+  });
+
+  test('clearing the card discards an in-flight own logs load', () async {
+    final gate = Completer<void>();
+    final logger = FakeDetailsLogger(page: page);
+    final card = CacheCardController(
+      loader: logger,
+      geocode: 'GC9XKQ1',
+      onSessionExpired: () {},
+    );
+    await card.start();
+
+    logger
+      ..myLogs = [ownLog('late')]
+      ..myLogsGate = gate;
+    final load = card.refreshOwnLogs();
+
+    logger.pageError = PremiumOnlyException();
+    await card.refreshPage();
+    expect(card.locked, isTrue);
+
+    gate.complete();
+    await load;
+    expect(card.ownLogs, isEmpty);
+  });
+
+  test('foreground own logs expiry asks the app to sign in', () async {
+    var expired = 0;
+    final logger = FakeDetailsLogger(page: page)
+      ..myLogsError = SessionExpiredException();
+    final card = CacheCardController(
+      loader: logger,
+      geocode: 'GC9XKQ1',
+      onSessionExpired: () => expired++,
+    );
+    await card.start();
+    expect(expired, 0);
+
+    await card.refreshPage();
+    expect(expired, 1);
+  });
 }

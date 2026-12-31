@@ -41,6 +41,7 @@ class CacheCardController extends ChangeNotifier {
   int _pageGen = 0;
   int _logsGen = 0;
   int _galleryGen = 0;
+  int _ownLogsGen = 0;
 
   CacheDetails? get page => _page;
   List<CacheLog>? get logs => _logs;
@@ -158,7 +159,7 @@ class CacheCardController extends ChangeNotifier {
       await Future.wait([
         _refreshLogs(page, background: background),
         _refreshGallery(page, background: background),
-        _loadOwnLogs(),
+        _loadOwnLogs(background: background),
       ]);
     } on PremiumOnlyException {
       if (_disposed || gen != _pageGen) return;
@@ -263,15 +264,19 @@ class CacheCardController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadOwnLogs() async {
+  Future<void> _loadOwnLogs({bool background = false}) async {
     final logger = _logger;
     final page = _page;
     if (_disposed || logger == null || page == null) return;
+    final gen = ++_ownLogsGen;
     try {
       final logs = await allMyLogs(logger, page);
-      if (_disposed) return;
+      if (_disposed || gen != _ownLogsGen) return;
       _ownLogs = logs;
       _notify();
+    } on SessionExpiredException {
+      if (_disposed || gen != _ownLogsGen) return;
+      _reportSessionExpired(background: background);
     } on Object {
       // The history button is optional. A failed read leaves it out.
     }
@@ -292,6 +297,7 @@ class CacheCardController extends ChangeNotifier {
     _galleryError = null;
     _logsGen++;
     _galleryGen++;
+    _ownLogsGen++;
   }
 
   @override
