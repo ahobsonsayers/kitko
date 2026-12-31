@@ -216,6 +216,30 @@ void main() {
     },
   );
 
+  group('isAllowedLoginUrl', () {
+    for (final url in [
+      'https://www.geocaching.com/account/signin',
+      'https://geocaching.com/account/signin',
+      'https://foo.geocaching.com/path',
+    ]) {
+      test('allows $url', () {
+        expect(isAllowedLoginUrl(Uri.parse(url)), isTrue);
+      });
+    }
+
+    for (final url in [
+      'http://www.geocaching.com/account/signin',
+      'https://geocaching.com.evil.example/',
+      'https://evil.example/geocaching.com',
+      'javascript:alert(1)',
+      'about:blank',
+    ]) {
+      test('rejects $url', () {
+        expect(isAllowedLoginUrl(Uri.parse(url)), isFalse);
+      });
+    }
+  });
+
   testWidgets('a jar that cannot be read does not break the screen', (
     tester,
   ) async {

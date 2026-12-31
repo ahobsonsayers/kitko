@@ -28,13 +28,29 @@ abstract class LoginPage {
   void reload();
 }
 
+/// Whether the login WebView may navigate to [uri].
+bool isAllowedLoginUrl(Uri uri) {
+  if (uri.scheme != 'https') return false;
+  final host = uri.host.toLowerCase();
+  return host == 'geocaching.com' || host.endsWith('.geocaching.com');
+}
+
 /// The production login page: the real WebView.
 class WebViewLoginPage implements LoginPage {
   WebViewLoginPage() {
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
-        NavigationDelegate(onPageFinished: (_) => _logCookieNames()),
+        NavigationDelegate(
+          onPageFinished: (_) => _logCookieNames(),
+          onNavigationRequest: (request) {
+            final uri = Uri.tryParse(request.url);
+            if (uri == null || !isAllowedLoginUrl(uri)) {
+              return NavigationDecision.prevent;
+            }
+            return NavigationDecision.navigate;
+          },
+        ),
       )
       ..loadRequest(Uri.parse(_loginUrl));
   }
