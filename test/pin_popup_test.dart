@@ -835,6 +835,30 @@ void main() {
     expect(find.byKey(const ValueKey('photos-error')), findsNothing);
   });
 
+  testWidgets('a failed gallery offers Retry and loads photos', (tester) async {
+    final loader = FakeDetailsLoader(page: _page)
+      ..galleryError = Exception('Gallery failed');
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    await scrollTo(tester, find.byKey(const ValueKey('photos-error')));
+    expect(find.byKey(const ValueKey('photos-error')), findsOneWidget);
+    final retry = find.descendant(
+      of: find.byKey(const ValueKey('photos-error')),
+      matching: find.text('Retry'),
+    );
+    expect(retry, findsOneWidget);
+
+    loader
+      ..galleryError = null
+      ..gallery = _photos;
+    await tapVisible(tester, retry);
+
+    await scrollTo(tester, find.byKey(const ValueKey('photos')));
+    expect(find.byKey(const ValueKey('photos-error')), findsNothing);
+    expect(find.byKey(const ValueKey('photo-0')), findsOneWidget);
+  });
+
   testWidgets('each card open refreshes once', (tester) async {
     final loader = FakeDetailsLoader(page: _page);
     await pumpCard(tester, loader: loader);

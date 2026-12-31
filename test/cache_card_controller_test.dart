@@ -172,6 +172,44 @@ void main() {
     expect(loader.galleryCalls, 0);
   });
 
+  test('retrying the gallery clears the error and loads photos', () async {
+    final loader = FakeDetailsLoader(page: page, gallery: photos)
+      ..galleryError = Exception('Gallery failed');
+    final card = CacheCardController(
+      loader: loader,
+      geocode: 'GC9XKQ1',
+      onSessionExpired: () {},
+    );
+
+    await card.start();
+    expect(card.galleryError, isNotNull);
+
+    loader
+      ..galleryError = null
+      ..gallery = photos;
+    await card.retryGallery();
+    expect(card.galleryError, isNull);
+    expect(card.gallery, photos);
+  });
+
+  test('a failed gallery retry keeps the error and shows no photos', () async {
+    final loader = FakeDetailsLoader(page: page, gallery: photos)
+      ..galleryError = Exception('Gallery failed');
+    final card = CacheCardController(
+      loader: loader,
+      geocode: 'GC9XKQ1',
+      onSessionExpired: () {},
+    );
+
+    await card.start();
+    expect(card.galleryError, isNotNull);
+
+    loader.galleryError = Exception('Gallery still failed');
+    await card.retryGallery();
+    expect(card.galleryError, isNotNull);
+    expect(card.gallery, isNull);
+  });
+
   test(
     'background session expiry keeps cached content and does not sign in',
     () async {
