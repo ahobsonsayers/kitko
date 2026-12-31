@@ -1647,6 +1647,24 @@ void main() {
     expect(result, 3);
   });
 
+  testWidgets('an uncertain upload does not delete removed photos', (
+    tester,
+  ) async {
+    logger.uploadError = TimeoutException('slow');
+    await open(tester, editing: sampleEdit);
+    await reveal(tester, find.byKey(const ValueKey('remove-photo-0')));
+    await tester.tap(find.byKey(const ValueKey('remove-photo-0')));
+    await tester.pumpAndSettle();
+    await addPhoto(tester);
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.updateCalls, 1);
+    expect(logger.uploadCalls, 1);
+    expect(logger.deletePhotoCalls, 0);
+    expect(find.textContaining('may have uploaded'), findsOneWidget);
+  });
+
   testWidgets('a failed photo upload does not delete removed photos', (
     tester,
   ) async {

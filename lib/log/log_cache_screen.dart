@@ -689,7 +689,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       }
     }
 
-    if (failed == 0 && captions == 0) {
+    if (failed == 0 && captions == 0 && uncertain == 0) {
       final original = widget.editing?.photos ?? const <LogEditPhoto>[];
       for (final photo in original) {
         final kept = _photos.any((current) => current.guid == photo.guid);
