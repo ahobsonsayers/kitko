@@ -1084,6 +1084,95 @@ void main() {
     expect(result, 2);
   });
 
+  testWidgets('a premium edit keeps its favourite when points fail to load', (
+    tester,
+  ) async {
+    logger.profileValue = const UserProfile(
+      username: 'TestCacher',
+      referenceCode: 'PR1',
+      isPremium: true,
+    );
+    logger.favoriteError = Exception('no points');
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 2,
+        date: DateTime(2026, 12, 1, 12),
+        html: '<p>TFTC</p>',
+        favorite: true,
+      ),
+    );
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastUpdateDraft!.favorite, isTrue);
+    expect(logger.lastUpdateDraft!.includeFavorite, isTrue);
+  });
+
+  testWidgets('picking the same day on an edit leaves it unchanged', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 3,
+        date: now,
+        html: '<p>TFTC</p>',
+        favorite: false,
+      ),
+    );
+    await tester.tap(find.text('Date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsNothing);
+    expect(find.byType(LogCacheScreen), findsNothing);
+  });
+
+  testWidgets('changing the day away and back on an edit is not dirty', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    await open(
+      tester,
+      editing: LogEditTarget(
+        code: 'GL1',
+        typeId: 3,
+        date: now,
+        html: '<p>TFTC</p>',
+        favorite: false,
+      ),
+    );
+    await tester.tap(find.text('Date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Previous month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('15'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Next month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('${now.day}').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discard this log?'), findsNothing);
+    expect(find.byType(LogCacheScreen), findsNothing);
+  });
+
   testWidgets('a profile failure hides the favourite and does not sign out', (
     tester,
   ) async {

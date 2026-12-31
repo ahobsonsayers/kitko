@@ -216,7 +216,7 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       final textChanged =
           jsonEncode(_editor.document.toDelta().toJson()) != _initialDelta;
       final typeChanged = _defaultTypeId != null && _typeId != editing.typeId;
-      final dateChanged = _date != editing.date;
+      final dateChanged = !_sameDay(_date, editing.date);
       return textChanged ||
           _photosChanged ||
           typeChanged ||
@@ -423,20 +423,26 @@ class _LogCacheScreenState extends State<LogCacheScreen>
   }
 
   Future<void> _loadExtras() async {
+    UserProfile? profile;
     try {
-      final profile = await widget.logger.profile();
-      final reference = profile.referenceCode;
-      final points = reference == null
-          ? null
-          : await widget.logger.loadFavoritePoints(reference);
+      profile = await widget.logger.profile();
+      final dateFormat = profile.dateFormat;
       if (!mounted) return;
       setState(() {
-        _siteDateFormat ??= profile.dateFormat;
+        _siteDateFormat ??= dateFormat;
         _profile = profile;
-        _favoritePoints = points;
       });
     } on Object {
       // The favourite is optional; a failed profile leaves it out.
+    }
+    final reference = profile?.referenceCode;
+    if (reference == null) return;
+    try {
+      final points = await widget.logger.loadFavoritePoints(reference);
+      if (!mounted) return;
+      setState(() => _favoritePoints = points);
+    } on Object {
+      // The favourite is optional; a failed points read leaves it out.
     }
   }
 
@@ -758,7 +764,14 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       lastDate: last,
     );
     if (picked == null || !mounted) return;
-    setState(() => _date = logDateFor(picked, DateTime.now()));
+    setState(() {
+      final editing = widget.editing;
+      if (editing != null && _sameDay(picked, editing.date)) {
+        _date = editing.date;
+      } else if (!_sameDay(picked, _date)) {
+        _date = logDateFor(picked, DateTime.now());
+      }
+    });
     _saveDraftSoon();
   }
 
