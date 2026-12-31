@@ -981,6 +981,30 @@ void main() {
     );
     expect(requests, hasLength(1));
   });
+
+  test('close closes the underlying client', () {
+    final tracking = _CloseTrackingClient((_) async => Response('', 200));
+    final client = GeocachingClient(
+      SessionStore(InMemorySecureStorage()),
+      client: tracking,
+    );
+
+    client.close();
+
+    expect(tracking.closed, isTrue);
+  });
+}
+
+class _CloseTrackingClient extends MockClient {
+  _CloseTrackingClient(super.handler);
+
+  bool closed = false;
+
+  @override
+  void close() {
+    closed = true;
+    super.close();
+  }
 }
 
 class _CountingStorage extends InMemorySecureStorage {

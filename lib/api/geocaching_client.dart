@@ -234,6 +234,8 @@ class GeocachingClient implements CacheDetailsLoader, CacheLogger {
   /// Waits for any in-flight cookie merge so teardown's clear is not undone.
   Future<void> waitForCookieWrites() => _client._cookieQueue;
 
+  void close() => _client.close();
+
   /// The cache card's fetches, kept for the app run; only successes are stored
   /// so a Retry starts a fresh request.
   final _cards = <String, _CardCache>{};

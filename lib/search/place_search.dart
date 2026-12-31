@@ -32,14 +32,20 @@ class PlaceSearchException implements Exception {
 class PlaceSearch {
   PlaceSearch({http.Client? client, String? userAgent})
     : _client = client ?? http.Client(),
+      _ownsClient = client == null,
       userAgent = userAgent ?? clientUserAgent;
 
   final http.Client _client;
+  final bool _ownsClient;
   final String userAgent;
 
   static final _endpoint = Uri.parse('https://photon.komoot.io/api/');
   static const _timeout = Duration(seconds: 8);
   static const _unreadable = 'The place search sent a reply we could not read';
+
+  void close() {
+    if (_ownsClient) _client.close();
+  }
 
   Future<List<Place>> search(String query, {int limit = 5}) async {
     final http.Response response;

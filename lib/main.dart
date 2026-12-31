@@ -110,6 +110,12 @@ class _KitkoAppState extends State<KitkoApp> {
     _hasSession = _start();
   }
 
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
+
   /// A stored view is read before the map builds: the first frame is already
   /// the right place, never 0,0. An unreadable view is simply none.
   Future<bool> _start() async {

@@ -542,6 +542,24 @@ void main() {
     expect(await SharedPreferencesLogDraftStore().read('GC12345'), isNull);
   });
 
+  testWidgets('disposing the app closes its client once', (tester) async {
+    final gateway = InMemorySecureStorage();
+    final client = _SpyClient(
+      SessionStore(gateway),
+      client: MockClient((_) async => Response('', 200)),
+    );
+
+    await tester.pumpWidget(
+      KitkoApp(sessionGateway: gateway, clientBuilder: (_) => client),
+    );
+    await tester.pump();
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+
+    expect(client.closeCalls, 1);
+  });
+
   testWidgets('duplicate session expiries share one cleanup', (tester) async {
     final gateway = RecordingSecureStorage();
     final session = SessionStore(gateway);
@@ -887,11 +905,18 @@ class _SpyClient extends GeocachingClient {
   _SpyClient(super.session, {super.client});
 
   int resets = 0;
+  int closeCalls = 0;
 
   @override
   void resetSession() {
     resets++;
     super.resetSession();
+  }
+
+  @override
+  void close() {
+    closeCalls++;
+    super.close();
   }
 }
 

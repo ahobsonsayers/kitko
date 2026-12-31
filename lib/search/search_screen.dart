@@ -191,6 +191,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
     _scroll.dispose();
+    if (widget.placeSearch == null) _placeSearch.close();
     super.dispose();
   }
 
