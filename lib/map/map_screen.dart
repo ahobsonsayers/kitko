@@ -1468,7 +1468,7 @@ class _MapScreenState extends State<MapScreen>
       case PlaceFocusRequest(:final lat, :final lon):
         _closePopup();
         _followLocation = false;
-        _flyTo(LatLng(lat, lon), 13.0);
+        _flyTo(LatLng(lat, lon), _zoom);
     }
   }
 

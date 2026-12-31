@@ -142,7 +142,7 @@ void main() {
     final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
     expect(map.mapController!.camera.center.latitude, closeTo(53.4808, 0.01));
     expect(map.mapController!.camera.center.longitude, closeTo(-2.2426, 0.01));
-    expect(map.mapController!.camera.zoom, closeTo(13.0, 0.01));
+    expect(map.mapController!.camera.zoom, closeTo(14.0, 0.01));
     expect(find.byType(PinPopup), findsNothing);
   });
 
