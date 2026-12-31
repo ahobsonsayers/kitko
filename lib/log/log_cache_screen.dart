@@ -298,6 +298,10 @@ class _LogCacheScreenState extends State<LogCacheScreen>
       );
       if (!mounted) return;
       final types = _selectableTypes(info);
+      final draft = _isEdit
+          ? null
+          : await _draftStore.read(widget.cache.geocode);
+      if (!mounted) return;
       setState(() {
         _info = info;
         _loading = false;
@@ -305,13 +309,13 @@ class _LogCacheScreenState extends State<LogCacheScreen>
         _actions.clear();
         _typeId = widget.editing?.typeId ?? _defaultTypeOf(types);
         _defaultTypeId = _typeId;
+        if (draft != null) _applyDraft(draft, types);
       });
       unawaited(_loadExtras());
       if (info.trackables.isEmpty ||
           info.totalTrackables > info.trackables.length) {
         unawaited(_loadAllTrackables());
       }
-      if (!_isEdit) unawaited(_restoreDraft(types));
     } on SessionExpiredException {
       if (!mounted) return;
       setState(() {
@@ -463,11 +467,11 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     _saveDraftSoon();
   }
 
-  Future<void> _restoreDraft(List<LogType> types) async {
-    final saved = await _draftStore.read(widget.cache.geocode);
-    if (saved == null || !mounted) return;
+  void _applyDraft(SavedLogDraft saved, List<LogType> types) {
     final typeRestored =
-        saved.typeId != null && types.any((type) => type.id == saved.typeId);
+        saved.typeId != null &&
+        (types.any((type) => type.id == saved.typeId) ||
+            saved.typeId == 7 && types.any((type) => type.id == 45));
     if (typeRestored) _typeId = saved.typeId;
     _date = saved.date;
     _favorite = saved.favorite;
@@ -480,8 +484,6 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     _editor.document = Document.fromJson(
       logDeltaJsonFromMarkdown(saved.markdown),
     );
-    if (!mounted) return;
-    setState(() {});
   }
 
   void _saveDraftSoon() {

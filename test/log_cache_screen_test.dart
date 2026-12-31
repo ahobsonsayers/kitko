@@ -1174,6 +1174,27 @@ void main() {
     expect(result, 2);
   });
 
+  testWidgets('the form waits for a saved draft before it opens', (
+    tester,
+  ) async {
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 3,
+      date: DateTime(2026, 11, 1, 12),
+      markdown: 'saved text',
+    );
+    store.readGate = Completer<void>();
+    await open(tester, settle: false);
+    await tester.pump();
+
+    expect(find.text('Opening the log form…'), findsOneWidget);
+    expect(find.byType(LogEditor), findsNothing);
+
+    store.readGate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(editorText(tester), 'saved text');
+  });
+
   testWidgets('a saved draft comes back', (tester) async {
     logger.form = LogFormInfo(
       logTypes: const [2, 3],
@@ -2204,6 +2225,26 @@ void main() {
     expect(logger.lastDraft!.typeId, 7);
   });
 
+  testWidgets('a restored archive draft keeps its type and reason', (
+    tester,
+  ) async {
+    store.saved['GC12345'] = SavedLogDraft(
+      typeId: 7,
+      date: DateTime(2026, 12, 1, 12),
+      markdown: 'Abandoned since 2021',
+      problem: 'archive',
+    );
+    await open(tester);
+
+    expect(find.text('Should be archived'), findsOneWidget);
+    await tester.tap(find.text('Post log'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Post'));
+    await tester.pumpAndSettle();
+
+    expect(logger.lastDraft!.typeId, 7);
+  });
+
   testWidgets('a restored reason needs a type the site still offers', (
     tester,
   ) async {
@@ -2355,11 +2396,14 @@ class _MemoryDraftStore implements LogDraftStore {
   int reads = 0;
   int writes = 0;
   int clears = 0;
+  Completer<void>? readGate;
   Completer<void>? clearGate;
 
   @override
   Future<SavedLogDraft?> read(String geocode) async {
     reads++;
+    final gate = readGate;
+    if (gate != null) await gate.future;
     return saved[geocode];
   }
 
