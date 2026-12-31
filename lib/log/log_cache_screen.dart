@@ -18,6 +18,7 @@ import 'package:kitko/log/log_edit_target.dart';
 import 'package:kitko/log/log_editor.dart';
 import 'package:kitko/log/log_photo_grid.dart';
 import 'package:kitko/log/log_photo_picker.dart';
+import 'package:kitko/log/log_photo_sync.dart';
 import 'package:kitko/log/log_problem.dart';
 import 'package:kitko/log/log_trackables.dart';
 import 'package:kitko/log/log_type.dart';
@@ -713,100 +714,31 @@ class _LogCacheScreenState extends State<LogCacheScreen>
     _saveDraftSoon();
   }
 
-  /// The title c:geo gives a photo: its name, or its default numbered title.
-  String _photoTitle(int index) {
-    final name = _photos[index].name;
-    if (name.trim().isNotEmpty) return name;
-    return _photos.length <= 1 ? 'Image' : 'Image ${index + 1}';
-  }
-
   /// Uploads new photos, saves changed captions, then deletes removed photos,
   /// in the same order c:geo uses after a log create or edit.
   Future<void> _syncPhotos(int typeId) async {
-    var failed = 0;
-    var captions = 0;
-    var deletes = 0;
-    var uncertain = 0;
-    for (final (index, photo) in _photos.indexed) {
-      if (!photo.uploaded) {
-        if (photo.uncertain) {
-          uncertain++;
-          continue;
-        }
-        setState(() => _uploading = photo);
-        try {
-          photo.guid = await widget.logger.uploadLogPhoto(
-            _postedReference!,
-            photo.bytes!,
-          );
-          photo.uploaded = true;
-        } on SessionExpiredException {
-          _sessionExpiredDuringUpload();
-          return;
-        } on TimeoutException {
-          photo.uncertain = true;
-          uncertain++;
-          continue;
-        } on http.ClientException {
-          photo.uncertain = true;
-          uncertain++;
-          continue;
-        } on Object {
-          failed++;
-          break;
-        }
-      }
-      final guid = photo.guid;
-      if (guid == null) continue;
-      final title = _photoTitle(index);
-      final needsDescribe =
-          title != photo.originalName ||
-          photo.description != photo.originalDescription;
-      if (!needsDescribe) continue;
-      try {
-        await widget.logger.describeLogPhoto(
-          _postedReference!,
-          guid,
-          name: title,
-          description: photo.description,
-        );
-        photo.originalName = title;
-        photo.originalDescription = photo.description;
-      } on SessionExpiredException {
-        _sessionExpiredDuringUpload();
-        return;
-      } on Object {
-        captions++;
-        break;
-      }
-    }
-
-    if (failed == 0 && captions == 0 && uncertain == 0) {
-      final original = widget.editing?.photos ?? const <LogEditPhoto>[];
-      for (final photo in original) {
-        final kept = _photos.any((current) => current.guid == photo.guid);
-        if (kept || _deletedPhotoGuids.contains(photo.guid)) continue;
-        try {
-          await widget.logger.deleteLogPhoto(_postedReference!, photo.guid);
-          _deletedPhotoGuids.add(photo.guid);
-        } on SessionExpiredException {
-          _sessionExpiredDuringUpload();
-          return;
-        } on Object {
-          deletes++;
-          break;
-        }
-      }
-    }
-
+    final result = await syncLogPhotos(
+      logger: widget.logger,
+      reference: _postedReference!,
+      photos: _photos,
+      originalPhotos: widget.editing?.photos ?? const [],
+      deletedGuids: _deletedPhotoGuids,
+      onUploading: (photo) {
+        if (mounted) setState(() => _uploading = photo);
+      },
+    );
     if (!mounted) return;
+    if (result.sessionExpired) {
+      _sessionExpiredDuringUpload();
+      return;
+    }
     setState(() {
       _posting = false;
       _uploading = null;
-      _failedPhotos = failed;
-      _failedCaptions = captions;
-      _failedDeletes = deletes;
-      _uncertainPhotos = uncertain;
+      _failedPhotos = result.failedPhotos;
+      _failedCaptions = result.failedCaptions;
+      _failedDeletes = result.failedDeletes;
+      _uncertainPhotos = result.uncertainPhotos;
     });
     if (!_photoFailure) _finish(typeId);
   }
@@ -1859,32 +1791,4 @@ class _PhotoDetailsDialogState extends State<_PhotoDetailsDialog> {
   }
 }
 
-class _DraftPhoto {
-  _DraftPhoto(Uint8List this.bytes)
-    : url = null,
-      name = '',
-      description = '',
-      originalName = '',
-      originalDescription = '',
-      uploaded = false;
-
-  _DraftPhoto.existing({
-    required this.guid,
-    required this.url,
-    this.name = '',
-    this.description = '',
-  }) : bytes = null,
-       originalName = name,
-       originalDescription = description,
-       uploaded = true;
-
-  final Uint8List? bytes;
-  final String? url;
-  String name;
-  String description;
-  String originalName;
-  String originalDescription;
-  String? guid;
-  bool uploaded;
-  bool uncertain = false;
-}
+typedef _DraftPhoto = LogDraftPhoto;
