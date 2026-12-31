@@ -165,7 +165,7 @@ class _MapScreenState extends State<MapScreen>
   MapController get _mapController => _animated.mapController;
 
   /// The one zoom the map opens and follows the fix at.
-  static const _zoom = 16.0;
+  static const _zoom = 14.0;
 
   /// The flight to a new fix: short enough to read as a pan, not a loading
   /// state.

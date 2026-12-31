@@ -158,7 +158,7 @@ void main() {
             'code': 'GCREMOTE',
             'name': 'Far away cache',
             'geocacheType': 2,
-            'postedCoordinates': {'latitude': 51.4525, 'longitude': -2.589},
+            'postedCoordinates': {'latitude': 51.46, 'longitude': -2.6},
           },
         ],
       }),
@@ -171,8 +171,8 @@ void main() {
         name: 'GCREMOTE',
         typeId: null,
         typeName: 'Cache',
-        lat: 51.4525,
-        lon: -2.589,
+        lat: 51.46,
+        lon: -2.6,
       ),
     );
     await tester.pump();
