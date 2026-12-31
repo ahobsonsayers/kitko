@@ -250,6 +250,12 @@ void main() {
         ),
       );
 
+  Future<void> openEditor(WidgetTester tester) async {
+    controller.dispose();
+    controller = logQuillController();
+    await tester.pumpWidget(host(GlobalKey<LogEditorState>()));
+  }
+
   test('bold and italic save as geocaching markdown', () {
     final editor = QuillController(
       document: Document.fromJson([
@@ -491,4 +497,156 @@ void main() {
 
     expect(key.currentState!.hasFocus, isTrue);
   });
+
+  testWidgets('formatting applied while typing is normalised in place', (
+    tester,
+  ) async {
+    await openEditor(tester);
+    controller.replaceText(
+      0,
+      0,
+      'Hello',
+      const TextSelection.collapsed(offset: 5),
+    );
+    controller.updateSelection(
+      const TextSelection(baseOffset: 0, extentOffset: 5),
+      ChangeSource.local,
+    );
+    controller.formatText(0, 5, Attribute.fromKeyValue('color', '#000000')!);
+    controller.formatText(0, 5, Attribute.fromKeyValue('underline', true)!);
+    await tester.pump();
+
+    expect(controller.document.toDelta().toJson(), [
+      {'insert': 'Hello\n'},
+    ]);
+    expect(
+      controller.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 5),
+    );
+  });
+
+  testWidgets('formatting part of a line keeps the document history for undo', (
+    tester,
+  ) async {
+    await openEditor(tester);
+    controller.replaceText(
+      0,
+      0,
+      'Hello',
+      const TextSelection.collapsed(offset: 5),
+    );
+    controller.updateSelection(
+      const TextSelection(baseOffset: 0, extentOffset: 3),
+      ChangeSource.local,
+    );
+    final document = controller.document;
+    controller.formatText(0, 3, Attribute.fromKeyValue('color', '#000000')!);
+    await tester.pump();
+
+    expect(controller.document, same(document));
+    expect(controller.document.toDelta().toJson(), [
+      {'insert': 'Hello\n'},
+    ]);
+    expect(
+      controller.selection,
+      const TextSelection(baseOffset: 0, extentOffset: 3),
+    );
+    controller.undo();
+    await tester.pump();
+    expect(controller.document.toPlainText().trim(), isEmpty);
+  });
+
+  testWidgets('undo and redo stay usable after stripped formatting', (
+    tester,
+  ) async {
+    await openEditor(tester);
+    controller.replaceText(
+      0,
+      0,
+      'Hello',
+      const TextSelection.collapsed(offset: 5),
+    );
+    controller.document.history.lastRecorded = 0;
+    controller.updateSelection(
+      const TextSelection(baseOffset: 0, extentOffset: 5),
+      ChangeSource.local,
+    );
+    controller.formatText(0, 5, Attribute.fromKeyValue('underline', true)!);
+    await tester.pump();
+
+    controller.undo();
+    await tester.pump();
+    controller.redo();
+    await tester.pump();
+    expect(controller.document.toDelta().toJson(), [
+      {'insert': 'Hello\n'},
+    ]);
+
+    controller.undo();
+    await tester.pump();
+    controller.undo();
+    await tester.pump();
+    expect(controller.document.toPlainText().trim(), isEmpty);
+  });
+
+  testWidgets(
+    'dropping a live unsupported embed keeps the cursor in the text',
+    (tester) async {
+      await openEditor(tester);
+      controller.replaceText(
+        0,
+        0,
+        'abc',
+        const TextSelection.collapsed(offset: 3),
+      );
+      controller.updateSelection(
+        const TextSelection.collapsed(offset: 2),
+        ChangeSource.local,
+      );
+      controller.replaceText(
+        0,
+        0,
+        Delta()..insert({'formula': 'x^2'}),
+        const TextSelection.collapsed(offset: 3),
+      );
+      await tester.pump();
+
+      expect(controller.document.toDelta().toJson(), [
+        {'insert': 'abc\n'},
+      ]);
+      expect(controller.selection.baseOffset, 2);
+    },
+  );
+
+  testWidgets(
+    'rich pasted delta keeps supported styles and drops Keep styles',
+    (tester) async {
+      await openEditor(tester);
+      controller.replaceText(
+        0,
+        0,
+        Delta()
+          ..insert('Keep ', {'color': '#000000', 'font': 'Roboto'})
+          ..insert('bold', {'bold': true, 'color': '#000000'})
+          ..insert('\n', {'align': 'center'}),
+        const TextSelection.collapsed(offset: 9),
+      );
+      controller.updateSelection(
+        const TextSelection.collapsed(offset: 9),
+        ChangeSource.local,
+      );
+      await tester.pump();
+
+      expect(controller.document.toDelta().toJson(), [
+        {'insert': 'Keep '},
+        {
+          'insert': 'bold',
+          'attributes': {'bold': true},
+        },
+        {'insert': '\n\n'},
+      ]);
+      expect(logMarkdownFrom(controller), 'Keep **bold**');
+      expect(controller.selection.baseOffset, 9);
+    },
+  );
 }

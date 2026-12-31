@@ -535,6 +535,7 @@ class LogEditor extends StatefulWidget {
 class LogEditorState extends State<LogEditor> with WidgetsBindingObserver {
   final _focus = FocusNode();
   late String _lastDelta;
+  bool _normalising = false;
 
   bool get hasFocus => _focus.hasFocus;
 
@@ -544,11 +545,55 @@ class LogEditorState extends State<LogEditor> with WidgetsBindingObserver {
       jsonEncode(widget.controller.document.toDelta().toJson());
 
   void _notify() {
+    if (_normalising) return;
+    _stripUnsupportedFormatting();
     final delta = _delta;
     if (delta == _lastDelta) return;
     _lastDelta = delta;
     if (mounted) setState(() {});
     widget.onChanged?.call();
+  }
+
+  /// Removes attributes and embeds the site does not support.
+  void _stripUnsupportedFormatting() {
+    final controller = widget.controller;
+    final change = _cleanupDelta(controller.document.toDelta());
+    if (change.isEmpty) return;
+    _normalising = true;
+    try {
+      final history = controller.document.history;
+      final ignoreChange = history.ignoreChange;
+      history.ignoreChange = true;
+      try {
+        controller.compose(change, controller.selection, ChangeSource.remote);
+        history.transform(change);
+      } finally {
+        history.ignoreChange = ignoreChange;
+      }
+    } finally {
+      _normalising = false;
+    }
+  }
+
+  Delta _cleanupDelta(Delta before) {
+    final change = Delta();
+    for (final op in before.operations) {
+      if (!op.isInsert) continue;
+      if (_isUnsupportedEmbed(op.data)) {
+        change.delete(op.length!);
+        continue;
+      }
+      final oldAttrs = op.attributes;
+      final kept = _normaliseLogAttributes(oldAttrs);
+      final removed = <String, dynamic>{
+        if (oldAttrs != null)
+          for (final key in oldAttrs.keys)
+            if (kept == null || !kept.containsKey(key)) key: null,
+      };
+      change.retain(op.length!, removed.isEmpty ? null : removed);
+    }
+    change.trim();
+    return change;
   }
 
   @override
