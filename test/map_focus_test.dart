@@ -146,6 +146,120 @@ void main() {
     expect(find.byType(PinPopup), findsNothing);
   });
 
+  testWidgets('a coordinate request centres at zoom 16 and shows a pin', (
+    tester,
+  ) async {
+    final focus = (await pumpMap(tester)).focus;
+    focus.showCoordinate(lat: 53.4808, lon: -2.2426);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(map.mapController!.camera.center.latitude, closeTo(53.4808, 0.01));
+    expect(map.mapController!.camera.center.longitude, closeTo(-2.2426, 0.01));
+    expect(map.mapController!.camera.zoom, closeTo(16.0, 0.01));
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('coordinate-pin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('coordinate-caption')), findsOneWidget);
+    expect(find.text('53.48080, -2.24260'), findsOneWidget);
+    expect(find.byType(PinPopup), findsNothing);
+
+    final semantics = tester.ensureSemantics();
+    expect(
+      find.bySemanticsLabel('Searched coordinate, 53.48080, -2.24260'),
+      findsOneWidget,
+    );
+    semantics.dispose();
+  });
+
+  Future<void> pumpCoordinate(
+    WidgetTester tester,
+    MapFocusController focus,
+  ) async {
+    focus.showCoordinate(lat: 53.4808, lon: -2.2426);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  testWidgets('a coordinate pin clears when a marker is tapped', (
+    tester,
+  ) async {
+    final map = await pumpMap(
+      tester,
+      body: (_) => jsonEncode({
+        'total': 1,
+        'results': [
+          {
+            'code': 'GC9XKQ1',
+            'name': 'Riverside Walk',
+            'geocacheType': 2,
+            'postedCoordinates': {'latitude': 51.449, 'longitude': -2.589},
+          },
+        ],
+      }),
+    );
+    expect(find.byKey(const ValueKey('pin-GC9XKQ1')), findsOneWidget);
+    map.focus.showCoordinate(lat: 51.45, lon: -2.59);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('pin-GC9XKQ1')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsNothing);
+    expect(find.byType(PinPopup), findsOneWidget);
+  });
+
+  testWidgets('a coordinate pin clears for a cache without coordinates', (
+    tester,
+  ) async {
+    final map = await pumpMap(tester);
+    await pumpCoordinate(tester, map.focus);
+
+    map.focus.show(premium);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsNothing);
+    expect(find.byType(PinPopup), findsOneWidget);
+  });
+
+  testWidgets('a coordinate pin stays while the map pans', (tester) async {
+    final map = await pumpMap(tester);
+    await pumpCoordinate(tester, map.focus);
+
+    await tester.drag(find.byType(FlutterMap), const Offset(60, 0));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsOneWidget);
+  });
+
+  testWidgets('a place or cache selection clears the coordinate pin', (
+    tester,
+  ) async {
+    final focus = (await pumpMap(tester)).focus;
+    focus.showCoordinate(lat: 53.4808, lon: -2.2426);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsOneWidget);
+
+    focus.showPlace(lat: 51.45, lon: -2.59);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsNothing);
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(map.mapController!.camera.zoom, closeTo(14.0, 0.01));
+
+    focus.showCoordinate(lat: 53.4808, lon: -2.2426);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    focus.show(remote);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsNothing);
+  });
+
   testWidgets('a focused cache uses the map copy with the known type', (
     tester,
   ) async {

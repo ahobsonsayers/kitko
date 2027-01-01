@@ -22,7 +22,15 @@ class PlaceFocusRequest extends MapFocusRequest {
   final double lon;
 }
 
-/// Asks the map to centre on a cache or a place.
+/// Centre the map on a coordinate and show a red pin.
+class CoordinateFocusRequest extends MapFocusRequest {
+  const CoordinateFocusRequest({required this.lat, required this.lon});
+
+  final double lat;
+  final double lon;
+}
+
+/// Asks the map to centre on a cache, a place or a coordinate.
 class MapFocusController extends ValueNotifier<MapFocusRequest?> {
   MapFocusController() : super(null);
 
@@ -31,6 +39,9 @@ class MapFocusController extends ValueNotifier<MapFocusRequest?> {
 
   void showPlace({required double lat, required double lon}) =>
       value = PlaceFocusRequest(lat: lat, lon: lon);
+
+  void showCoordinate({required double lat, required double lon}) =>
+      value = CoordinateFocusRequest(lat: lat, lon: lon);
 
   /// Closes the open card; used when leaving the map tab.
   void close() => value = null;

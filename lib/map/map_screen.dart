@@ -13,12 +13,14 @@ import 'package:latlong2/latlong.dart';
 import '../api/cache.dart';
 import '../api/error_message.dart';
 import '../api/geocaching_client.dart';
+import '../format/coordinates.dart';
 import '../theme/motion.dart';
 import '../theme/scroll_feel.dart';
 import '../widgets/error_retry_row.dart';
 import 'cache_filter.dart';
 import 'cache_filter_sheet.dart';
 import 'cache_pin.dart';
+import 'coordinate_pin.dart';
 import 'device_heading.dart';
 import 'loading_pill.dart';
 import 'locate_button.dart';
@@ -167,6 +169,7 @@ class _MapScreenState extends State<MapScreen>
 
   /// The one zoom the map opens and follows the fix at.
   static const _zoom = 14.0;
+  static const _coordinateZoom = 16.0;
 
   /// The flight to a new fix: short enough to read as a pan, not a loading
   /// state.
@@ -217,6 +220,9 @@ class _MapScreenState extends State<MapScreen>
 
   /// The tapped cache and its distance from the user: the card shows this.
   ({Cache cache, double? meters})? _selected;
+
+  /// A searched coordinate pin, separate from cache markers.
+  LatLng? _coordinatePin;
 
   /// A failed search: retryable on its own.
   String? _searchError;
@@ -1329,6 +1335,7 @@ class _MapScreenState extends State<MapScreen>
     setState(() {
       _selected = (cache: cache, meters: meters);
       _cardExpanded = false;
+      _coordinatePin = null;
       _rebuildMarkers();
     });
   }
@@ -1468,9 +1475,17 @@ class _MapScreenState extends State<MapScreen>
         _flyTo(LatLng(shown.lat, shown.lon), _zoom);
         _openPopup(shown);
       case PlaceFocusRequest(:final lat, :final lon):
+        if (_coordinatePin != null) {
+          setState(() => _coordinatePin = null);
+        }
         _closePopup();
         _followLocation = false;
         _flyTo(LatLng(lat, lon), _zoom);
+      case CoordinateFocusRequest(:final lat, :final lon):
+        _closePopup();
+        _followLocation = false;
+        setState(() => _coordinatePin = LatLng(lat, lon));
+        _flyTo(LatLng(lat, lon), _coordinateZoom);
     }
   }
 
@@ -1579,6 +1594,31 @@ class _MapScreenState extends State<MapScreen>
                     key: const ValueKey('selected-pin-layer'),
                     markers: [_selectedMarker!],
                   ),
+                if (_coordinatePin != null)
+                  MarkerLayer(
+                    key: const ValueKey('coordinate-pin-layer'),
+                    markers: [
+                      Marker(
+                        point: _coordinatePin!,
+                        width: CoordinatePin.tapSize,
+                        height: CoordinatePin.tapSize,
+                        alignment: Alignment.topCenter,
+                        child: Semantics(
+                          image: true,
+                          label:
+                              'Searched coordinate, '
+                              '${formatCoordinates(_coordinatePin!.latitude, _coordinatePin!.longitude)}',
+                          child: const Align(
+                            alignment: Alignment.bottomCenter,
+                            child: RepaintBoundary(
+                              key: ValueKey('coordinate-pin'),
+                              child: CoordinatePin(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 if (_userPosition != null)
                   MarkerLayer(
                     key: const ValueKey('user-dot-layer'),
@@ -1667,6 +1707,46 @@ class _MapScreenState extends State<MapScreen>
                           child: RateLimitBanner(
                             key: ValueKey(_rateLimitEpisode),
                             onTap: _showRateLimitDialog,
+                          ),
+                        ),
+                      ),
+                    if (!_showList &&
+                        _selected == null &&
+                        _coordinatePin != null)
+                      Positioned(
+                        left: 56,
+                        right: 56,
+                        bottom: 12,
+                        child: SafeArea(
+                          child: IgnorePointer(
+                            child: Center(
+                              child: Material(
+                                key: const ValueKey('coordinate-caption'),
+                                color: Theme.of(context).colorScheme.surface,
+                                shape: StadiumBorder(
+                                  side: BorderSide(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  child: Text(
+                                    formatCoordinates(
+                                      _coordinatePin!.latitude,
+                                      _coordinatePin!.longitude,
+                                    ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
