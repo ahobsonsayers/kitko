@@ -104,6 +104,7 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _historyTouched = false;
   bool _historyCleared = false;
   bool _loading = false;
+  bool _nameLoading = false;
   bool _codeNoticePending = false;
   bool _searched = false;
   ({double lat, double lon})? _nameOrigin;
@@ -249,6 +250,7 @@ class _SearchScreenState extends State<SearchScreen> {
       _lastQuery = query;
       _notices = const [];
       _resetNamePaging();
+      _nameLoading = nameQuery;
       _visiblePlaces = _resultsStep;
       if (!lookupCache) _caches = const [];
       if (!lookupTrackable) _trackables = const [];
@@ -295,6 +297,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void _resetNamePaging() {
     _nameOrigin = null;
     _nameLocal = false;
+    _nameLoading = false;
     _nameSkip = 0;
     _nameTotal = 0;
     _nameExhausted = true;
@@ -374,12 +377,15 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _lookupNameCaches(String query, int seq) async {
     final origin = widget.mapReference.centre;
     if (origin == null) {
+      if (!mounted || seq != _seq) return;
+      setState(() => _nameLoading = false);
       _notice('Open the map first to search cache names', seq);
       return;
     }
     final premium = await _premium;
     if (!mounted || seq != _seq) return;
     _nameOrigin = origin;
+    if (!premium) setState(() => _nameLocal = true);
     try {
       List<Cache> matched;
       var skip = 0;
@@ -447,6 +453,7 @@ class _SearchScreenState extends State<SearchScreen> {
       }
       setState(() {
         _nameLocal = !premium;
+        _nameLoading = false;
         _caches = matched;
         _nameSkip = skip;
         _nameTotal = total;
@@ -455,10 +462,14 @@ class _SearchScreenState extends State<SearchScreen> {
       });
     } on SessionExpiredException {
       if (!mounted || seq != _seq) return;
+      setState(() => _nameLoading = false);
       widget.onSessionExpired();
     } on Object catch (error) {
       if (!mounted || seq != _seq) return;
-      setState(() => _caches = const []);
+      setState(() {
+        _caches = const [];
+        _nameLoading = false;
+      });
       _notice(requestErrorMessage(error), seq);
     }
   }
@@ -671,7 +682,6 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
           ),
-          if (_loading) const LinearProgressIndicator(),
           Expanded(child: _buildBody(theme)),
         ],
       ),
@@ -685,8 +695,9 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     final suggestions = suggestSearchTerms(_history, _query);
+    final showCaches = _caches.isNotEmpty || _nameLoading;
     final hasSections =
-        _caches.isNotEmpty || _trackables.isNotEmpty || _places.isNotEmpty;
+        showCaches || _trackables.isNotEmpty || _places.isNotEmpty;
     final hasResults =
         suggestions.isNotEmpty || _notices.isNotEmpty || hasSections;
     if (!hasResults) {
@@ -712,9 +723,9 @@ class _SearchScreenState extends State<SearchScreen> {
             onRetry: _submit,
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           ),
-        if (_nameLocal) _buildLocalNote(theme),
-        if (_caches.isNotEmpty) ...[
+        if (showCaches) ...[
           _sectionHeader(theme, 'Caches'),
+          if (_nameLocal) _buildLocalNote(theme),
           for (final cache in _caches.take(_visibleCaches))
             CacheSummaryTile(
               key: ValueKey('search-${cache.geocode}'),
@@ -727,7 +738,13 @@ class _SearchScreenState extends State<SearchScreen> {
                 widget.onShowOnMap(cache);
               },
             ),
-          if (_loadingMoreNames)
+          if (_nameLoading)
+            const Padding(
+              key: ValueKey('search-caches-loading'),
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_loadingMoreNames)
             const Padding(
               padding: EdgeInsets.all(16),
               child: Center(child: CircularProgressIndicator()),

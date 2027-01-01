@@ -498,6 +498,7 @@ void main() {
       await searchFor(tester, query);
 
       expect(expired, isTrue);
+      expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
     });
   }
 
@@ -698,6 +699,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
   });
 
   testWidgets('a Premium row without coordinates still lists and opens', (
@@ -1198,6 +1200,8 @@ void main() {
     await searchFor(tester, 'sankey valley stroll');
     await searchFor(tester, 'sankey valley');
 
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+
     expect(
       requests.where(
         (request) => request.url.path == '/api/proxy/web/search/v2',
@@ -1370,6 +1374,49 @@ void main() {
     expect(skips, [0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500]);
     expect(find.text('No results'), findsOneWidget);
     expect(find.text(localNameNote), findsOneWidget);
+  });
+
+  testWidgets('a name search shows the cache section spinner at once', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    final cachePage = Completer<Response>();
+    await pump(
+      tester,
+      premium: false,
+      site: (request) {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          return cachePage.future;
+        }
+        return Future.value(Response('', 404));
+      },
+      osm: (_) async => placeResponse('Sankey Valley Park'),
+    );
+
+    await searchFor(tester, 'sankey valley');
+
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.widgetWithText(ListTile, 'Sankey Valley Park'), findsOneWidget);
+    expect(find.text('Caches'), findsOneWidget);
+    expect(find.text(localNameNote), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text(localNameNote)).dy,
+      greaterThan(tester.getTopLeft(find.text('Caches')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('search-caches-loading'))).dy,
+      greaterThan(tester.getTopLeft(find.text(localNameNote)).dy),
+    );
+
+    cachePage.complete(
+      cacheResponse([cacheJson('GCSANKEY', 'Sankey Valley Stroll')]),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+    expect(find.text('Sankey Valley Stroll'), findsOneWidget);
   });
 
   testWidgets('typing waits for the 600 ms pause, then searches once', (
