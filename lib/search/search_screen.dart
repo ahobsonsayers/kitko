@@ -417,21 +417,44 @@ class _SearchScreenState extends State<SearchScreen> {
         if (_localAreaOrigin != origin || rows == null) {
           final scanned = <Cache>[];
           final seen = <String>{};
-          while (!exhausted && skip < _nameLocalCap) {
-            final page = await _fetchNamePage(
-              query: query,
-              origin: origin,
-              premium: false,
-              skip: skip,
-            );
-            if (!mounted || seq != _seq) return;
+          void addPage(SearchPage page) {
             for (final cache in page.caches) {
               if (!seen.add(cache.geocode)) continue;
               scanned.add(cache);
             }
-            skip += page.caches.length;
-            total = page.total;
-            exhausted = _namePageDone(page, skip, total, _nameLocalCap);
+          }
+
+          final first = await _fetchNamePage(
+            query: query,
+            origin: origin,
+            premium: false,
+            skip: 0,
+          );
+          if (!mounted || seq != _seq) return;
+          addPage(first);
+          skip = first.caches.length;
+          total = first.total;
+          exhausted = _namePageDone(first, skip, total, _nameLocalCap);
+          if (!exhausted) {
+            final limit = total.clamp(0, _nameLocalCap).toInt();
+            final remaining = <int>[
+              for (var s = skip; s < limit; s += _nameScanPageSize) s,
+            ];
+            final pages = await Future.wait([
+              for (final pageSkip in remaining)
+                _fetchNamePage(
+                  query: query,
+                  origin: origin,
+                  premium: false,
+                  skip: pageSkip,
+                ),
+            ], eagerError: true);
+            if (!mounted || seq != _seq) return;
+            for (final page in pages) {
+              addPage(page);
+              skip += page.caches.length;
+              total = page.total;
+            }
           }
           _localAreaOrigin = origin;
           _localAreaCaches = scanned;

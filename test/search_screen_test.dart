@@ -1419,6 +1419,207 @@ void main() {
     expect(find.text('Sankey Valley Stroll'), findsOneWidget);
   });
 
+  testWidgets('a Basic scan fetches pages in parallel and waits for all', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    final page500 = Completer<Response>();
+    final page1000 = Completer<Response>();
+    await pump(
+      tester,
+      premium: false,
+      site: (request) {
+        if (request.url.path != '/api/proxy/web/search/v2') {
+          return Future.value(Response('', 404));
+        }
+        final skip = request.url.queryParameters['skip'];
+        if (skip == '0') {
+          return Future.value(
+            cacheResponse([
+              cacheJson('GCM001', 'Sankey Valley Stroll 1'),
+              ...cacheRows(1, 499),
+            ], total: 1500),
+          );
+        }
+        if (skip == '500') return page500.future;
+        if (skip == '1000') return page1000.future;
+        return Future.value(Response('', 404));
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley stroll');
+
+    final skips = requests
+        .where((request) => request.url.path == '/api/proxy/web/search/v2')
+        .map((request) => request.url.queryParameters['skip'])
+        .toList();
+    expect(skips, ['0', '500', '1000']);
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsOneWidget);
+    expect(find.text('Sankey Valley Stroll 1'), findsNothing);
+
+    page500.complete(
+      cacheResponse([
+        cacheJson('GCM002', 'Sankey Valley Stroll 2'),
+        ...cacheRows(1, 499),
+      ], total: 1500),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsOneWidget);
+    expect(find.text('Sankey Valley Stroll 1'), findsNothing);
+    expect(find.text('Sankey Valley Stroll 2'), findsNothing);
+
+    page1000.complete(
+      cacheResponse([
+        cacheJson('GCM003', 'Sankey Valley Stroll 3'),
+      ], total: 1500),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+    expect(find.text('Sankey Valley Stroll 1'), findsOneWidget);
+    expect(find.text('Sankey Valley Stroll 2'), findsOneWidget);
+    expect(find.text('Sankey Valley Stroll 3'), findsOneWidget);
+  });
+
+  testWidgets('a failed parallel Basic page stops the cache spinner', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    final page500 = Completer<Response>();
+    final page1000 = Completer<Response>();
+    await pump(
+      tester,
+      premium: false,
+      site: (request) {
+        if (request.url.path != '/api/proxy/web/search/v2') {
+          return Future.value(Response('', 404));
+        }
+        final skip = request.url.queryParameters['skip'];
+        if (skip == '0') {
+          return Future.value(cacheResponse(cacheRows(0, 500), total: 1500));
+        }
+        if (skip == '500') return page500.future;
+        if (skip == '1000') return page1000.future;
+        return Future.value(Response('', 404));
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley');
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsOneWidget);
+
+    page500.complete(Response('', 500));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('HTTP 500'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+    expect(find.text('Caches'), findsNothing);
+
+    page1000.complete(
+      cacheResponse([cacheJson('GCOLD', 'Sankey Valley Late')], total: 1500),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('HTTP 500'), findsOneWidget);
+    expect(find.text('Sankey Valley Late'), findsNothing);
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+    expect(find.text('Caches'), findsNothing);
+  });
+
+  testWidgets('a short Basic first page continues from its row count', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    final skips = <String>[];
+    await pump(
+      tester,
+      premium: false,
+      site: (request) async {
+        if (request.url.path != '/api/proxy/web/search/v2') {
+          return Response('', 404);
+        }
+        final skip = request.url.queryParameters['skip']!;
+        skips.add(skip);
+        if (skip == '0') {
+          return cacheResponse([
+            cacheJson('GCM001', 'Sankey Valley Stroll 1'),
+            cacheJson('GCM002', 'Sankey Valley Stroll 2'),
+          ], total: 600);
+        }
+        if (skip == '2') {
+          return cacheResponse([
+            cacheJson('GCM003', 'Sankey Valley Stroll 3'),
+            ...cacheRows(0, 499),
+          ], total: 600);
+        }
+        if (skip == '502') {
+          return cacheResponse(cacheRows(0, 98), total: 600);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley stroll');
+
+    expect(skips, ['0', '2', '502']);
+    expect(find.text('Sankey Valley Stroll 3'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+  });
+
+  testWidgets('a new query ignores a pending Basic scan', (tester) async {
+    useTallScreen(tester);
+    final oldPage500 = Completer<Response>();
+    final oldPage1000 = Completer<Response>();
+    var firstPages = 0;
+    await pump(
+      tester,
+      premium: false,
+      site: (request) {
+        if (request.url.path != '/api/proxy/web/search/v2') {
+          return Future.value(Response('', 404));
+        }
+        final skip = request.url.queryParameters['skip'];
+        if (skip == '0') {
+          firstPages++;
+          if (firstPages == 1) {
+            return Future.value(cacheResponse(cacheRows(0, 500), total: 1500));
+          }
+          return Future.value(
+            cacheResponse([cacheJson('GCNEW', 'Bristol Stroll')], total: 1),
+          );
+        }
+        if (skip == '500') return oldPage500.future;
+        if (skip == '1000') return oldPage1000.future;
+        return Future.value(Response('', 404));
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley');
+    await searchFor(tester, 'bristol');
+    expect(find.text('Bristol Stroll'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+
+    oldPage500.complete(
+      cacheResponse([cacheJson('GCOLD1', 'Sankey Valley Old')], total: 1500),
+    );
+    oldPage1000.complete(
+      cacheResponse([cacheJson('GCOLD2', 'Sankey Valley Old 2')], total: 1500),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Bristol Stroll'), findsOneWidget);
+    expect(find.text('Sankey Valley Old'), findsNothing);
+    expect(find.text('Sankey Valley Old 2'), findsNothing);
+    expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+  });
+
   testWidgets('typing waits for the 600 ms pause, then searches once', (
     tester,
   ) async {
