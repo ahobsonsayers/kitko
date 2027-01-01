@@ -47,3 +47,7 @@ Kitko uses your real geocaching.com account and website session. It uses unoffic
 ## Contributing
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Kitko is licensed under the [GNU Affero General Public License v3.0](LICENSE).
