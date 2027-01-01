@@ -1277,6 +1277,41 @@ void main() {
     );
   });
 
+  testWidgets('equal Basic matches keep scan order', (tester) async {
+    useTallScreen(tester);
+    final names = [
+      for (var i = 0; i < 40; i++)
+        'Sankey Valley ${i.toString().padLeft(2, '0')}',
+    ];
+    await pump(
+      tester,
+      premium: false,
+      site: (request) async {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          return cacheResponse([
+            for (var i = 0; i < names.length; i++)
+              cacheJson('GC${i.toString().padLeft(4, '0')}', names[i]),
+          ], total: names.length);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley');
+
+    final visible = [for (final name in names.take(5)) find.text(name)];
+    for (final row in visible) {
+      expect(row, findsOneWidget);
+    }
+    for (var i = 1; i < visible.length; i++) {
+      expect(
+        tester.getTopLeft(visible[i]).dy,
+        greaterThan(tester.getTopLeft(visible[i - 1]).dy),
+      );
+    }
+  });
+
   testWidgets(
     'a Basic name search scans later pages for five matches and shows five',
     (tester) async {
@@ -1618,6 +1653,123 @@ void main() {
     expect(find.text('Sankey Valley Old'), findsNothing);
     expect(find.text('Sankey Valley Old 2'), findsNothing);
     expect(find.byKey(const ValueKey('search-caches-loading')), findsNothing);
+  });
+
+  testWidgets('a Premium name search ranks by similarity not distance', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path == '/api/proxy/web/search/v2') {
+          return cacheResponse([
+            cacheJson('GCPART', 'Sankey Valley'),
+            cacheJson('GCEXACT', 'Sankey Valley Stroll - Canal Side'),
+          ]);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'sankey valley stroll');
+
+    final exact = find.text('Sankey Valley Stroll - Canal Side');
+    final partial = find.text('Sankey Valley');
+    expect(exact, findsOneWidget);
+    expect(partial, findsOneWidget);
+    expect(
+      tester.getTopLeft(exact).dy,
+      lessThan(tester.getTopLeft(partial).dy),
+    );
+  });
+
+  testWidgets('loading more Premium results keeps similarity ranking', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path != '/api/proxy/web/search/v2') {
+          return Response('', 404);
+        }
+        final skip = request.url.queryParameters['skip'];
+        if (skip == '0') {
+          return cacheResponse([
+            cacheJson('GCWEAK', 'Church Micro'),
+            ...cacheRows(0, 4),
+          ], total: 6);
+        }
+        if (skip == '5') {
+          return cacheResponse([
+            cacheJson('GCSTRONG', 'Church Micro St Mary'),
+          ], total: 6);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'church micro st mary');
+    expect(find.text('Church Micro St Mary'), findsNothing);
+
+    await tapLoadMore(tester, cachesMore());
+
+    final strong = find.text('Church Micro St Mary');
+    final weak = find.text('Church Micro');
+    expect(strong, findsOneWidget);
+    expect(weak, findsOneWidget);
+    expect(tester.getTopLeft(strong).dy, lessThan(tester.getTopLeft(weak).dy));
+  });
+
+  testWidgets('equal Premium load more matches keep server order', (
+    tester,
+  ) async {
+    useTallScreen(tester);
+    final first = [for (var i = 0; i < 5; i++) 'Church Micro A$i'];
+    final rest = [
+      for (var i = 0; i < 35; i++)
+        'Church Micro B${i.toString().padLeft(2, '0')}',
+    ];
+    await pump(
+      tester,
+      site: (request) async {
+        if (request.url.path != '/api/proxy/web/search/v2') {
+          return Response('', 404);
+        }
+        final skip = request.url.queryParameters['skip'];
+        if (skip == '0') {
+          return cacheResponse([
+            for (var i = 0; i < first.length; i++) cacheJson('GCA$i', first[i]),
+          ], total: 40);
+        }
+        if (skip == '5') {
+          return cacheResponse([
+            for (var i = 0; i < rest.length; i++) cacheJson('GCB$i', rest[i]),
+          ], total: 40);
+        }
+        return Response('', 404);
+      },
+      osm: (_) async => Response('{"features": []}', 200),
+    );
+
+    await searchFor(tester, 'church micro');
+    await tapLoadMore(tester, cachesMore());
+
+    final visible = [
+      for (final name in [...first, ...rest.take(5)]) find.text(name),
+    ];
+    for (final row in visible) {
+      expect(row, findsOneWidget);
+    }
+    for (var i = 1; i < visible.length; i++) {
+      expect(
+        tester.getTopLeft(visible[i]).dy,
+        greaterThan(tester.getTopLeft(visible[i - 1]).dy),
+      );
+    }
   });
 
   testWidgets('typing waits for the 600 ms pause, then searches once', (

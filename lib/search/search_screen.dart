@@ -336,6 +336,25 @@ class _SearchScreenState extends State<SearchScreen> {
     return max(whole, total / queryWords.length);
   }
 
+  List<Cache> _rankByName(
+    String query,
+    List<Cache> rows, {
+    bool filter = false,
+  }) {
+    final queryWords = _words(query);
+    final scored = <({Cache cache, double score, int order})>[];
+    for (final cache in rows) {
+      final score = _nameSimilarity(query, queryWords, cache.name);
+      if (filter && score < _nameSimilarityCutoff) continue;
+      scored.add((cache: cache, score: score, order: scored.length));
+    }
+    scored.sort((a, b) {
+      final byScore = b.score.compareTo(a.score);
+      return byScore != 0 ? byScore : a.order.compareTo(b.order);
+    });
+    return [for (final row in scored) row.cache];
+  }
+
   bool _namePageDone(SearchPage page, int skip, int total, int cap) =>
       page.caches.isEmpty || skip >= total.clamp(0, cap).toInt();
 
@@ -411,7 +430,7 @@ class _SearchScreenState extends State<SearchScreen> {
           total = page.total;
           exhausted = _namePageDone(page, skip, total, _namePageCap);
         }
-        matched = loaded;
+        matched = _rankByName(query, loaded);
       } else {
         var rows = _localAreaCaches;
         if (_localAreaOrigin != origin || rows == null) {
@@ -460,18 +479,7 @@ class _SearchScreenState extends State<SearchScreen> {
           _localAreaCaches = scanned;
           rows = scanned;
         }
-        final queryWords = _words(query);
-        final scored = <({Cache cache, double score, int order})>[];
-        for (final cache in rows) {
-          final score = _nameSimilarity(query, queryWords, cache.name);
-          if (score < _nameSimilarityCutoff) continue;
-          scored.add((cache: cache, score: score, order: scored.length));
-        }
-        scored.sort((a, b) {
-          final byScore = b.score.compareTo(a.score);
-          return byScore != 0 ? byScore : a.order.compareTo(b.order);
-        });
-        matched = [for (final row in scored) row.cache];
+        matched = _rankByName(query, rows, filter: true);
         exhausted = true;
       }
       setState(() {
@@ -533,7 +541,7 @@ class _SearchScreenState extends State<SearchScreen> {
             for (final cache in page.caches)
               if (seen.add(cache.geocode)) cache,
           ];
-          _caches = [..._caches, ...added];
+          _caches = _rankByName(query, [..._caches, ...added]);
           _nameSkip += page.caches.length;
           _nameTotal = page.total;
           _nameExhausted = _namePageDone(
