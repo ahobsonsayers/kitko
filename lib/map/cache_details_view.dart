@@ -21,9 +21,15 @@ import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import 'cache_help.dart';
 import 'cache_card_controller.dart';
+import 'html_colors.dart';
 import 'log_faces.dart';
 import 'cache_image_viewer.dart';
 import 'cache_pin.dart';
+
+Color? _darkSurfaceOf(BuildContext context) {
+  final theme = Theme.of(context);
+  return theme.brightness == Brightness.dark ? theme.colorScheme.surface : null;
+}
 
 /// The expanded body of the cache card: the facts, the page's own content and
 /// the sections built from it.
@@ -777,10 +783,15 @@ class _DescriptionState extends State<_Description> {
   late List<CacheImage> _images;
   late String _shortHtml;
   late String _longHtml;
+  Color? _darkSurface;
+  bool _prepared = false;
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final surface = _darkSurfaceOf(context);
+    if (_prepared && surface == _darkSurface) return;
+    _darkSurface = surface;
     _prepareDescription();
   }
 
@@ -794,6 +805,7 @@ class _DescriptionState extends State<_Description> {
   }
 
   void _prepareDescription() {
+    _prepared = true;
     final images = <CacheImage>[];
     _shortHtml = _prepare(widget.details.shortDescriptionHtml, images);
     _longHtml = _prepare(widget.details.descriptionHtml, images);
@@ -839,6 +851,8 @@ class _DescriptionState extends State<_Description> {
     final fragment = html_parser.parseFragment(
       resolveHtmlLinks(html, widget.pageUrl),
     );
+    final darkSurface = _darkSurface;
+    if (darkSurface != null) adaptHtmlFragmentColors(fragment, darkSurface);
     for (final element in fragment.querySelectorAll('img')) {
       if (_linkOf(element) != null) continue;
       final src = element.attributes['src'];
@@ -1545,11 +1559,16 @@ class _LogTile extends StatefulWidget {
 
 class _LogTileState extends State<_LogTile> {
   late String _resolvedText;
+  Color? _darkSurface;
+  bool _prepared = false;
 
   @override
-  void initState() {
-    super.initState();
-    _resolvedText = resolveHtmlLinks(widget.log.text, widget.pageUrl);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final surface = _darkSurfaceOf(context);
+    if (_prepared && surface == _darkSurface) return;
+    _darkSurface = surface;
+    _resolveText();
   }
 
   @override
@@ -1557,8 +1576,16 @@ class _LogTileState extends State<_LogTile> {
     super.didUpdateWidget(oldWidget);
     if (!identical(widget.log, oldWidget.log) ||
         widget.pageUrl != oldWidget.pageUrl) {
-      _resolvedText = resolveHtmlLinks(widget.log.text, widget.pageUrl);
+      _resolveText();
     }
+  }
+
+  void _resolveText() {
+    _prepared = true;
+    var text = resolveHtmlLinks(widget.log.text, widget.pageUrl);
+    final darkSurface = _darkSurface;
+    if (darkSurface != null) text = adaptHtmlColorsForDark(text, darkSurface);
+    _resolvedText = text;
   }
 
   @override

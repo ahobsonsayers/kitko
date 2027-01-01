@@ -163,6 +163,31 @@ const _longName = Cache(
 /// the peek, which is where the swipe used to fail.
 const _phone = Size(412, 915);
 
+Color? _spanColor(InlineSpan span, String text) {
+  if (span is! TextSpan) return null;
+  if (span.text?.contains(text) ?? false) return span.style?.color;
+  for (final child in span.children ?? const <InlineSpan>[]) {
+    final color = _spanColor(child, text);
+    if (color != null) return color;
+  }
+  return null;
+}
+
+Color? _cardTextColor(WidgetTester tester, String text) {
+  final paragraph = tester.renderObject<RenderParagraph>(
+    find.textContaining(text, findRichText: true),
+  );
+  return _spanColor(paragraph.text, text);
+}
+
+double _contrast(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final light = la > lb ? la : lb;
+  final dark = la > lb ? lb : la;
+  return (light + 0.05) / (dark + 0.05);
+}
+
 void main() {
   var closed = false;
 
@@ -1553,6 +1578,95 @@ void main() {
       );
       expect(paragraph.text.style?.fontSize, 14);
     }
+  });
+
+  testWidgets('dark theme lifts author colours in descriptions and logs', (
+    tester,
+  ) async {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF388E3C),
+      brightness: Brightness.dark,
+    );
+    final loader = FakeDetailsLoader(
+      page: CacheDetails(
+        geocode: _page.geocode,
+        descriptionHtml: '<p><font color="maroon">To find the cache</font></p>',
+      ),
+      logs: const [
+        CacheLog(
+          type: 'Found it',
+          author: 'anytar',
+          date: '11/14/2026',
+          text: '<span style="color: maroon">Found only a magnet</span>',
+        ),
+      ],
+    );
+    await pumpCard(
+      tester,
+      loader: loader,
+      theme: ThemeData(colorScheme: scheme, brightness: Brightness.dark),
+    );
+    await expand(tester);
+
+    final descriptionColor = _cardTextColor(tester, 'To find the cache');
+    expect(descriptionColor, isNotNull);
+    expect(
+      _contrast(descriptionColor!, scheme.surface),
+      greaterThanOrEqualTo(4.5),
+    );
+
+    await scrollTo(tester, find.byKey(const ValueKey('log-0')));
+    final logColor = _cardTextColor(tester, 'Found only a magnet');
+    expect(logColor, isNotNull);
+    expect(_contrast(logColor!, scheme.surface), greaterThanOrEqualTo(4.5));
+  });
+
+  testWidgets('a theme change refreshes author colours', (tester) async {
+    final lightScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF388E3C),
+    );
+    final darkScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF388E3C),
+      brightness: Brightness.dark,
+    );
+    final loader = FakeDetailsLoader(
+      page: CacheDetails(
+        geocode: _page.geocode,
+        descriptionHtml: '<p><font color="maroon">To find the cache</font></p>',
+      ),
+    );
+    await pumpCard(
+      tester,
+      loader: loader,
+      theme: ThemeData(colorScheme: lightScheme),
+    );
+    await expand(tester);
+    expect(
+      _cardTextColor(tester, 'To find the cache'),
+      const Color(0xFF800000),
+    );
+
+    await pumpCard(
+      tester,
+      loader: loader,
+      theme: ThemeData(colorScheme: darkScheme, brightness: Brightness.dark),
+    );
+    final darkColor = _cardTextColor(tester, 'To find the cache');
+    expect(darkColor, isNotNull);
+    expect(
+      _contrast(darkColor!, darkScheme.surface),
+      greaterThanOrEqualTo(4.5),
+    );
+
+    await pumpCard(
+      tester,
+      loader: loader,
+      theme: ThemeData(colorScheme: lightScheme),
+    );
+    expect(
+      _cardTextColor(tester, 'To find the cache'),
+      const Color(0xFF800000),
+    );
   });
 
   testWidgets('the description can be selected', (tester) async {
