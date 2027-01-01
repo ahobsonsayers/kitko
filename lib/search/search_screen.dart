@@ -16,14 +16,14 @@ import '../widgets/error_retry_row.dart';
 import '../widgets/external_link.dart';
 import 'place_search.dart';
 import 'search_history_store.dart';
+import 'code_dialog.dart';
+import 'coordinate_dialog.dart';
 
-/// Searches cache names, places, GC codes and TB codes with one box.
+/// Searches places and cache names with one box.
 ///
-/// A 600 ms pause runs the lookups in parallel: places from three characters,
-/// cache names for plain text from three characters, and a code lookup once
-/// the code is plausibly complete. Enter skips the pause and the length gates.
-/// A live code failure reports after 1.5 s of quiet; on Enter it reports at
-/// once.
+/// A 600 ms pause runs both lookups in parallel from three characters. Enter
+/// skips the pause and the length gates. Codes and coordinates have their own
+/// cards and pop-ups below the search field.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({
     super.key,
@@ -31,6 +31,7 @@ class SearchScreen extends StatefulWidget {
     required this.mapReference,
     required this.onShowOnMap,
     required this.onShowPlace,
+    required this.onShowCoordinate,
     required this.onSessionExpired,
     this.placeSearch,
     this.openUrl,
@@ -41,6 +42,8 @@ class SearchScreen extends StatefulWidget {
   final MapReference mapReference;
   final ValueChanged<Cache> onShowOnMap;
   final ValueChanged<Place> onShowPlace;
+  final void Function({required double lat, required double lon})
+  onShowCoordinate;
   final VoidCallback onSessionExpired;
 
   /// Injected by tests; the screen owns a [PlaceSearch] otherwise.
@@ -59,10 +62,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   static const _base = 'https://www.geocaching.com';
   static const _debounceDelay = Duration(milliseconds: 600);
-  static const _codeNoticeDelay = Duration(milliseconds: 1500);
   static const _minPlaceLength = 3;
-  static const _minLiveGcLength = 6;
-  static const _minLiveTbLength = 7;
   static const _namePageSize = 50;
   static const _nameScanPageSize = 500;
   static const _namePageCap = 1000;
@@ -87,7 +87,7 @@ class _SearchScreenState extends State<SearchScreen> {
   static const _teachingEmpty = _EmptySearch(
     icon: PhosphorIconsFill.magnifyingGlass,
     title: 'Search geocaching.com',
-    lines: ['A cache name, a place,', 'a GC code or a TB code.'],
+    lines: ['Try “Bristol” or “Church Micro”.'],
   );
 
   final _controller = TextEditingController();
@@ -97,7 +97,6 @@ class _SearchScreenState extends State<SearchScreen> {
       widget.historyStore ?? SharedPreferencesSearchHistoryStore();
 
   List<Cache> _caches = const [];
-  List<Trackable> _trackables = const [];
   List<Place> _places = const [];
   List<String> _notices = const [];
   List<String> _history = const [];
@@ -105,8 +104,11 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _historyCleared = false;
   bool _loading = false;
   bool _nameLoading = false;
-  bool _codeNoticePending = false;
   bool _searched = false;
+  bool _codeLoading = false;
+  String? _codeError;
+  String? _lastCode;
+  Trackable? _codeTrackable;
   ({double lat, double lon})? _nameOrigin;
   bool _nameLocal = false;
   ({double lat, double lon})? _localAreaOrigin;
@@ -128,7 +130,6 @@ class _SearchScreenState extends State<SearchScreen> {
   String _lastQuery = '';
   int _seq = 0;
   Timer? _debounce;
-  Timer? _codeNoticeTimer;
 
   @override
   void initState() {
@@ -189,7 +190,6 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
-    _codeNoticeTimer?.cancel();
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
     _scroll.dispose();
@@ -199,25 +199,24 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _onTextChanged() {
     _debounce?.cancel();
-    _cancelCodeNotice();
     if (_query.isEmpty) {
       _reset();
       return;
     }
-    setState(() => _seq++);
+    setState(() {
+      _seq++;
+      _codeLoading = false;
+      _codeError = null;
+      _codeTrackable = null;
+      _lastCode = null;
+    });
     _debounce = Timer(_debounceDelay, () => _search(live: true));
-  }
-
-  void _cancelCodeNotice() {
-    _codeNoticeTimer?.cancel();
-    _codeNoticePending = false;
   }
 
   String get _query => _controller.text.trim();
 
   void _submit() {
     _debounce?.cancel();
-    _cancelCodeNotice();
     _remember(_query);
     _search(live: false);
   }
@@ -236,12 +235,6 @@ class _SearchScreenState extends State<SearchScreen> {
       return;
     }
 
-    final isGc = isGcCode(query);
-    final isTb = isTrackableCode(query);
-    final lookupCache = isGc && (!live || query.length >= _minLiveGcLength);
-    final lookupTrackable = isTb && (!live || query.length >= _minLiveTbLength);
-    final nameQuery = !isGc && !isTb;
-
     if (_scroll.hasClients) _scroll.jumpTo(0);
     final seq = ++_seq;
     setState(() {
@@ -249,18 +242,18 @@ class _SearchScreenState extends State<SearchScreen> {
       _searched = true;
       _lastQuery = query;
       _notices = const [];
+      _codeLoading = false;
+      _codeError = null;
+      _codeTrackable = null;
+      _lastCode = null;
       _resetNamePaging();
-      _nameLoading = nameQuery;
+      _nameLoading = true;
       _visiblePlaces = _resultsStep;
-      if (!lookupCache) _caches = const [];
-      if (!lookupTrackable) _trackables = const [];
     });
 
     await Future.wait([
       _lookupPlaces(query, seq),
-      if (nameQuery) _lookupNameCaches(query, seq),
-      if (lookupCache) _lookupCache(query, seq, live: live),
-      if (lookupTrackable) _lookupTrackable(query, seq, live: live),
+      _lookupNameCaches(query, seq),
     ]);
 
     if (!mounted || seq != _seq) return;
@@ -269,7 +262,6 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _reset() {
     _debounce?.cancel();
-    _cancelCodeNotice();
     _seq++;
     setState(() {
       _clearResults();
@@ -576,65 +568,78 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  Future<void> _lookupCache(String query, int seq, {required bool live}) async {
-    try {
-      final cache = await widget.client.lookupCode(query);
-      if (!mounted || seq != _seq) return;
-      setState(() => _caches = [cache]);
-    } on SessionExpiredException {
-      if (!mounted || seq != _seq) return;
-      widget.onSessionExpired();
-    } on CacheLookupException catch (error) {
-      _cacheFailure(error.message, seq, live: live);
-    } on Object catch (error) {
-      _cacheFailure(requestErrorMessage(error), seq, live: live);
-    }
+  Future<void> _openCodeDialog() async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (_) => const CodeDialog(),
+    );
+    if (!mounted || code == null) return;
+    unawaited(_lookupCode(code));
   }
 
-  Future<void> _lookupTrackable(
-    String query,
-    int seq, {
-    required bool live,
-  }) async {
-    try {
-      final trackable = await widget.client.lookupTrackable(query);
-      if (!mounted || seq != _seq) return;
-      setState(() => _trackables = [trackable]);
-    } on SessionExpiredException {
-      if (!mounted || seq != _seq) return;
-      widget.onSessionExpired();
-    } on TrackableLookupException catch (error) {
-      _trackableFailure(error.message, seq, live: live);
-    } on Object catch (error) {
-      _trackableFailure(requestErrorMessage(error), seq, live: live);
-    }
+  Future<void> _openCoordinateDialog() async {
+    final point = await showDialog<({double lat, double lon})>(
+      context: context,
+      builder: (_) =>
+          CoordinateDialog(initialCentre: widget.mapReference.centre),
+    );
+    if (!mounted || point == null) return;
+    widget.onShowCoordinate(lat: point.lat, lon: point.lon);
   }
 
-  void _cacheFailure(String message, int seq, {required bool live}) {
-    if (!mounted || seq != _seq) return;
-    setState(() => _caches = const []);
-    _codeNotice(message, seq, live: live);
-  }
-
-  void _trackableFailure(String message, int seq, {required bool live}) {
-    if (!mounted || seq != _seq) return;
-    setState(() => _trackables = const []);
-    _codeNotice(message, seq, live: live);
-  }
-
-  void _codeNotice(String message, int seq, {required bool live}) {
-    if (!live) {
-      _notice(message, seq);
+  Future<void> _lookupCode(String code) async {
+    final normalized = code.trim().toUpperCase();
+    final seq = ++_seq;
+    _debounce?.cancel();
+    setState(() {
+      _clearResults();
+      _searched = false;
+      _loading = false;
+      _nameLoading = false;
+      _codeLoading = true;
+      _lastCode = normalized;
+      _lastQuery = normalized;
+    });
+    if (isGcCode(normalized)) {
+      try {
+        final cache = await widget.client.lookupCode(normalized);
+        if (!mounted || seq != _seq) return;
+        setState(() => _codeLoading = false);
+        widget.onShowOnMap(cache);
+      } on SessionExpiredException {
+        if (!mounted || seq != _seq) return;
+        setState(() => _codeLoading = false);
+        widget.onSessionExpired();
+      } on CacheLookupException catch (error) {
+        _codeFailure(error.message, seq);
+      } on Object catch (error) {
+        _codeFailure(requestErrorMessage(error), seq);
+      }
       return;
     }
-    _codeNoticeTimer?.cancel();
-    _codeNoticePending = true;
-    _codeNoticeTimer = Timer(_codeNoticeDelay, () {
+    try {
+      final trackable = await widget.client.lookupTrackable(normalized);
       if (!mounted || seq != _seq) return;
       setState(() {
-        _codeNoticePending = false;
-        _notices = [..._notices, message];
+        _codeLoading = false;
+        _codeTrackable = trackable;
       });
+    } on SessionExpiredException {
+      if (!mounted || seq != _seq) return;
+      setState(() => _codeLoading = false);
+      widget.onSessionExpired();
+    } on TrackableLookupException catch (error) {
+      _codeFailure(error.message, seq);
+    } on Object catch (error) {
+      _codeFailure(requestErrorMessage(error), seq);
+    }
+  }
+
+  void _codeFailure(String message, int seq) {
+    if (!mounted || seq != _seq) return;
+    setState(() {
+      _codeLoading = false;
+      _codeError = message;
     });
   }
 
@@ -673,9 +678,12 @@ class _SearchScreenState extends State<SearchScreen> {
 
   void _clearResults() {
     _caches = const [];
-    _trackables = const [];
     _places = const [];
     _notices = const [];
+    _codeLoading = false;
+    _codeError = null;
+    _codeTrackable = null;
+    _lastCode = null;
     _resetNamePaging();
     _visiblePlaces = _resultsStep;
   }
@@ -694,14 +702,8 @@ class _SearchScreenState extends State<SearchScreen> {
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _submit(),
               decoration: InputDecoration(
-                hintText: 'Cache name, place, GC or TB code',
-                prefixIcon: Icon(
-                  isGcCode(_query)
-                      ? Icons.tag
-                      : isTrackableCode(_query)
-                      ? Icons.travel_explore
-                      : Icons.search,
-                ),
+                hintText: 'Cache name or place',
+                prefixIcon: const Icon(Icons.search),
                 suffixIcon: _query.isEmpty
                     ? null
                     : IconButton(
@@ -713,6 +715,44 @@ class _SearchScreenState extends State<SearchScreen> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 2, bottom: 6),
+                  child: Text(
+                    'Search directly by',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SearchShortcut(
+                        key: const ValueKey('search-code-shortcut'),
+                        icon: PhosphorIconsFill.tag,
+                        label: 'Geocache / Trackable code',
+                        onTap: _openCodeDialog,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _SearchShortcut(
+                        key: const ValueKey('search-coordinate-shortcut'),
+                        icon: PhosphorIconsFill.mapPin,
+                        label: 'Coordinates',
+                        onTap: _openCoordinateDialog,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
           Expanded(child: _buildBody(theme)),
         ],
       ),
@@ -720,6 +760,31 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildBody(ThemeData theme) {
+    if (_codeLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_codeError case final error?) {
+      return ListView(
+        children: [
+          ErrorRetryRow(
+            message: error,
+            onRetry: () {
+              final code = _lastCode;
+              if (code != null) unawaited(_lookupCode(code));
+            },
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          ),
+        ],
+      );
+    }
+    if (_codeTrackable case final trackable?) {
+      return ListView(
+        children: [
+          _sectionHeader(theme, 'Trackables'),
+          _buildTrackable(theme, trackable),
+        ],
+      );
+    }
     if (_query.isEmpty) {
       if (_history.isEmpty) return _teachingEmpty;
       return ListView(children: _recentItems(theme, _history));
@@ -727,18 +792,17 @@ class _SearchScreenState extends State<SearchScreen> {
 
     final suggestions = suggestSearchTerms(_history, _query);
     final showCaches = _caches.isNotEmpty || _nameLoading;
-    final hasSections =
-        showCaches || _trackables.isNotEmpty || _places.isNotEmpty;
+    final hasSections = showCaches || _places.isNotEmpty;
     final hasResults =
         suggestions.isNotEmpty || _notices.isNotEmpty || hasSections;
     if (!hasResults) {
       if (!_searched) return _teachingEmpty;
-      if (_loading || _codeNoticePending) return const SizedBox.shrink();
+      if (_loading) return const SizedBox.shrink();
       return _EmptySearch(
         icon: PhosphorIconsFill.magnifyingGlass,
         title: 'No results',
         lines: [
-          'Nothing matched “$_lastQuery”. Try a cache name, place or code.',
+          'Nothing matched “$_lastQuery”. Try a place or cache name.',
           if (_nameLocal) _localNameNote,
         ],
       );
@@ -799,11 +863,6 @@ class _SearchScreenState extends State<SearchScreen> {
               key: const ValueKey('search-caches-more'),
               onPressed: () => unawaited(_loadMoreCaches()),
             ),
-        ],
-        if (_trackables.isNotEmpty) ...[
-          _sectionHeader(theme, 'Trackables'),
-          for (final trackable in _trackables)
-            _buildTrackable(theme, trackable),
         ],
         if (_places.isNotEmpty) ...[
           _sectionHeader(theme, 'Places'),
@@ -914,6 +973,59 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
+/// A pressable shortcut card under the search field.
+class _SearchShortcut extends StatelessWidget {
+  const _SearchShortcut({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 22, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The search screen's empty state: what to search for, and where it goes.
 class _EmptySearch extends StatelessWidget {
   const _EmptySearch({
@@ -933,8 +1045,8 @@ class _EmptySearch extends StatelessWidget {
       color: theme.colorScheme.onSurfaceVariant,
     );
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

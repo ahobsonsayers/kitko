@@ -91,6 +91,9 @@ class _HomeShellState extends State<HomeShell> {
   void _showPlaceOnMap(Place place) =>
       _openMap(() => _focus.showPlace(lat: place.lat, lon: place.lon));
 
+  void _showCoordinateOnMap({required double lat, required double lon}) =>
+      _openMap(() => _focus.showCoordinate(lat: lat, lon: lon));
+
   void _openMap(VoidCallback focus) {
     setState(() {
       _tab = _mapTab;
@@ -126,6 +129,7 @@ class _HomeShellState extends State<HomeShell> {
                     mapReference: _reference,
                     onShowOnMap: _showOnMap,
                     onShowPlace: _showPlaceOnMap,
+                    onShowCoordinate: _showCoordinateOnMap,
                     onSessionExpired: widget.onSessionExpired,
                     placeSearch: widget.placeSearch,
                     historyStore: widget.searchHistoryStore,

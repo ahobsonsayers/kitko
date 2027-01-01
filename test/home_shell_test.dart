@@ -18,6 +18,14 @@ import 'support/mock_client.dart';
 void main() {
   final searchRaw = File('test/fixtures/search_response.json')
       .readAsStringSync();
+  const codePage = '''
+<html><body>
+  <span id="ctl00_ContentBody_CacheName">Riverside Walk</span>
+  <span class="CoordInfoCode">GC9XKQ1</span>
+  <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
+  <svg><use xlink:href="/app/ui-icons/sprites/cache-types.svg#icon-2" /></svg>
+</body></html>
+''';
   final foundRaw = File('test/fixtures/found_response.json').readAsStringSync();
   final foundLogs = File('test/fixtures/my_logs_found.html').readAsStringSync();
   const profileRaw = '''
@@ -44,6 +52,9 @@ var serverParameters = {
     if (request.url.path.contains('oauth/token')) return tokenResponse();
     if (request.url.path.contains('serverparameters')) {
       return Response(profileRaw, 200);
+    }
+    if (request.url.path == '/geocache/GC9XKQ1') {
+      return Response.bytes(utf8.encode(codePage), 200);
     }
     if (request.url.path == '/my/logs.aspx') {
       return Response(foundLogs, 200);
@@ -164,6 +175,54 @@ var serverParameters = {
     final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
     expect(bar.selectedIndex, 1);
     expect(find.byType(PinPopup), findsNothing);
+  });
+
+  testWidgets('a coordinate card opens the map with a red pin at zoom 16', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.text('Search'));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('search-coordinate-shortcut')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('lat-degrees')), '53');
+    await tester.enterText(find.byKey(const ValueKey('lat-minutes')), '20');
+    await tester.enterText(find.byKey(const ValueKey('lat-decimals')), '930');
+    await tester.enterText(find.byKey(const ValueKey('lon-degrees')), '2');
+    await tester.enterText(find.byKey(const ValueKey('lon-minutes')), '37');
+    await tester.enterText(find.byKey(const ValueKey('lon-decimals')), '561');
+    await tester.tap(find.byKey(const ValueKey('coordinate-confirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      1,
+    );
+    expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsOneWidget);
+    expect(find.byType(PinPopup), findsNothing);
+  });
+
+  testWidgets('a code card opens the cache on the map', (tester) async {
+    await pump(tester);
+    await tester.tap(find.text('Search'));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('search-code-shortcut')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('code-field')), 'GC9XKQ1');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      1,
+    );
+    expect(find.byType(PinPopup), findsOneWidget);
+    expect(find.text('Riverside Walk'), findsOneWidget);
   });
 
   testWidgets('a found cache not on the map is added and shown', (

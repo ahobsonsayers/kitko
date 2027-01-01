@@ -32,17 +32,6 @@ void main() {
 </body></html>
 ''';
 
-  const dnfCodePage = '''
-<html><body>
-  <span id="ctl00_ContentBody_CacheName">Riverside Walk</span>
-  <span class="CoordInfoCode">GC9XKQ1</span>
-  <span id="uxLatLon">N 39° 51.180 W 081° 36.270</span>
-  <svg><use xlink:href="/app/ui-icons/sprites/cache-types.svg#icon-2" /></svg>
-  <img id="ctl00_ContentBody_GeoNav_logTypeImage"
-       src="/app/ui-icons/logtypes/48/3.png" />
-</body></html>
-''';
-
   late List<Request> requests;
   late MapReference reference;
   Place? shownPlace;
@@ -96,6 +85,7 @@ void main() {
           mapReference: reference,
           onShowOnMap: onShowOnMap ?? (_) {},
           onShowPlace: (place) => shownPlace = place,
+          onShowCoordinate: ({required double lat, required double lon}) {},
           onSessionExpired: () => expired = true,
           placeSearch: PlaceSearch(
             client: MockClient(
@@ -118,6 +108,16 @@ void main() {
     await tester.enterText(find.byType(TextField), text);
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  Future<void> openCode(WidgetTester tester, String code) async {
+    await tester.tap(find.byKey(const ValueKey('search-code-shortcut')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('code-field')), code);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('code-confirm')));
+    await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 100));
   }
 
@@ -212,17 +212,17 @@ void main() {
     await tester.pump();
 
     final field = tester.widget<TextField>(find.byType(TextField));
-    expect(field.decoration?.hintText, 'Cache name, place, GC or TB code');
+    expect(field.decoration?.hintText, 'Cache name or place');
     expect(field.decoration?.helperText, isNull);
-    expect(find.text('Cache name, place, GC or TB code'), findsOneWidget);
+    expect(find.text('Cache name or place'), findsOneWidget);
     expect(find.text('Search geocaching.com'), findsOneWidget);
-    expect(find.text('A cache name, a place,'), findsOneWidget);
-    expect(find.text('a GC code or a TB code.'), findsOneWidget);
+    expect(find.text('Try “Bristol” or “Church Micro”.'), findsOneWidget);
     expect(find.text('Results open on the map.'), findsNothing);
     expect(find.text('Recent searches'), findsNothing);
+    expect(find.byKey(const ValueKey('search-code-shortcut')), findsOneWidget);
     expect(
-      find.text('Place, GC code (cache) or TB code (trackable)'),
-      findsNothing,
+      find.byKey(const ValueKey('search-coordinate-shortcut')),
+      findsOneWidget,
     );
   });
 
@@ -278,104 +278,6 @@ void main() {
     expect(shownPlace!.lat, 51.4538022);
   });
 
-  testWidgets('a GC code shows the cache and still offers places', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.startsWith('/geocache/')) {
-          return Response.bytes(utf8.encode(codePage), 200);
-        }
-        if (request.url.path.contains('/search/')) {
-          return Response(searchRaw, 200);
-        }
-        return Response('', 404);
-      },
-      osm: (_) async => Response(
-        jsonEncode({
-          'features': [placeJson('Clifton')],
-        }),
-        200,
-      ),
-    );
-
-    await searchFor(tester, 'GC9XKQ1');
-
-    expect(find.text('Caches'), findsOneWidget);
-    expect(find.text('Places'), findsOneWidget);
-    expect(find.text('Riverside Walk'), findsOneWidget);
-    expect(find.text('Clifton'), findsOneWidget);
-    expect(
-      requests.where(
-        (request) => request.url.queryParameters.containsKey('cn'),
-      ),
-      isEmpty,
-    );
-  });
-
-  testWidgets('a Basic account is told the cache is Premium only', (
-    tester,
-  ) async {
-    const lockedPage = '''
-<html><body>
-  <div class="illustration lock-icon"></div>
-  <h1 class="heading-3">Members Only</h1>
-  <span class="span__gccode">GC9XKQ2</span>
-</body></html>
-''';
-    await pump(
-      tester,
-      premium: false,
-      site: (request) async => Response.bytes(utf8.encode(lockedPage), 200),
-    );
-
-    await searchFor(tester, 'GC9XKQ2');
-
-    expect(find.text('Members Only'), findsOneWidget);
-    expect(find.text('Premium only'), findsOneWidget);
-    expect(find.byIcon(PhosphorIconsFill.lock), findsOneWidget);
-  });
-
-  testWidgets('a Premium account sees the crown on a Premium cache', (
-    tester,
-  ) async {
-    const page = '''
-<html><body>
-  <p class="Warning NoBottomSpacing">This cache is for Premium members only.</p>
-  <h1 class="heading-3">Members Only</h1>
-  <span class="CoordInfoCode">GC9XKQ2</span>
-  <span id="uxLatLon">N 51° 27.000 W 002° 35.400</span>
-</body></html>
-''';
-    await pump(
-      tester,
-      site: (request) async => Response.bytes(utf8.encode(page), 200),
-    );
-
-    await searchFor(tester, 'GC9XKQ2');
-
-    expect(find.byIcon(PhosphorIconsFill.crown), findsOneWidget);
-    expect(find.text('Premium'), findsOneWidget);
-  });
-
-  testWidgets('a result row carries the DNF face', (tester) async {
-    await pump(
-      tester,
-      site: (_) async => Response.bytes(utf8.encode(dnfCodePage), 200),
-    );
-
-    await searchFor(tester, 'GC9XKQ1');
-
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('search-GC9XKQ1')),
-        matching: find.byIcon(PhosphorIconsFill.smileySad),
-      ),
-      findsOneWidget,
-    );
-  });
-
   testWidgets('a TB code shows details and opens the site', (tester) async {
     await pump(
       tester,
@@ -387,7 +289,7 @@ void main() {
       },
     );
 
-    await searchFor(tester, 'TB7VEQH');
+    await openCode(tester, 'TB7VEQH');
 
     expect(find.text('Test Bug'), findsOneWidget);
     expect(find.textContaining('OwnerName'), findsOneWidget);
@@ -412,31 +314,6 @@ void main() {
     );
   });
 
-  testWidgets('an unknown code is reported and places still show', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.startsWith('/geocache/')) {
-          return Response('not found', 404);
-        }
-        return Response('', 500);
-      },
-      osm: (_) async => Response(
-        jsonEncode({
-          'features': [placeJson('Bristol')],
-        }),
-        200,
-      ),
-    );
-
-    await searchFor(tester, 'GC9XKQ1');
-
-    expect(find.textContaining('No cache with code GC9XKQ1'), findsOneWidget);
-    expect(find.text('Bristol'), findsOneWidget);
-  });
-
   testWidgets('a place failure leaves the cache section', (tester) async {
     await pump(
       tester,
@@ -452,7 +329,7 @@ void main() {
       osm: (_) async => Response('busy', 500),
     );
 
-    await searchFor(tester, 'GC9XKQ1');
+    await searchFor(tester, 'Bristol');
 
     expect(find.text('Riverside Walk'), findsOneWidget);
     expect(find.textContaining('place search failed'), findsOneWidget);
@@ -488,10 +365,7 @@ void main() {
     expect(find.textContaining('“London”'), findsNothing);
   });
 
-  for (final (kind, query) in [
-    ('GC code', 'GC9XKQ1'),
-    ('name search', 'church'),
-  ]) {
+  for (final (kind, query) in [('name search', 'church')]) {
     testWidgets('an expired session from $kind reports back', (tester) async {
       await pump(tester, site: (_) async => Response('', 401));
 
@@ -503,9 +377,7 @@ void main() {
   }
 
   for (final (kind, query, path) in [
-    ('GC code', 'GC9XKQ1', '/geocache/'),
     ('name search', 'church', '/api/proxy/web/search/v2'),
-    ('trackable', 'TB7VEQH', '/track/details.aspx'),
   ]) {
     testWidgets('an expired $kind reply after closing is ignored', (
       tester,
@@ -579,7 +451,7 @@ void main() {
   testWidgets('a trackable failure is reported', (tester) async {
     await pump(tester, site: (_) async => Response('', 500));
 
-    await searchFor(tester, 'TB7VEQH');
+    await openCode(tester, 'TB7VEQH');
 
     expect(find.textContaining('HTTP 500'), findsOneWidget);
   });
@@ -600,7 +472,7 @@ void main() {
         openUrl: openUrl,
       );
 
-      await searchFor(tester, 'TB7VEQH');
+      await openCode(tester, 'TB7VEQH');
       await tester.tap(find.byKey(const ValueKey('search-trackable-TB7VEQH')));
       await tester.pump();
 
@@ -1816,95 +1688,6 @@ void main() {
     expect(searched, ['Br']);
   });
 
-  testWidgets('a code fires live only once it is plausibly complete', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.startsWith('/geocache/')) {
-          return Response.bytes(utf8.encode(codePage), 200);
-        }
-        return Response('', 404);
-      },
-    );
-
-    await type(tester, 'GC9XK');
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump();
-    expect(
-      requests.any((request) => request.url.path.startsWith('/geocache/')),
-      isFalse,
-    );
-
-    await type(tester, 'GC9XKQ');
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(
-      requests.any((request) => request.url.path.startsWith('/geocache/')),
-      isTrue,
-    );
-  });
-
-  testWidgets('Enter still resolves a short GC code', (tester) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.startsWith('/geocache/')) {
-          return Response.bytes(utf8.encode(codePage), 200);
-        }
-        return Response('', 404);
-      },
-    );
-
-    await type(tester, 'GC9XK');
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(
-      requests.any((request) => request.url.path.startsWith('/geocache/')),
-      isFalse,
-    );
-
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(
-      requests.where((request) => request.url.path.startsWith('/geocache/')),
-      hasLength(1),
-    );
-  });
-
-  testWidgets('Enter still resolves a short TB code', (tester) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.contains('/track/details.aspx')) {
-          return Response(trackablePage, 200);
-        }
-        return Response('', 404);
-      },
-    );
-
-    await type(tester, 'TB7VE');
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(
-      requests.any(
-        (request) => request.url.path.contains('/track/details.aspx'),
-      ),
-      isFalse,
-    );
-
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(
-      requests.where(
-        (request) => request.url.path.contains('/track/details.aspx'),
-      ),
-      hasLength(1),
-    );
-  });
-
   testWidgets('old place rows stay until the new reply arrives', (
     tester,
   ) async {
@@ -1946,155 +1729,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.widgetWithText(ListTile, 'Norwich'), findsOneWidget);
     expect(find.widgetWithText(ListTile, 'Bristol'), findsNothing);
-  });
-
-  testWidgets('starting a place search drops the old cache section', (
-    tester,
-  ) async {
-    final bristol = Completer<Response>();
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.startsWith('/geocache/')) {
-          return Response.bytes(utf8.encode(codePage), 200);
-        }
-        return Response('', 404);
-      },
-      osm: (request) {
-        if (request.url.queryParameters['q'] == 'Bristol') {
-          return bristol.future;
-        }
-        return Future.value(
-          Response(
-            jsonEncode({
-              'features': [placeJson('Clifton')],
-            }),
-            200,
-          ),
-        );
-      },
-    );
-
-    await searchFor(tester, 'GC9XKQ1');
-    expect(find.text('Caches'), findsOneWidget);
-
-    await type(tester, 'Bristol');
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(find.text('Caches'), findsNothing);
-
-    bristol.complete(
-      Response(
-        jsonEncode({
-          'features': [placeJson('Bristol')],
-        }),
-        200,
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
-  });
-
-  testWidgets('a complete TB code searches live', (tester) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path.contains('/track/details.aspx')) {
-          return Response(trackablePage, 200);
-        }
-        return Response('', 404);
-      },
-    );
-
-    await type(tester, 'TB7VEQH');
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump();
-    expect(find.text('Test Bug'), findsOneWidget);
-  });
-
-  testWidgets('a live code failure waits for quiet, and typing cancels it', (
-    tester,
-  ) async {
-    await pump(tester, site: (_) async => Response('', 404));
-
-    await type(tester, 'GC9XKQ1');
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump();
-    expect(find.textContaining('No cache with code'), findsNothing);
-    expect(find.text('No results'), findsNothing);
-
-    await tester.pump(const Duration(milliseconds: 1499));
-    expect(find.textContaining('No cache with code'), findsNothing);
-    expect(find.text('No results'), findsNothing);
-
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(find.textContaining('No cache with code'), findsOneWidget);
-
-    await type(tester, 'London');
-    await tester.pump(const Duration(milliseconds: 3000));
-    expect(find.textContaining('No cache with code'), findsNothing);
-  });
-
-  testWidgets('typing during the code notice delay suppresses the notice', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      site: (request) async {
-        if (request.url.path == '/api/proxy/web/search/v2') {
-          return Response('{"total": 0, "results": []}', 200);
-        }
-        return Response('', 404);
-      },
-    );
-
-    await type(tester, 'GC9XKQ1');
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 300));
-
-    await type(tester, 'London');
-    await tester.pump(const Duration(milliseconds: 3000));
-
-    expect(find.textContaining('No cache with code'), findsNothing);
-    expect(find.text('No results'), findsOneWidget);
-  });
-
-  testWidgets('a code reply for old text cannot restore the cache section', (
-    tester,
-  ) async {
-    final code = Completer<Response>();
-    final place = Completer<Response>();
-    await pump(
-      tester,
-      site: (request) {
-        if (request.url.path.startsWith('/geocache/')) return code.future;
-        return Future.value(Response('', 404));
-      },
-      osm: (_) => place.future,
-    );
-
-    await type(tester, 'GC9XKQ1');
-    await tester.pump(const Duration(milliseconds: 600));
-    await type(tester, 'Bristol');
-    await tester.pump(const Duration(milliseconds: 600));
-
-    place.complete(
-      Response(
-        jsonEncode({
-          'features': [placeJson('Bristol')],
-        }),
-        200,
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.widgetWithText(ListTile, 'Bristol'), findsOneWidget);
-    expect(find.text('Caches'), findsNothing);
-
-    code.complete(Response.bytes(utf8.encode(codePage), 200));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Caches'), findsNothing);
   });
 
   testWidgets('typing while a place search is in flight keeps the body blank', (
@@ -2199,28 +1833,6 @@ void main() {
     expect(store.terms, ['Bristol']);
   });
 
-  testWidgets('tapping a cache row saves the query', (tester) async {
-    final store = _MemoryHistoryStore();
-    await pump(
-      tester,
-      historyStore: store,
-      site: (request) async {
-        if (request.url.path.startsWith('/geocache/')) {
-          return Response.bytes(utf8.encode(codePage), 200);
-        }
-        return Response('{"total": 0, "results": []}', 200);
-      },
-    );
-
-    await liveSearch(tester, 'GC9XKQ1');
-    expect(store.terms, isEmpty);
-
-    await tester.tap(find.byKey(const ValueKey('search-GC9XKQ1')));
-    await tester.pump();
-
-    expect(store.terms, ['GC9XKQ1']);
-  });
-
   testWidgets('tapping a trackable row saves the query', (tester) async {
     final store = _MemoryHistoryStore();
     await pump(
@@ -2234,7 +1846,7 @@ void main() {
       },
     );
 
-    await liveSearch(tester, 'TB7VEQH');
+    await openCode(tester, 'TB7VEQH');
     expect(store.terms, isEmpty);
 
     await tester.tap(find.byKey(const ValueKey('search-trackable-TB7VEQH')));
@@ -2264,7 +1876,7 @@ void main() {
     await tester.pump();
 
     final field = tester.widget<TextField>(find.byType(TextField));
-    expect(field.decoration?.hintText, 'Cache name, place, GC or TB code');
+    expect(field.decoration?.hintText, 'Cache name or place');
     expect(field.decoration?.helperText, isNull);
     expect(find.text('Results open on the map.'), findsNothing);
     expect(find.text('Recent searches'), findsOneWidget);
@@ -2378,7 +1990,7 @@ void main() {
     expect(store.terms, isEmpty);
     expect(find.text('Recent searches'), findsNothing);
     expect(find.text('Search geocaching.com'), findsOneWidget);
-    expect(find.text('Cache name, place, GC or TB code'), findsOneWidget);
+    expect(find.text('Cache name or place'), findsOneWidget);
     expect(find.text('Results open on the map.'), findsNothing);
   });
 
