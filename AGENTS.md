@@ -4,7 +4,7 @@ Binding instructions for every session in this repo.
 
 ## Code
 
-- **Libraries over hand-rolling, always.** If a pub.dev package does it, use it.
+- **Libraries:** always search pub.dev before hand-rolling. Prefer a big, popular package when it genuinely fills the need, reduces hand-written code, or improves robustness. If unsure, ask.
 - Minimal changes only: every changed line traces to the current task. No drive-by refactors.
 - **Brand mark:** `assets/branding/logo_mark.svg` is the only logo SVG. Read `assets/branding/README.md` and `DESIGN.md` before editing it.
 
