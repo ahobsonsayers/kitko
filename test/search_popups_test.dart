@@ -333,6 +333,31 @@ void main() {
     );
   });
 
+  testWidgets('code type menu stays anchored when the keyboard closes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    addTearDown(tester.view.reset);
+    await pump(tester);
+    await openCodeDialog(tester);
+
+    final toggle = find.byKey(const ValueKey('code-kind-toggle'));
+    final before = tester.getRect(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+
+    final after = tester.getRect(toggle);
+    expect(after.top, greaterThan(before.top + 80));
+    final option = tester.getRect(find.text('Trackable').last);
+    expect(option.top, greaterThan(after.top));
+    expect(option.bottom, lessThan(after.bottom + 80));
+  });
+
   testWidgets('a valid GC code opens the cache on the map', (tester) async {
     await pump(
       tester,

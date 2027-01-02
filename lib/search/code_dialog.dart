@@ -107,6 +107,59 @@ class _CodeDialogState extends State<CodeDialog> {
     });
   }
 
+  Widget _kindPicker(ThemeData theme) {
+    return LayoutBuilder(
+      builder: (context, constraints) => InputDecorator(
+        key: const ValueKey('code-kind-toggle'),
+        decoration: const InputDecoration(
+          labelText: 'Type',
+          border: OutlineInputBorder(),
+          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        ),
+        child: MenuAnchor(
+          style: MenuStyle(
+            alignment: AlignmentDirectional.bottomStart,
+            fixedSize: WidgetStatePropertyAll(
+              Size.fromWidth(constraints.maxWidth),
+            ),
+          ),
+          menuChildren: [
+            MenuItemButton(
+              onPressed: () => _selectKind('GC'),
+              child: const Text('Geocache'),
+            ),
+            MenuItemButton(
+              onPressed: () => _selectKind('TB'),
+              child: const Text('Trackable'),
+            ),
+          ],
+          builder: (context, controller, _) => InkWell(
+            onTap: () {
+              if (controller.isOpen) {
+                controller.close();
+              } else {
+                controller.open();
+              }
+            },
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _geocache ? 'Geocache' : 'Trackable',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down, size: 22),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -120,35 +173,7 @@ class _CodeDialogState extends State<CodeDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            InputDecorator(
-              key: const ValueKey('code-kind-toggle'),
-              decoration: const InputDecoration(
-                labelText: 'Type',
-                border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: prefix,
-                  isDense: true,
-                  isExpanded: true,
-                  iconSize: 22,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                  ),
-                  onChanged: (value) {
-                    if (value != null) _selectKind(value);
-                  },
-                  items: const [
-                    DropdownMenuItem(value: 'GC', child: Text('Geocache')),
-                    DropdownMenuItem(value: 'TB', child: Text('Trackable')),
-                  ],
-                ),
-              ),
-            ),
+            _kindPicker(theme),
             const SizedBox(height: 12),
             TextField(
               key: const ValueKey('code-field'),
