@@ -226,7 +226,7 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
     Widget? child;
     if (value != null) {
       child = Transform.translate(
-        offset: value == '.' ? Offset.zero : const Offset(0, -6),
+        offset: value == '.' ? const Offset(0, 2) : const Offset(0, -6),
         child: Text(value, style: theme.textTheme.titleMedium),
       );
     }
