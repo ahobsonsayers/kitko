@@ -963,7 +963,7 @@ void main() {
   testWidgets('a copy button copies its own value', (tester) async {
     const cases = [
       ('code', 'GC9XKQ1', 'Code copied'),
-      ('coordinates', '51.45451, -2.58791', 'Coordinates copied'),
+      ('coordinates', 'N 51° 27.271 W 002° 35.275', 'Coordinates copied'),
     ];
     for (final (id, value, message) in cases) {
       final copied = captureClipboard(tester);
@@ -1941,7 +1941,7 @@ void main() {
     await expand(tester);
     await tapVisible(tester, find.byKey(const ValueKey('copy-waypoint-0')));
 
-    expect(copied.single, '51.451667, -2.586667');
+    expect(copied.single, 'N 51° 27.100 W 002° 35.200');
     expect(actionIcon('waypoint-0', Icons.check), findsOneWidget);
     expect(urls, isEmpty);
   });

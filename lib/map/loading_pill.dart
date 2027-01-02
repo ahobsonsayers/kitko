@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 /// The map's only loader: a small pill that spins while pins are on the way.
 class LoadingPill extends StatelessWidget {
-  const LoadingPill({super.key});
+  const LoadingPill({super.key, this.compact = false});
+
+  /// Shows only a spinner in an exact circle, for tight map corners.
+  final bool compact;
 
   static const double _height = 30;
   static const double _spinner = 14;
@@ -10,6 +13,10 @@ class LoadingPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    const spinner = SizedBox.square(
+      dimension: _spinner,
+      child: CircularProgressIndicator(strokeWidth: 2),
+    );
     return Semantics(
       label: 'Loading caches',
       liveRegion: true,
@@ -23,20 +30,20 @@ class LoadingPill extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: SizedBox(
           height: _height,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox.square(
-                  dimension: _spinner,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+          width: compact ? _height : null,
+          child: compact
+              ? const Center(child: spinner)
+              : Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      spinner,
+                      const SizedBox(width: 8),
+                      Text('Loading', style: theme.textTheme.labelMedium),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                Text('Loading', style: theme.textTheme.labelMedium),
-              ],
-            ),
-          ),
         ),
       ),
     );

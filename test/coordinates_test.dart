@@ -2,15 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kitko/format/coordinates.dart';
 
 void main() {
-  test('formats a decimal pair at five places by default', () {
-    expect(formatCoordinates(51.45451, -2.58791), '51.45451, -2.58791');
+  test('formats a coordinate pair as degrees and decimal minutes', () {
+    expect(formatCoordinates(51.45451, -2.58791), 'N 51° 27.271 W 002° 35.275');
   });
 
-  test('formats a waypoint pair at six places', () {
-    expect(
-      formatCoordinates(51.451667, -2.586667, decimals: 6),
-      '51.451667, -2.586667',
-    );
+  test('pads latitude to two digits and longitude to three', () {
+    expect(formatCoordinates(5.5, -2.5), 'N 05° 30.000 W 002° 30.000');
   });
 
   test('builds a geo link labelled with the cache name', () {

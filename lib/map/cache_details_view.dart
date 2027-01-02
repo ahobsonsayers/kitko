@@ -1098,7 +1098,7 @@ class _Waypoints extends StatelessWidget {
                 if (waypoint.type != null) Text(waypoint.type!),
                 _ValueActions(
                   id: 'waypoint-$index',
-                  label: waypoint.coordinatesText,
+                  label: formatCoordinates(waypoint.lat, waypoint.lon),
                   openTooltip: 'Open in a map app',
                   onOpen: () => unawaited(
                     _openInMap(
@@ -1112,11 +1112,7 @@ class _Waypoints extends StatelessWidget {
                       openUrl,
                     ),
                   ),
-                  copyText: formatCoordinates(
-                    waypoint.lat,
-                    waypoint.lon,
-                    decimals: 6,
-                  ),
+                  copyText: formatCoordinates(waypoint.lat, waypoint.lon),
                   copyTooltip: 'Copy waypoint coordinates',
                   copyMessage: 'Coordinates copied',
                 ),

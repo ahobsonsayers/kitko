@@ -990,7 +990,7 @@ void main() {
     expect(find.text('Code'), findsOneWidget);
     expect(find.text('GC9XKQ1'), findsOneWidget);
     expect(find.text('Coordinates'), findsOneWidget);
-    expect(find.text('51.45451, -2.58791'), findsOneWidget);
+    expect(find.text('N 51° 27.271 W 002° 35.275'), findsOneWidget);
     expect(find.byTooltip('Close'), findsOneWidget);
     expect(find.byTooltip('Expand'), findsNothing);
     expect(find.byTooltip('Collapse'), findsNothing);
@@ -4128,6 +4128,48 @@ void main() {
       reason: 'the © moved when the pill left',
     );
     await unmount(tester);
+  });
+
+  testWidgets('the coordinate caption collapses the loading pill to a circle', (
+    tester,
+  ) async {
+    final answer = Completer<Response>();
+    final client = await clientWithHttp(mockSearchClient((_) => answer.future));
+    final focus = MapFocusController();
+    addTearDown(focus.dispose);
+    usePhone(tester, size: const Size(360, 720));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapScreen(
+          client: client,
+          onSessionExpired: () {},
+          positionStream: () =>
+              Stream.value((lat: 51.45, lon: -2.59, at: DateTime.now())),
+          mapLayer: const SizedBox.shrink(),
+          focus: focus,
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('loading-pill')), findsOneWidget);
+    expect(find.text('Loading'), findsOneWidget);
+
+    focus.showCoordinate(lat: 53.4808, lon: -2.2426);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Loading'), findsNothing);
+    final caption = tester.getRect(
+      find.byKey(const ValueKey('coordinate-caption')),
+    );
+    final pill = tester.getRect(find.byKey(const ValueKey('loading-pill')));
+    expect(pill.size, const Size(30, 30));
+    expect(pill.overlaps(caption), isFalse);
+    expect(pill.center.dy, closeTo(caption.center.dy, 0.5));
+
+    await unmount(tester);
+    answer.complete(Response('{"total":0,"results":[]}', 200));
   });
 
   testWidgets('the pill is hidden while an error card is up', (tester) async {

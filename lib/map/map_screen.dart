@@ -1537,6 +1537,8 @@ class _MapScreenState extends State<MapScreen>
     final listMotion = AppMotion.durationOf(context, AppMotion.standard);
     final controlFade = AppMotion.durationOf(context, AppMotion.quick);
     final hideMapControls = _cardExpanded && _selected != null;
+    final showCoordinateCaption =
+        !_showList && _selected == null && _coordinatePin != null;
     return PopScope(
       // Back closes the card first; with no card it leaves the map as before.
       canPop: _selected == null && !_showList,
@@ -1672,8 +1674,10 @@ class _MapScreenState extends State<MapScreen>
                                 Positioned(
                                   left: 28,
                                   top: 9,
-                                  child: const AbsorbPointer(
-                                    child: LoadingPill(),
+                                  child: AbsorbPointer(
+                                    child: LoadingPill(
+                                      compact: showCoordinateCaption,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -1710,39 +1714,46 @@ class _MapScreenState extends State<MapScreen>
                           ),
                         ),
                       ),
-                    if (!_showList &&
-                        _selected == null &&
-                        _coordinatePin != null)
+                    if (showCoordinateCaption)
                       Positioned(
-                        left: 56,
-                        right: 56,
-                        bottom: 12,
+                        left: 72,
+                        right: 72,
+                        bottom: 0,
                         child: SafeArea(
-                          child: IgnorePointer(
-                            child: Center(
-                              child: Material(
-                                key: const ValueKey('coordinate-caption'),
-                                color: Theme.of(context).colorScheme.surface,
-                                shape: StadiumBorder(
-                                  side: BorderSide(
+                          minimum: const EdgeInsets.only(bottom: 12),
+                          child: SizedBox(
+                            height: 48,
+                            child: IgnorePointer(
+                              child: Center(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Material(
+                                    key: const ValueKey('coordinate-caption'),
                                     color: Theme.of(context)
                                         .colorScheme
-                                        .outlineVariant,
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  child: Text(
-                                    formatCoordinates(
-                                      _coordinatePin!.latitude,
-                                      _coordinatePin!.longitude,
+                                        .surface,
+                                    shape: StadiumBorder(
+                                      side: BorderSide(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .outlineVariant,
+                                      ),
                                     ),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelMedium,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 8,
+                                      ),
+                                      child: Text(
+                                        formatCoordinates(
+                                          _coordinatePin!.latitude,
+                                          _coordinatePin!.longitude,
+                                        ),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

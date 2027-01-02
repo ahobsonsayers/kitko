@@ -160,13 +160,40 @@ void main() {
     expect(map.mapController!.camera.zoom, closeTo(16.0, 0.01));
     expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsOneWidget);
     expect(find.byKey(const ValueKey('coordinate-pin')), findsOneWidget);
-    expect(find.byKey(const ValueKey('coordinate-caption')), findsOneWidget);
-    expect(find.text('53.48080, -2.24260'), findsOneWidget);
+    final marker = tester
+        .widget<MarkerLayer>(find.byKey(const ValueKey('coordinate-pin-layer')))
+        .markers
+        .single;
+    expect(marker.width, 48);
+    expect(marker.height, 48);
+    expect(marker.alignment, Alignment.topCenter);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('coordinate-pin'))),
+      const Size(34, 38),
+    );
+    final caption = find.byKey(const ValueKey('coordinate-caption'));
+    expect(caption, findsOneWidget);
+    expect(find.text('N 53° 28.848 W 002° 14.556'), findsOneWidget);
     expect(find.byType(PinPopup), findsNothing);
+    expect(
+      tester.getCenter(caption).dy,
+      closeTo(
+        tester.getCenter(find.byKey(const ValueKey('map-credit'))).dy,
+        0.5,
+      ),
+    );
+    expect(
+      tester.getCenter(caption).dy,
+      closeTo(
+        tester.getCenter(find.byKey(const ValueKey('map-locate'))).dy,
+        0.5,
+      ),
+    );
+    expect(tester.getSize(caption).height, greaterThanOrEqualTo(34));
 
     final semantics = tester.ensureSemantics();
     expect(
-      find.bySemanticsLabel('Searched coordinate, 53.48080, -2.24260'),
+      find.bySemanticsLabel('Searched coordinate, N 53° 28.848 W 002° 14.556'),
       findsOneWidget,
     );
     semantics.dispose();
