@@ -114,6 +114,12 @@ void main() {
   Future<void> openCode(WidgetTester tester, String code) async {
     await tester.tap(find.byKey(const ValueKey('search-code-shortcut')));
     await tester.pumpAndSettle();
+    if (code.toUpperCase().startsWith('TB')) {
+      await tester.tap(find.byKey(const ValueKey('code-kind-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trackable').last);
+      await tester.pumpAndSettle();
+    }
     await tester.enterText(find.byKey(const ValueKey('code-field')), code);
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('code-confirm')));
@@ -216,7 +222,7 @@ void main() {
     expect(field.decoration?.helperText, isNull);
     expect(find.text('Cache name or place'), findsOneWidget);
     expect(find.text('Search geocaching.com'), findsOneWidget);
-    expect(find.text('Try “Bristol” or “Church Micro”.'), findsOneWidget);
+    expect(find.text('Try “Church Micro” or “London”.'), findsOneWidget);
     expect(find.text('Results open on the map.'), findsNothing);
     expect(find.text('Recent searches'), findsNothing);
     expect(find.byKey(const ValueKey('search-code-shortcut')), findsOneWidget);

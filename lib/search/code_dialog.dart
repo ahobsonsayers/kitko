@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import '../api/cache.dart';
 import '../api/trackable.dart';
 
+final _whitespace = RegExp(r'\s+');
+
 /// A code entry dialog that validates a GC or TB code before popping.
 ///
-/// The prefix may be typed or omitted. It stays visible in the field and
-/// switches the toggle to match. Suffix-only input uses the toggle.
+/// The type dropdown picks Geocache (GC) or Trackable (TB). The matching
+/// prefix is part of the code text and cannot be removed.
 class CodeDialog extends StatefulWidget {
   const CodeDialog({super.key});
 
@@ -16,7 +18,12 @@ class CodeDialog extends StatefulWidget {
 }
 
 class _CodeDialogState extends State<CodeDialog> {
-  final _controller = TextEditingController();
+  final _controller = TextEditingController.fromValue(
+    const TextEditingValue(
+      text: 'GC',
+      selection: TextSelection.collapsed(offset: 2),
+    ),
+  );
   bool _geocache = true;
 
   @override
@@ -25,54 +32,45 @@ class _CodeDialogState extends State<CodeDialog> {
     super.dispose();
   }
 
-  String get _raw => _controller.text.trim().toUpperCase();
+  String get _prefix => _geocache ? 'GC' : 'TB';
 
-  ({String prefix, String suffix})? get _parts {
-    final raw = _raw;
-    if (raw.isEmpty) return null;
-    final hasPrefix = raw.startsWith('GC') || raw.startsWith('TB');
-    final prefix = hasPrefix ? raw.substring(0, 2) : (_geocache ? 'GC' : 'TB');
-    final suffix = hasPrefix ? raw.substring(2) : raw;
-    if (suffix.isEmpty) return null;
-    final probe = '$prefix$suffix';
-    final valid = prefix == 'GC' ? isGcCode(probe) : isTrackableCode(probe);
-    if (!valid) return null;
-    return (prefix: prefix, suffix: suffix);
+  String get _suffix {
+    final text = _controller.text;
+    final suffix = text.startsWith(_prefix)
+        ? text.substring(_prefix.length)
+        : text;
+    return suffix.trim().toUpperCase();
   }
 
-  bool get _valid => _parts != null;
-
-  void _onChanged(String value) {
-    final upper = value.trim().toUpperCase();
-    setState(() {
-      if (upper.startsWith('GC')) {
-        _geocache = true;
-      } else if (upper.startsWith('TB')) {
-        _geocache = false;
-      }
-    });
+  bool get _valid {
+    final suffix = _suffix;
+    if (suffix.isEmpty) return false;
+    final code = '$_prefix$suffix';
+    return _geocache ? isGcCode(code) : isTrackableCode(code);
   }
 
   void _selectKind(String kind) {
-    final raw = _controller.text.trim();
-    final upper = raw.toUpperCase();
-    final hasPrefix = upper.startsWith('GC') || upper.startsWith('TB');
+    final geocache = kind == 'GC';
+    if (geocache == _geocache) return;
+    final text = _controller.text;
+    final suffix = text.startsWith(_prefix) ? text.substring(2) : text;
+    _setCode(geocache, suffix);
+  }
+
+  void _setCode(bool geocache, String suffix) {
+    final next = '${geocache ? 'GC' : 'TB'}$suffix';
     setState(() {
-      _geocache = kind == 'GC';
-      if (raw.isNotEmpty && hasPrefix) {
-        final next = '$kind${raw.substring(2)}';
-        _controller.value = TextEditingValue(
-          text: next,
-          selection: TextSelection.collapsed(offset: next.length),
-        );
-      }
+      _geocache = geocache;
+      _controller.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
     });
   }
 
   void _submit() {
-    final parts = _parts;
-    if (parts == null) return;
-    Navigator.of(context).pop('${parts.prefix}${parts.suffix}');
+    if (!_valid) return;
+    Navigator.of(context).pop('$_prefix$_suffix');
   }
 
   Future<void> _paste() async {
@@ -84,39 +82,58 @@ class _CodeDialogState extends State<CodeDialog> {
       text = null;
     }
     if (!mounted) return;
-    final code = text?.trim().toUpperCase();
+    final code = text?.toUpperCase().replaceAll(_whitespace, '');
     if (code == null || code.isEmpty) return;
-    _controller.value = TextEditingValue(
-      text: code,
-      selection: TextSelection.collapsed(offset: code.length),
-    );
-    _onChanged(code);
+    var geocache = _geocache;
+    var suffix = code;
+    if (code.startsWith('GC')) {
+      geocache = true;
+      suffix = code.substring(2);
+    } else if (code.startsWith('TB')) {
+      geocache = false;
+      suffix = code.substring(2);
+    }
+    _setCode(geocache, suffix);
+  }
+
+  void _syncKind() {
+    final text = _controller.text;
+    setState(() {
+      if (text.startsWith('GC')) {
+        _geocache = true;
+      } else if (text.startsWith('TB')) {
+        _geocache = false;
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final showError = _raw.isNotEmpty && !_valid;
-    final prefix = _geocache ? 'GC' : 'TB';
+    final prefix = _prefix;
+    final showError = _suffix.isNotEmpty && !_valid;
     return AlertDialog(
       title: const Text('Code'),
       content: SizedBox(
         width: 360,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
+            InputDecorator(
               key: const ValueKey('code-kind-toggle'),
-              width: 88,
-              height: 56,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                border: Border.all(color: theme.colorScheme.outline),
-                borderRadius: BorderRadius.circular(8),
+              decoration: const InputDecoration(
+                labelText: 'Type',
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
               ),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
                   value: prefix,
+                  isDense: true,
                   isExpanded: true,
                   iconSize: 22,
                   style: theme.textTheme.titleMedium?.copyWith(
@@ -126,34 +143,33 @@ class _CodeDialogState extends State<CodeDialog> {
                     if (value != null) _selectKind(value);
                   },
                   items: const [
-                    DropdownMenuItem(value: 'GC', child: Text('GC')),
-                    DropdownMenuItem(value: 'TB', child: Text('TB')),
+                    DropdownMenuItem(value: 'GC', child: Text('Geocache')),
+                    DropdownMenuItem(value: 'TB', child: Text('Trackable')),
                   ],
                 ),
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                key: const ValueKey('code-field'),
-                controller: _controller,
-                autofocus: true,
-                textCapitalization: TextCapitalization.characters,
-                textInputAction: TextInputAction.go,
-                onChanged: _onChanged,
-                onSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'GC or TB code',
-                  helperText: showError ? null : 'Prefix optional',
-                  errorText: showError ? 'Enter a valid GC or TB code' : null,
-                  suffixIcon: IconButton(
-                    key: const ValueKey('code-paste'),
-                    tooltip: 'Paste from clipboard',
-                    onPressed: _paste,
-                    icon: const Icon(Icons.content_paste),
-                  ),
-                  border: const OutlineInputBorder(),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('code-field'),
+              controller: _controller,
+              autofocus: true,
+              inputFormatters: [_LockedPrefixFormatter(prefix)],
+              textCapitalization: TextCapitalization.characters,
+              textInputAction: TextInputAction.go,
+              onChanged: (_) => _syncKind(),
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                labelText: 'Code',
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                errorText: showError ? 'Enter a valid GC or TB code' : null,
+                suffixIcon: IconButton(
+                  key: const ValueKey('code-paste'),
+                  tooltip: 'Paste from clipboard',
+                  onPressed: _paste,
+                  icon: const Icon(Icons.content_paste),
                 ),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -171,5 +187,86 @@ class _CodeDialogState extends State<CodeDialog> {
         ),
       ],
     );
+  }
+}
+
+/// Keeps the GC/TB prefix in the text as protected leading characters.
+class _LockedPrefixFormatter extends TextInputFormatter {
+  const _LockedPrefixFormatter(this.prefix);
+
+  final String prefix;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final old = oldValue.text.startsWith(prefix)
+        ? oldValue
+        : TextEditingValue(
+            text: prefix,
+            selection: TextSelection.collapsed(offset: prefix.length),
+          );
+    var incoming = newValue;
+    final compact = incoming.text.replaceAll(_whitespace, '');
+    if (compact != incoming.text) {
+      final end = incoming.selection.isValid
+          ? incoming.selection.end.clamp(0, incoming.text.length)
+          : incoming.text.length;
+      final offset = incoming.text
+          .substring(0, end)
+          .replaceAll(_whitespace, '')
+          .length;
+      incoming = TextEditingValue(
+        text: compact,
+        selection: TextSelection.collapsed(offset: offset),
+      );
+    }
+    final selection = old.selection;
+    if (selection.isValid) {
+      final selectedLength = selection.end - selection.start;
+      final insertedLength =
+          incoming.text.length - old.text.length + selectedLength;
+      if (insertedLength > 1) {
+        final start = selection.start.clamp(0, incoming.text.length);
+        final end = (start + insertedLength).clamp(start, incoming.text.length);
+        final inserted = incoming.text.substring(start, end).toUpperCase();
+        final pastedPrefix = inserted.startsWith('GC')
+            ? 'GC'
+            : inserted.startsWith('TB')
+            ? 'TB'
+            : null;
+        final targetPrefix = pastedPrefix ?? prefix;
+        final suffix = pastedPrefix == null ? inserted : inserted.substring(2);
+        final beforePrefix = start < prefix.length;
+        final before = beforePrefix
+            ? ''
+            : old.text.substring(
+                prefix.length,
+                start.clamp(prefix.length, old.text.length),
+              );
+        final tailStart = selection.end.clamp(prefix.length, old.text.length);
+        final tail = old.text.substring(tailStart);
+        final text = '$targetPrefix$before$suffix$tail';
+        final offset = targetPrefix.length + before.length + suffix.length;
+        return TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(
+            offset: offset.clamp(0, text.length),
+          ),
+        );
+      }
+    }
+    if (incoming.text.startsWith(prefix)) return incoming;
+    if (selection.isValid &&
+        selection.start == 0 &&
+        selection.end >= prefix.length) {
+      final text = '$prefix${incoming.text}';
+      return TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+    return old;
   }
 }

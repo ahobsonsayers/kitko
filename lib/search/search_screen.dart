@@ -87,7 +87,7 @@ class _SearchScreenState extends State<SearchScreen> {
   static const _teachingEmpty = _EmptySearch(
     icon: PhosphorIconsFill.magnifyingGlass,
     title: 'Search geocaching.com',
-    lines: ['Try “Bristol” or “Church Micro”.'],
+    lines: ['Try “Church Micro” or “London”.'],
   );
 
   final _controller = TextEditingController();

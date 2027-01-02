@@ -170,7 +170,7 @@ void main() {
 
       final field = tester.widget<TextField>(find.byType(TextField));
       expect(field.decoration?.hintText, 'Cache name or place');
-      expect(find.text('Try “Bristol” or “Church Micro”.'), findsOneWidget);
+      expect(find.text('Try “Church Micro” or “London”.'), findsOneWidget);
       expect(find.text('Search directly by'), findsNothing);
       expect(find.text('Geocache / Trackable code'), findsOneWidget);
       expect(
@@ -217,15 +217,16 @@ void main() {
   );
 
   testWidgets(
-    'code pop-up keeps a visible prefix, switches mode and validates',
+    'code pop-up selects type, locks the prefix and validates the suffix',
     (tester) async {
       await pump(tester);
       await openCodeDialog(tester);
 
       final toggle = find.byKey(const ValueKey('code-kind-toggle'));
       final confirm = find.byKey(const ValueKey('code-confirm'));
+      final controller = tester.widget<TextField>(dialogField()).controller!;
       expect(
-        find.descendant(of: toggle, matching: find.text('GC')),
+        find.descendant(of: toggle, matching: find.text('Geocache')),
         findsOneWidget,
       );
       expect(
@@ -235,45 +236,55 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(controller.text, 'GC');
+      expect(find.textContaining('Type after'), findsNothing);
       expect(find.byIcon(Icons.swap_horiz), findsNothing);
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
 
-      await chooseCodeKind(tester, 'TB');
+      controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 2,
+      );
+      await tester.pump();
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '',
+          selection: TextSelection.collapsed(offset: 0),
+        ),
+      );
+      await tester.pump();
+      expect(controller.text, 'GC');
+
+      await chooseCodeKind(tester, 'Trackable');
       expect(
-        find.descendant(of: toggle, matching: find.text('TB')),
+        find.descendant(of: toggle, matching: find.text('Trackable')),
         findsOneWidget,
       );
+      expect(controller.text, 'TB');
+
+      await tester.enterText(dialogField(), 'TB1234567');
+      await tester.pump();
+      expect(find.text('Enter a valid GC or TB code'), findsOneWidget);
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+
+      await tester.enterText(dialogField(), 'TB123456');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+
+      await chooseCodeKind(tester, 'Geocache');
+      expect(
+        find.descendant(of: toggle, matching: find.text('Geocache')),
+        findsOneWidget,
+      );
+      expect(controller.text, 'GC123456');
+      expect(find.text('Enter a valid GC or TB code'), findsOneWidget);
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
 
       await tester.enterText(dialogField(), 'GC9XKQ1');
       await tester.pump();
-      expect(
-        tester.widget<TextField>(dialogField()).controller!.text,
-        'GC9XKQ1',
-      );
-      expect(
-        find.descendant(of: toggle, matching: find.text('GC')),
-        findsOneWidget,
-      );
       expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
 
-      await tester.enterText(dialogField(), 'TB1234');
-      await tester.pump();
-      expect(
-        tester.widget<TextField>(dialogField()).controller!.text,
-        'TB1234',
-      );
-      expect(
-        find.descendant(of: toggle, matching: find.text('TB')),
-        findsOneWidget,
-      );
-
-      await chooseCodeKind(tester, 'GC');
-      expect(
-        tester.widget<TextField>(dialogField()).controller!.text,
-        'GC1234',
-      );
-
-      await tester.enterText(dialogField(), '9XKQ!');
+      await tester.enterText(dialogField(), 'GC9XKQ!');
       await tester.pump();
       expect(find.text('Enter a valid GC or TB code'), findsOneWidget);
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
@@ -284,49 +295,25 @@ void main() {
     },
   );
 
-  testWidgets('code pop-up trims a pasted code before toggling mode', (
+  testWidgets('code pop-up stacks its type dropdown and pastes full codes', (
     tester,
   ) async {
     await pump(tester);
     await openCodeDialog(tester);
 
-    await tester.enterText(dialogField(), ' GC9XKQ1');
-    await tester.pump();
-    await chooseCodeKind(tester, 'TB');
+    final toggle = find.byKey(const ValueKey('code-kind-toggle'));
+    final field = find.byKey(const ValueKey('code-field'));
+    final toggleRect = tester.getRect(toggle);
+    final fieldRect = tester.getRect(field);
+    expect(toggleRect.bottom, lessThan(fieldRect.top));
+    expect(toggleRect.width, closeTo(fieldRect.width, 1));
 
-    expect(tester.widget<TextField>(dialogField()).controller!.text, 'TB9XKQ1');
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('code-kind-toggle')),
-        matching: find.text('TB'),
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('code pop-up aligns its toggle and pastes from clipboard', (
-    tester,
-  ) async {
-    await pump(tester);
-    await openCodeDialog(tester);
-
-    final toggle = tester.getRect(
-      find.byKey(const ValueKey('code-kind-toggle')),
-    );
-    final field = tester.getRect(find.byKey(const ValueKey('code-field')));
-    expect(toggle.top, closeTo(field.top, 1));
-
-    clipboardText = 'GC9XKQ1';
-    expect(find.byTooltip('Paste from clipboard'), findsOneWidget);
+    clipboardText = ' tb1234 ';
     await tester.tap(find.byKey(const ValueKey('code-paste')));
     await tester.pump();
-
-    expect(tester.widget<TextField>(dialogField()).controller!.text, 'GC9XKQ1');
+    expect(tester.widget<TextField>(dialogField()).controller!.text, 'TB1234');
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('code-kind-toggle')),
-        matching: find.text('GC'),
-      ),
+      find.descendant(of: toggle, matching: find.text('Trackable')),
       findsOneWidget,
     );
     expect(
@@ -334,6 +321,15 @@ void main() {
           .widget<FilledButton>(find.byKey(const ValueKey('code-confirm')))
           .onPressed,
       isNotNull,
+    );
+
+    clipboardText = 'GC9XKQ1';
+    await tester.tap(find.byKey(const ValueKey('code-paste')));
+    await tester.pump();
+    expect(tester.widget<TextField>(dialogField()).controller!.text, 'GC9XKQ1');
+    expect(
+      find.descendant(of: toggle, matching: find.text('Geocache')),
+      findsOneWidget,
     );
   });
 
@@ -400,6 +396,138 @@ void main() {
     expect(find.text('No cache with code GCZZ9'), findsOneWidget);
   });
 
+  testWidgets('code pop-up trims pasted duplicate prefixes and whitespace', (
+    tester,
+  ) async {
+    await pump(tester);
+    await openCodeDialog(tester);
+    final controller = tester.widget<TextField>(dialogField()).controller!;
+    final toggle = find.byKey(const ValueKey('code-kind-toggle'));
+
+    controller.selection = const TextSelection.collapsed(offset: 2);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'GCGC9XKQ1',
+        selection: TextSelection.collapsed(offset: 9),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, 'GC9XKQ1');
+
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 2);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, 'GC');
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'GCG',
+        selection: TextSelection.collapsed(offset: 3),
+      ),
+    );
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'GCGC',
+        selection: TextSelection.collapsed(offset: 4),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, 'GCGC');
+
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 4);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      ),
+    );
+    await tester.pump();
+    controller.selection = const TextSelection.collapsed(offset: 2);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'GCgc9xkq1',
+        selection: TextSelection.collapsed(offset: 9),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, 'GC9XKQ1');
+
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 7);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      ),
+    );
+    await tester.pump();
+    controller.selection = const TextSelection.collapsed(offset: 2);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'GCtb12',
+        selection: TextSelection.collapsed(offset: 6),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, 'TB12');
+    expect(
+      find.descendant(of: toggle, matching: find.text('Trackable')),
+      findsOneWidget,
+    );
+
+    clipboardText = ' tb 1234 ';
+    await tester.tap(find.byKey(const ValueKey('code-paste')));
+    await tester.pump();
+    expect(controller.text, 'TB1234');
+  });
+
+  testWidgets('code pop-up compacts system paste over a selection', (
+    tester,
+  ) async {
+    await pump(tester);
+    await openCodeDialog(tester);
+    final controller = tester.widget<TextField>(dialogField()).controller!;
+    final toggle = find.byKey(const ValueKey('code-kind-toggle'));
+
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 2);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'GC9XKQ1',
+        selection: TextSelection.collapsed(offset: 7),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, 'GC9XKQ1');
+
+    controller.selection = const TextSelection(baseOffset: 0, extentOffset: 7);
+    await tester.pump();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: ' tb12 ',
+        selection: TextSelection.collapsed(offset: 6),
+      ),
+    );
+    await tester.pump();
+
+    expect(controller.text, 'TB12');
+    expect(
+      find.descendant(of: toggle, matching: find.text('Trackable')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'coordinate pop-up toggles hemispheres and pastes decimal degrees',
     (tester) async {
@@ -411,7 +539,7 @@ void main() {
       expect(find.text('Degrees'), findsNWidgets(2));
       expect(find.text('Minutes'), findsNWidgets(2));
       expect(find.text('Decimals'), findsNWidgets(2));
-      expect(find.text("Format: DDD° MM.MMM'"), findsOneWidget);
+      expect(find.textContaining('Format:'), findsNothing);
       expect(find.byIcon(Icons.swap_horiz), findsNothing);
       expect(find.text('°'), findsNWidgets(2));
       expect(find.text('.'), findsNWidgets(2));
@@ -428,25 +556,38 @@ void main() {
         expect(field.decoration?.hintText, isNull, reason: key);
       }
 
+      final latToggle = find.byKey(const ValueKey('lat-hemisphere-toggle'));
+      final lonToggle = find.byKey(const ValueKey('lon-hemisphere-toggle'));
+      expect(tester.getRect(latToggle).size, const Size(56, 56));
+      expect(tester.getRect(lonToggle).size, const Size(56, 56));
+      for (final prefix in ['lat', 'lon']) {
+        final toggle = tester.getRect(
+          find.byKey(ValueKey('$prefix-hemisphere-toggle')),
+        );
+        final degrees = tester.getRect(find.byKey(ValueKey('$prefix-degrees')));
+        final minutes = tester.getRect(find.byKey(ValueKey('$prefix-minutes')));
+        final decimals = tester.getRect(
+          find.byKey(ValueKey('$prefix-decimals')),
+        );
+        final gap = degrees.left - toggle.right;
+        expect(minutes.left - degrees.right, closeTo(gap, 0.5));
+        expect(decimals.left - minutes.right, closeTo(gap, 0.5));
+      }
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('lat-hemisphere-toggle')),
-          matching: find.text('N'),
-        ),
+        find.descendant(of: latToggle, matching: find.text('N')),
         findsOneWidget,
       );
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('lon-hemisphere-toggle')),
-          matching: find.text('W'),
-        ),
+        find.descendant(of: lonToggle, matching: find.text('W')),
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const ValueKey('lat-hemisphere-toggle')));
+      await tester.tap(latToggle);
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('lon-hemisphere-toggle')));
+      await tester.tap(lonToggle);
       await tester.pump();
+      expect(tester.getRect(latToggle).size, const Size(56, 56));
+      expect(tester.getRect(lonToggle).size, const Size(56, 56));
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('lat-hemisphere-toggle')),
@@ -470,7 +611,7 @@ void main() {
       expect(fieldText(tester, 'lat-degrees'), '39');
       expect(fieldText(tester, 'lat-minutes'), '51');
       expect(fieldText(tester, 'lat-decimals'), '180');
-      expect(fieldText(tester, 'lon-degrees'), '81');
+      expect(fieldText(tester, 'lon-degrees'), '081');
       expect(fieldText(tester, 'lon-minutes'), '36');
       expect(fieldText(tester, 'lon-decimals'), '270');
       expect(
@@ -487,6 +628,12 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      clipboardText = '5.5, -2.5';
+      await tester.tap(find.byKey(const ValueKey('coordinate-paste')));
+      await tester.pump();
+      expect(fieldText(tester, 'lat-degrees'), '05');
+      expect(fieldText(tester, 'lon-degrees'), '002');
     },
   );
 
@@ -503,7 +650,7 @@ void main() {
     expect(fieldText(tester, 'lat-degrees'), '39');
     expect(fieldText(tester, 'lat-minutes'), '51');
     expect(fieldText(tester, 'lat-decimals'), '180');
-    expect(fieldText(tester, 'lon-degrees'), '81');
+    expect(fieldText(tester, 'lon-degrees'), '081');
     expect(fieldText(tester, 'lon-minutes'), '36');
     expect(fieldText(tester, 'lon-decimals'), '270');
 

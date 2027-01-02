@@ -50,10 +50,11 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
     TextEditingController minutes,
     TextEditingController decimals,
     ({String hemisphere, int degrees, double minutes}) value,
+    int degreeWidth,
   ) {
     final wholeMinutes = value.minutes.floor();
     final fraction = ((value.minutes - wholeMinutes) * 1000).round();
-    degrees.text = '${value.degrees}';
+    degrees.text = '${value.degrees}'.padLeft(degreeWidth, '0');
     minutes.text = '$wholeMinutes';
     decimals.text = fraction.toString().padLeft(3, '0');
   }
@@ -61,8 +62,8 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
   void _fill(double lat, double lon) {
     final latDdm = toDdm(lat, latitude: true);
     final lonDdm = toDdm(lon, latitude: false);
-    _setDdm(_latDegrees, _latMinutes, _latDecimals, latDdm);
-    _setDdm(_lonDegrees, _lonMinutes, _lonDecimals, lonDdm);
+    _setDdm(_latDegrees, _latMinutes, _latDecimals, latDdm, 2);
+    _setDdm(_lonDegrees, _lonMinutes, _lonDecimals, lonDdm, 3);
     _north = latDdm.hemisphere == 'N';
     _east = lonDdm.hemisphere == 'E';
   }
@@ -221,10 +222,17 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
     );
   }
 
-  Widget _symbol(String value, ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 2, top: 10),
-      child: Text(value, style: theme.textTheme.titleMedium),
+  Widget _symbolGap(String? value, ThemeData theme) {
+    Widget? child;
+    if (value != null) {
+      child = Transform.translate(
+        offset: value == '.' ? Offset.zero : const Offset(0, -6),
+        child: Text(value, style: theme.textTheme.titleMedium),
+      );
+    }
+    return SizedBox(
+      width: 12,
+      child: child == null ? null : Center(child: child),
     );
   }
 
@@ -255,6 +263,7 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
               onPressed: onToggle,
               style: OutlinedButton.styleFrom(
                 padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -266,19 +275,18 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
             ),
           ),
         ),
-        const SizedBox(width: 6),
+        _symbolGap(null, theme),
         _ddmField(key: degreesKey, controller: degrees, label: 'Degrees'),
-        _symbol('°', theme),
-        const SizedBox(width: 4),
+        _symbolGap('°', theme),
         _ddmField(key: minutesKey, controller: minutes, label: 'Minutes'),
-        _symbol('.', theme),
+        _symbolGap('.', theme),
         _ddmField(
           key: decimalsKey,
           controller: decimals,
           label: 'Decimals',
           onSubmitted: (_) => _submit(),
         ),
-        _symbol("'", theme),
+        _symbolGap("'", theme),
       ],
     );
   }
@@ -296,13 +304,6 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              "Format: DDD° MM.MMM'",
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
             Text('Latitude', style: theme.textTheme.titleSmall),
             const SizedBox(height: 4),
             _row(
