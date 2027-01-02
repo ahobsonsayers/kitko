@@ -6,7 +6,9 @@
 ({double lat, double lon})? tryParseCoordinate(String text) {
   final normalized = text
       .replaceAll('\u00a0', ' ')
-      .replaceAll(RegExp(r'''[°º'′’"″,”;]'''), ' ');
+      .replaceAll(_symbols, ' ')
+      .replaceAll(_spacedDot, '.')
+      .replaceAllMapped(_spacedSign, (match) => match[1]!);
 
   final tokens = <String>[];
   var last = 0;
@@ -19,6 +21,32 @@
     return null;
   }
 
+  final direct = _parseTokens(tokens);
+  if (direct != null) return direct;
+  return _parseTokens(_mergeSplitDecimals(tokens));
+}
+
+final _integer = RegExp(r'^\d+$');
+
+List<String> _mergeSplitDecimals(List<String> tokens) {
+  final merged = <String>[];
+  for (var i = 0; i < tokens.length; i++) {
+    final token = tokens[i];
+    if (!token.contains('.')) {
+      merged.add(token);
+      continue;
+    }
+    final buffer = StringBuffer(token);
+    while (i + 1 < tokens.length && _integer.hasMatch(tokens[i + 1])) {
+      buffer.write(tokens[i + 1]);
+      i++;
+    }
+    merged.add(buffer.toString());
+  }
+  return merged;
+}
+
+({double lat, double lon})? _parseTokens(List<String> tokens) {
   final directions = <int>[];
   for (var i = 0; i < tokens.length; i++) {
     if (_isDirection(tokens[i])) directions.add(i);
@@ -101,6 +129,9 @@
   return (hemisphere: hemisphere, degrees: degrees, minutes: minutes);
 }
 
+final _symbols = RegExp(r'''[°º'′’"″,”;]''');
+final _spacedDot = RegExp(r'\s*\.\s*');
+final _spacedSign = RegExp(r'([+-])\s+(?=\d)');
 final _token = RegExp(r'[NSEW]|[+-]?\d+(?:\.\d+)?', caseSensitive: false);
 
 bool _isDirection(String token) =>

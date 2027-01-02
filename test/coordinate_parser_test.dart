@@ -48,6 +48,17 @@ void main() {
     expectPoint('S 33 51.5 151 12.9 E', lat: -33.858333, lon: 151.215);
     expectPoint('39 51.180 -81 36.270', lat: 39.853, lon: -81.6045);
     expectPoint('39 51 10.8 -81 36 16.2', lat: 39.853, lon: -81.6045);
+    expectPoint(
+      'N 53 20.5 7 2 E 002 37.7 9 4',
+      lat: 53 + 20.572 / 60,
+      lon: 2 + 37.794 / 60,
+    );
+    expectPoint(
+      'N 53 20 . 5 7 2 E 002 37 . 7 9 4',
+      lat: 53 + 20.572 / 60,
+      lon: 2 + 37.794 / 60,
+    );
+    expectPoint('39 51.180 - 81 36.270', lat: 39.853, lon: -81.6045);
   });
 
   test('rejects text that is not a coordinate', () {
