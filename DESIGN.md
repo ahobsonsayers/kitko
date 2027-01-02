@@ -193,7 +193,8 @@ editing notes live in `assets/branding/README.md`.
 - **Compass cream** `#FEF9E8 → #FBF3DD`: dial face, with shade `#E7DCBA` at 75%;
   needle white `#FEF7E3`, shade `#E9E0C2`, red `#F4473E` / `#DC3B32`.
 - **Icon background:** the app light-mode `surface` `#F7FBF1` for the circular
-  app icon, so the launcher icon and the app chrome agree.
+  app icon, so the launcher icon and the app chrome agree. Debug builds use the
+  error container `#FFDAD6` so the debug launcher icon is distinct.
 - **Welcome pin:** follows `colorScheme.primary` — dark green in light mode,
   light green in dark mode — with the same SVG mark inside.
 

@@ -97,8 +97,11 @@ and `LicenseRegistry` in `lib/main.dart`). The SVG uses
   foreground mipmaps with the logo at 48% of the 108dp canvas (fits the 72dp
   visible circle), and legacy square/round PNGs at 72% of the icon height.
   Regenerate from `logo_mark.svg` if the mark changes; keep no baked white
-  square. The splash logo `drawable-xxhdpi/launch_logo.png` uses the same mark,
-  so the S stays hidden behind the box front there too.
+  square. Debug builds override the adaptive background color and legacy PNGs
+  to the error container `#FFDAD6` in `android/app/src/debug/res`, so the debug
+  launcher icon has a pale red background. The splash logo
+  `drawable-xxhdpi/launch_logo.png` uses the same mark, so the S stays hidden
+  behind the box front there too.
 - **Welcome screen:** pin fill is `colorScheme.primary` — darker green in light
   mode, lighter green in dark mode. The welcome background is the theme surface
   (`#F7FBF1` in light mode). The pin contains `logo_mark.svg`.
