@@ -9,6 +9,7 @@ import 'package:flutter_map_animations/flutter_map_animations.dart';
 import 'package:flutter_map_marker_cluster/flutter_map_marker_cluster.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 
 import '../api/cache.dart';
 import '../api/error_message.dart';
@@ -1489,6 +1490,12 @@ class _MapScreenState extends State<MapScreen>
     }
   }
 
+  void _centreOnCoordinate() {
+    if (_coordinatePin == null) return;
+    _followLocation = false;
+    _flyTo(_coordinatePin!, _coordinateZoom);
+  }
+
   /// Centres on the last fix. The stream keeps it current; a stopped stream
   /// is restarted.
   void _locate() {
@@ -1723,10 +1730,16 @@ class _MapScreenState extends State<MapScreen>
                           minimum: const EdgeInsets.only(bottom: 12),
                           child: SizedBox(
                             height: 48,
-                            child: IgnorePointer(
-                              child: Center(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Semantics(
+                                  button: true,
+                                  label:
+                                      'Centre on searched coordinate, '
+                                      '${formatCoordinates(_coordinatePin!.latitude, _coordinatePin!.longitude)}',
+                                  onTap: _centreOnCoordinate,
+                                  excludeSemantics: true,
                                   child: Material(
                                     key: const ValueKey('coordinate-caption'),
                                     color: Theme.of(context)
@@ -1739,19 +1752,37 @@ class _MapScreenState extends State<MapScreen>
                                             .outlineVariant,
                                       ),
                                     ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 8,
-                                      ),
-                                      child: Text(
-                                        formatCoordinates(
-                                          _coordinatePin!.latitude,
-                                          _coordinatePin!.longitude,
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      customBorder: const StadiumBorder(),
+                                      onTap: _centreOnCoordinate,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 8,
                                         ),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleSmall,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              PhosphorIconsRegular.crosshair,
+                                              size: 16,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              formatCoordinates(
+                                                _coordinatePin!.latitude,
+                                                _coordinatePin!.longitude,
+                                              ),
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleSmall,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),

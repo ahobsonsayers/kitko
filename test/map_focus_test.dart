@@ -10,6 +10,7 @@ import 'package:kitko/map/map_focus.dart';
 import 'package:kitko/map/map_reference.dart';
 import 'package:kitko/map/map_screen.dart';
 import 'package:kitko/map/pin_popup.dart';
+import 'package:phosphor_glyphs/phosphor_glyphs.dart';
 import 'package:http/http.dart';
 import 'package:http/testing.dart';
 
@@ -260,6 +261,36 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const ValueKey('coordinate-pin-layer')), findsOneWidget);
+  });
+
+  testWidgets('tapping the coordinate caption returns to the pin', (
+    tester,
+  ) async {
+    final map = await pumpMap(tester);
+    await pumpCoordinate(tester, map.focus);
+    final controller = tester
+        .widget<FlutterMap>(find.byType(FlutterMap))
+        .mapController!;
+
+    await tester.drag(find.byType(FlutterMap), const Offset(160, 0));
+    await tester.pump();
+    expect(controller.camera.center.longitude, isNot(closeTo(-2.2426, 0.001)));
+
+    expect(find.byIcon(PhosphorIconsRegular.crosshair), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+        'Centre on searched coordinate, N 53° 28.848 W 002° 14.556',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('coordinate-caption')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(controller.camera.center.latitude, closeTo(53.4808, 0.01));
+    expect(controller.camera.center.longitude, closeTo(-2.2426, 0.01));
+    expect(controller.camera.zoom, closeTo(16.0, 0.01));
   });
 
   testWidgets('a place or cache selection clears the coordinate pin', (
