@@ -6,18 +6,16 @@ on:
       - main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   lint:
     name: Lint
     uses: ahobsonsayers/github-workflows/.github/workflows/flutter-lint.yaml@main
 
-  build:
-    name: Build
+  build-debug:
+    name: Build debug
     needs: [lint]
-    permissions:
-      contents: write
     uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@main
     with:
       app-name: kitko
@@ -26,3 +24,19 @@ jobs:
       release-name: develop
       prerelease: true
       clobber: true
+
+  build-release:
+    name: Build release
+    needs: [lint]
+    uses: ahobsonsayers/github-workflows/.github/workflows/flutter-build.yaml@main
+    with:
+      app-name: kitko
+      build-mode: release
+      sign-build: true
+      upload-release-artifacts: true
+      release-name: develop
+      prerelease: true
+      clobber: true
+    secrets:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEY_PROPERTIES: ${{ secrets.KEY_PROPERTIES }}
