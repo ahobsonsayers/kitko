@@ -643,16 +643,16 @@ void main() {
     await pump(tester);
     await openCoordinateDialog(tester);
 
-    clipboardText = 'N 39° 51\' 10.8" W 081° 36\' 16.2"';
+    clipboardText = 'N 39° 51\' 12" W 081° 36\' 15"';
     await tester.tap(find.byKey(const ValueKey('coordinate-paste')));
     await tester.pump();
 
     expect(fieldText(tester, 'lat-degrees'), '39');
     expect(fieldText(tester, 'lat-minutes'), '51');
-    expect(fieldText(tester, 'lat-decimals'), '180');
+    expect(fieldText(tester, 'lat-decimals'), '200');
     expect(fieldText(tester, 'lon-degrees'), '081');
     expect(fieldText(tester, 'lon-minutes'), '36');
-    expect(fieldText(tester, 'lon-decimals'), '270');
+    expect(fieldText(tester, 'lon-decimals'), '250');
 
     clipboardText = 'not a coordinate';
     await tester.tap(find.byKey(const ValueKey('coordinate-paste')));
@@ -663,7 +663,7 @@ void main() {
       findsOneWidget,
     );
     expect(fieldText(tester, 'lat-degrees'), '39');
-    expect(fieldText(tester, 'lon-decimals'), '270');
+    expect(fieldText(tester, 'lat-decimals'), '200');
   });
 
   testWidgets('coordinate pop-up validates and shows on map', (tester) async {

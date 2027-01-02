@@ -170,18 +170,20 @@ bool _isLatitude(String hemisphere) => hemisphere == 'N' || hemisphere == 'S';
   final degreeValue = degrees.abs().toDouble();
   if (degreeValue > limit) return null;
 
-  final minutes = double.tryParse(numbers[1]);
-  if (minutes == null || !minutes.isFinite || minutes < 0 || minutes >= 60) {
-    return null;
-  }
-  var seconds = 0.0;
-  if (numbers.length == 3) {
-    final parsed = double.tryParse(numbers[2]);
-    if (parsed == null || !parsed.isFinite || parsed < 0 || parsed >= 60) {
+  if (numbers.length == 2) {
+    final minutes = double.tryParse(numbers[1]);
+    if (minutes == null || !minutes.isFinite || minutes < 0 || minutes >= 60) {
       return null;
     }
-    seconds = parsed;
+    final value = degreeValue + minutes / 60;
+    if (value > limit) return null;
+    return (value: value, negative: negative);
   }
+
+  final minutes = int.tryParse(numbers[1]);
+  if (minutes == null || minutes < 0 || minutes >= 60) return null;
+  final seconds = int.tryParse(numbers[2]);
+  if (seconds == null || seconds < 0 || seconds >= 60) return null;
   final value = degreeValue + minutes / 60 + seconds / 3600;
   if (value > limit) return null;
   return (value: value, negative: negative);
