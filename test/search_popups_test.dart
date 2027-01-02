@@ -684,7 +684,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.text('Could not read a coordinate from the clipboard'),
+      find.text('Text in clipboard is not valid coordinates'),
       findsOneWidget,
     );
     expect(fieldText(tester, 'lat-degrees'), '39');

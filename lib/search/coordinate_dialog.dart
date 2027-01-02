@@ -80,7 +80,7 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
     if (!mounted) return;
     if (point == null) {
       setState(
-        () => _pasteError = 'Could not read a coordinate from the clipboard',
+        () => _pasteError = 'Text in clipboard is not valid coordinates',
       );
       return;
     }
