@@ -53,14 +53,14 @@ class _CodeDialogState extends State<CodeDialog> {
     });
   }
 
-  void _toggle() {
+  void _selectKind(String kind) {
     final raw = _controller.text.trim();
     final upper = raw.toUpperCase();
     final hasPrefix = upper.startsWith('GC') || upper.startsWith('TB');
     setState(() {
-      _geocache = !_geocache;
+      _geocache = kind == 'GC';
       if (raw.isNotEmpty && hasPrefix) {
-        final next = '${_geocache ? 'GC' : 'TB'}${raw.substring(2)}';
+        final next = '$kind${raw.substring(2)}';
         _controller.value = TextEditingValue(
           text: next,
           selection: TextSelection.collapsed(offset: next.length),
@@ -105,32 +105,30 @@ class _CodeDialogState extends State<CodeDialog> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Tooltip(
-              message: 'Switch between GC and TB',
-              excludeFromSemantics: true,
-              child: OutlinedButton(
-                key: const ValueKey('code-kind-toggle'),
-                onPressed: _toggle,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 56),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+            Container(
+              key: const ValueKey('code-kind-toggle'),
+              width: 88,
+              height: 56,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                border: Border.all(color: theme.colorScheme.outline),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: prefix,
+                  isExpanded: true,
+                  iconSize: 22,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: theme.colorScheme.onSurface,
                   ),
-                  textStyle: theme.textTheme.titleMedium,
-                ),
-                child: Semantics(
-                  label: 'Change code type, currently $prefix',
-                  child: ExcludeSemantics(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(prefix),
-                        const SizedBox(width: 4),
-                        const Icon(Icons.swap_horiz, size: 16),
-                      ],
-                    ),
-                  ),
+                  onChanged: (value) {
+                    if (value != null) _selectKind(value);
+                  },
+                  items: const [
+                    DropdownMenuItem(value: 'GC', child: Text('GC')),
+                    DropdownMenuItem(value: 'TB', child: Text('TB')),
+                  ],
                 ),
               ),
             ),

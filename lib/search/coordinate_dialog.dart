@@ -177,28 +177,54 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
     required Key key,
     required TextEditingController controller,
     required String label,
-    required String hint,
     ValueChanged<String>? onSubmitted,
   }) {
+    final theme = Theme.of(context);
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(4),
+      borderSide: BorderSide(color: theme.colorScheme.outlineVariant),
+    );
     return Expanded(
       child: TextField(
         key: key,
         controller: controller,
+        textAlign: TextAlign.center,
         keyboardType: TextInputType.number,
         textInputAction: TextInputAction.next,
         onChanged: (_) => _edited(),
         onSubmitted: onSubmitted,
         decoration: InputDecoration(
           labelText: label,
-          hintText: hint,
+          labelStyle: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          floatingLabelStyle: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
           floatingLabelBehavior: FloatingLabelBehavior.always,
-          border: const OutlineInputBorder(),
+          isDense: true,
+          border: border,
+          enabledBorder: border,
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(4),
+            borderSide: BorderSide(
+              color: theme.colorScheme.primary,
+              width: 1.5,
+            ),
+          ),
           contentPadding: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 12,
+            horizontal: 4,
+            vertical: 10,
           ),
         ),
       ),
+    );
+  }
+
+  Widget _symbol(String value, ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 2, top: 10),
+      child: Text(value, style: theme.textTheme.titleMedium),
     );
   }
 
@@ -215,58 +241,44 @@ class _CoordinateDialogState extends State<CoordinateDialog> {
     required TextEditingController decimals,
   }) {
     final name = latitude ? 'latitude' : 'longitude';
+    final theme = Theme.of(context);
     return Row(
       children: [
         Tooltip(
           message: 'Switch $name hemisphere',
           excludeFromSemantics: true,
-          child: OutlinedButton(
-            key: toggleKey,
-            onPressed: onToggle,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 56),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: Semantics(
-              label: 'Switch $name hemisphere, currently $hemisphere',
-              child: ExcludeSemantics(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(hemisphere),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.swap_horiz, size: 16),
-                  ],
+          child: SizedBox(
+            width: 56,
+            height: 56,
+            child: OutlinedButton(
+              key: toggleKey,
+              onPressed: onToggle,
+              style: OutlinedButton.styleFrom(
+                padding: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
                 ),
+              ),
+              child: Semantics(
+                label: 'Switch $name hemisphere, currently $hemisphere',
+                child: ExcludeSemantics(child: Text(hemisphere)),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 8),
-        _ddmField(
-          key: degreesKey,
-          controller: degrees,
-          label: 'Deg',
-          hint: '°',
-        ),
-        const SizedBox(width: 8),
-        _ddmField(
-          key: minutesKey,
-          controller: minutes,
-          label: 'Min',
-          hint: "'",
-        ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
+        _ddmField(key: degreesKey, controller: degrees, label: 'Degrees'),
+        _symbol('°', theme),
+        const SizedBox(width: 4),
+        _ddmField(key: minutesKey, controller: minutes, label: 'Minutes'),
+        _symbol('.', theme),
         _ddmField(
           key: decimalsKey,
           controller: decimals,
-          label: 'Dec',
-          hint: '.000',
+          label: 'Decimals',
           onSubmitted: (_) => _submit(),
         ),
+        _symbol("'", theme),
       ],
     );
   }

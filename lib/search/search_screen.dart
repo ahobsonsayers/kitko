@@ -717,38 +717,24 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 2, bottom: 6),
-                  child: Text(
-                    'Search directly by',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+                Expanded(
+                  child: _SearchShortcut(
+                    key: const ValueKey('search-code-shortcut'),
+                    icon: PhosphorIconsFill.tag,
+                    label: 'Geocache / Trackable code',
+                    onTap: _openCodeDialog,
                   ),
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _SearchShortcut(
-                        key: const ValueKey('search-code-shortcut'),
-                        icon: PhosphorIconsFill.tag,
-                        label: 'Geocache / Trackable code',
-                        onTap: _openCodeDialog,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _SearchShortcut(
-                        key: const ValueKey('search-coordinate-shortcut'),
-                        icon: PhosphorIconsFill.mapPin,
-                        label: 'Coordinates',
-                        onTap: _openCoordinateDialog,
-                      ),
-                    ),
-                  ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _SearchShortcut(
+                    key: const ValueKey('search-coordinate-shortcut'),
+                    icon: PhosphorIconsFill.mapPin,
+                    label: 'Coordinates',
+                    onTap: _openCoordinateDialog,
+                  ),
                 ),
               ],
             ),

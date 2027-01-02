@@ -137,6 +137,13 @@ void main() {
     matching: find.byType(TextField),
   );
 
+  Future<void> chooseCodeKind(WidgetTester tester, String kind) async {
+    await tester.tap(find.byKey(const ValueKey('code-kind-toggle')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(kind).last);
+    await tester.pumpAndSettle();
+  }
+
   String fieldText(WidgetTester tester, String key) =>
       tester.widget<TextField>(find.byKey(ValueKey(key))).controller!.text;
 
@@ -164,7 +171,7 @@ void main() {
       final field = tester.widget<TextField>(find.byType(TextField));
       expect(field.decoration?.hintText, 'Cache name or place');
       expect(find.text('Try “Bristol” or “Church Micro”.'), findsOneWidget);
-      expect(find.text('Search directly by'), findsOneWidget);
+      expect(find.text('Search directly by'), findsNothing);
       expect(find.text('Geocache / Trackable code'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('search-code-shortcut')),
@@ -221,19 +228,17 @@ void main() {
         find.descendant(of: toggle, matching: find.text('GC')),
         findsOneWidget,
       );
-      final codeText = tester.getRect(
-        find.descendant(of: toggle, matching: find.text('GC')),
+      expect(
+        find.descendant(
+          of: toggle,
+          matching: find.byIcon(Icons.arrow_drop_down),
+        ),
+        findsOneWidget,
       );
-      final codeIcon = tester.getRect(
-        find.descendant(of: toggle, matching: find.byIcon(Icons.swap_horiz)),
-      );
-      expect(codeIcon.center.dx, greaterThan(codeText.center.dx));
-      final toggleRect = tester.getRect(toggle);
-      expect(toggleRect.width, greaterThan(toggleRect.height));
+      expect(find.byIcon(Icons.swap_horiz), findsNothing);
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
 
-      await tester.tap(toggle);
-      await tester.pump();
+      await chooseCodeKind(tester, 'TB');
       expect(
         find.descendant(of: toggle, matching: find.text('TB')),
         findsOneWidget,
@@ -262,8 +267,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(toggle);
-      await tester.pump();
+      await chooseCodeKind(tester, 'GC');
       expect(
         tester.widget<TextField>(dialogField()).controller!.text,
         'GC1234',
@@ -288,8 +292,7 @@ void main() {
 
     await tester.enterText(dialogField(), ' GC9XKQ1');
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('code-kind-toggle')));
-    await tester.pump();
+    await chooseCodeKind(tester, 'TB');
 
     expect(tester.widget<TextField>(dialogField()).controller!.text, 'TB9XKQ1');
     expect(
@@ -405,24 +408,24 @@ void main() {
 
       expect(find.text('Latitude'), findsOneWidget);
       expect(find.text('Longitude'), findsOneWidget);
-      expect(find.text('Deg'), findsNWidgets(2));
-      expect(find.text('Min'), findsNWidgets(2));
-      expect(find.text('Dec'), findsNWidgets(2));
+      expect(find.text('Degrees'), findsNWidgets(2));
+      expect(find.text('Minutes'), findsNWidgets(2));
+      expect(find.text('Decimals'), findsNWidgets(2));
       expect(find.text("Format: DDD° MM.MMM'"), findsOneWidget);
-      for (final key in ['lat-hemisphere-toggle', 'lon-hemisphere-toggle']) {
-        final toggle = find.byKey(ValueKey(key));
-        final letter = tester.getRect(
-          find.descendant(
-            of: toggle,
-            matching: find.text(key.startsWith('lat') ? 'N' : 'W'),
-          ),
-        );
-        final icon = tester.getRect(
-          find.descendant(of: toggle, matching: find.byIcon(Icons.swap_horiz)),
-        );
-        expect(icon.center.dx, greaterThan(letter.center.dx));
-        final toggleRect = tester.getRect(toggle);
-        expect(toggleRect.width, greaterThan(toggleRect.height));
+      expect(find.byIcon(Icons.swap_horiz), findsNothing);
+      expect(find.text('°'), findsNWidgets(2));
+      expect(find.text('.'), findsNWidgets(2));
+      expect(find.text("'"), findsNWidgets(2));
+      for (final key in [
+        'lat-degrees',
+        'lat-minutes',
+        'lat-decimals',
+        'lon-degrees',
+        'lon-minutes',
+        'lon-decimals',
+      ]) {
+        final field = tester.widget<TextField>(find.byKey(ValueKey(key)));
+        expect(field.decoration?.hintText, isNull, reason: key);
       }
 
       expect(
