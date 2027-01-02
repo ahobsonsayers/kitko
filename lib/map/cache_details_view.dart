@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
@@ -29,6 +30,11 @@ import 'cache_pin.dart';
 Color? _darkSurfaceOf(BuildContext context) {
   final theme = Theme.of(context);
   return theme.brightness == Brightness.dark ? theme.colorScheme.surface : null;
+}
+
+double? _minTextSize(BuildContext context, TextStyle? style) {
+  final size = style?.fontSize;
+  return size == null ? null : MediaQuery.textScalerOf(context).scale(size);
 }
 
 /// The expanded body of the cache card: the facts, the page's own content and
@@ -869,7 +875,8 @@ class _DescriptionState extends State<_Description> {
       baseUrl: widget.pageUrl,
       renderMode: RenderMode.column,
       textStyle: style,
-      factoryBuilder: _CachedHtmlFactory.new,
+      factoryBuilder: () =>
+          _CachedHtmlFactory(minFontSize: _minTextSize(context, style)),
       onTapUrl: (url) {
         _openWebLink(url, widget.openUrl);
         return true;
@@ -921,9 +928,40 @@ class _DescriptionState extends State<_Description> {
   }
 }
 
+/// Lifts author text sizes up to a floor so small text stays readable.
+class _MinFontSizeHtmlFactory extends WidgetFactory {
+  _MinFontSizeHtmlFactory({this.minFontSize});
+
+  final double? minFontSize;
+
+  @override
+  InlineSpan? buildTextSpan({
+    List<InlineSpan>? children,
+    GestureRecognizer? recognizer,
+    TextStyle? style,
+    String? text,
+  }) {
+    final minimum = minFontSize;
+    if (minimum != null &&
+        style != null &&
+        style.fontSize != null &&
+        style.fontSize! < minimum) {
+      style = style.copyWith(fontSize: minimum);
+    }
+    return super.buildTextSpan(
+      children: children,
+      recognizer: recognizer,
+      style: style,
+      text: text,
+    );
+  }
+}
+
 /// Wraps each top-level HTML block in a RepaintBoundary so a scroll reuses
 /// its pixels, while the blocks keep their own margins between them.
-class _CachedHtmlFactory extends WidgetFactory {
+class _CachedHtmlFactory extends _MinFontSizeHtmlFactory {
+  _CachedHtmlFactory({super.minFontSize});
+
   @override
   Widget buildBodyWidget(BuildContext context, Widget child) {
     final body = super.buildBodyWidget(context, child);
@@ -1588,6 +1626,7 @@ class _LogTileState extends State<_LogTile> {
   Widget build(BuildContext context) {
     final log = widget.log;
     final theme = Theme.of(context);
+    final bodyStyle = theme.textTheme.bodyMedium;
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -1618,7 +1657,10 @@ class _LogTileState extends State<_LogTile> {
                     _resolvedText,
                     baseUrl: widget.pageUrl,
                     renderMode: RenderMode.column,
-                    textStyle: theme.textTheme.bodyMedium,
+                    textStyle: bodyStyle,
+                    factoryBuilder: () => _MinFontSizeHtmlFactory(
+                      minFontSize: _minTextSize(context, bodyStyle),
+                    ),
                     onTapUrl: (url) {
                       _openWebLink(url, widget.openUrl);
                       return true;

@@ -163,22 +163,28 @@ const _longName = Cache(
 /// the peek, which is where the swipe used to fail.
 const _phone = Size(412, 915);
 
-Color? _spanColor(InlineSpan span, String text) {
+TextStyle? _spanStyle(InlineSpan span, String text) {
   if (span is! TextSpan) return null;
-  if (span.text?.contains(text) ?? false) return span.style?.color;
+  if (span.text?.contains(text) ?? false) return span.style;
   for (final child in span.children ?? const <InlineSpan>[]) {
-    final color = _spanColor(child, text);
-    if (color != null) return color;
+    final style = _spanStyle(child, text);
+    if (style != null) return style;
   }
   return null;
 }
 
-Color? _cardTextColor(WidgetTester tester, String text) {
+TextStyle? _cardTextStyle(WidgetTester tester, String text) {
   final paragraph = tester.renderObject<RenderParagraph>(
     find.textContaining(text, findRichText: true),
   );
-  return _spanColor(paragraph.text, text);
+  return _spanStyle(paragraph.text, text);
 }
+
+double? _cardTextFontSize(WidgetTester tester, String text) =>
+    _cardTextStyle(tester, text)?.fontSize;
+
+Color? _cardTextColor(WidgetTester tester, String text) =>
+    _cardTextStyle(tester, text)?.color;
 
 double _contrast(Color a, Color b) {
   final la = a.computeLuminance();
@@ -1578,6 +1584,51 @@ void main() {
       );
       expect(paragraph.text.style?.fontSize, 14);
     }
+  });
+
+  testWidgets('description text never shrinks below the body size', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        descriptionHtml:
+            '<p>'
+            '<font size="2">tinyfont</font><br>'
+            '<small>smallfont</small><br>'
+            '<span style="font-size: 10px">tenpx</span><br>'
+            '<big>bigfont</big><br>'
+            '<span style="font-size: 24px">titlefont</span>'
+            '</p>',
+      ),
+    );
+    await pumpCard(tester, loader: loader);
+    await expand(tester);
+
+    expect(_cardTextFontSize(tester, 'tinyfont'), 14);
+    expect(_cardTextFontSize(tester, 'smallfont'), 14);
+    expect(_cardTextFontSize(tester, 'tenpx'), 14);
+    expect(_cardTextFontSize(tester, 'bigfont'), greaterThan(14));
+    expect(_cardTextFontSize(tester, 'titlefont'), 24);
+  });
+
+  testWidgets('the description floor follows the system text scale', (
+    tester,
+  ) async {
+    final loader = FakeDetailsLoader(
+      page: const CacheDetails(
+        geocode: 'GC9XKQ1',
+        descriptionHtml: '<p><font size="2">scaledfont</font></p>',
+      ),
+    );
+    await pumpCard(
+      tester,
+      loader: loader,
+      textScaler: const TextScaler.linear(2),
+    );
+    await expand(tester);
+
+    expect(_cardTextFontSize(tester, 'scaledfont'), 28);
   });
 
   testWidgets('dark theme lifts author colours in descriptions and logs', (
